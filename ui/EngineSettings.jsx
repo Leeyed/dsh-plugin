@@ -5,6 +5,7 @@ import {
   mutateEngineProfile, pollEngineLogin, readActiveEngineLogin, startEngineLogin, submitEngineLoginCode, updateEngineCli,
 } from './chat-state.mjs'
 import { EngineLogo } from './EngineHero.jsx'
+import { createLoginPopupController } from './login-popup.mjs'
 
 function parseEnvLines(text) {
   const env = {}
@@ -35,10 +36,8 @@ const agyLogoutMessages = {
 }
 
 export function EngineSettings({ engineSource, focusedEngine, t }) {
-  const { engines, status } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
+  const { engines, status, operations } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
   const headingId = useId()
-  const [checkingId, setCheckingId] = useState(null)
-  const [updatingId, setUpdatingId] = useState(null)
   const [loggingOutKey, setLoggingOutKey] = useState(null)
   const [expandedId, setExpandedId] = useState(focusedEngine || null)
   const [profilesByEngine, setProfilesByEngine] = useState({})
@@ -54,22 +53,13 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
   const [loginJob, setLoginJob] = useState(null)
   const [startingLoginId, setStartingLoginId] = useState(null)
   const loginRequested = useRef(false)
-  const pendingPopup = useRef(null)
-  const closePendingPopup = () => {
-    pendingPopup.current?.close()
-    pendingPopup.current = null
-  }
+  const popupController = useRef(null)
+  popupController.current ??= createLoginPopupController()
+  const closePendingPopup = () => popupController.current?.close()
   useEffect(() => closePendingPopup, [])
   useEffect(() => {
-    const popup = pendingPopup.current
-    if (!popup || loginJob?.engineId !== 'agy' || !loginJob.authUrl) return
-    try {
-      const url = new URL(loginJob.authUrl)
-      if (url.origin === 'https://accounts.google.com' && !popup.closed) {
-        popup.location.replace(url.href)
-        pendingPopup.current = null
-      }
-    } catch { /* The manual sign-in link remains available. */ } finally { closePendingPopup() }
+    if (loginJob?.engineId !== 'agy' || !loginJob.authUrl) return
+    popupController.current?.navigateGoogleAuth(loginJob.authUrl)
   }, [loginJob?.engineId, loginJob?.authUrl])
   const [loginCode, setLoginCode] = useState('')
   const [submittingCode, setSubmittingCode] = useState(false)
@@ -145,33 +135,23 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
   }
 
   const handleCheck = async id => {
-    if (checkingId || updatingId) return
-    setCheckingId(id)
     setNotice(null)
     try {
-      await checkEngineUpdate(id)
-      await engineSource.refresh()
+      await engineSource.runOperation(id, 'check', () => checkEngineUpdate(id))
     } catch (err) {
       setNotice({ text: err.message || t('request.failed'), error: true })
-    } finally {
-      setCheckingId(null)
     }
   }
 
   const handleUpdate = async id => {
-    if (updatingId || checkingId) return
-    setUpdatingId(id)
     setNotice(null)
     try {
-      const res = await updateEngineCli(id)
-      await engineSource.refresh()
+      const res = await engineSource.runOperation(id, 'update', () => updateEngineCli(id))
       if (res?.status?.restartRequired) {
         setNotice({ text: t('engine.restartNeeded'), error: false })
       }
     } catch (err) {
       setNotice({ text: err.message || t('request.failed'), error: true })
-    } finally {
-      setUpdatingId(null)
     }
   }
 
@@ -179,15 +159,7 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
     if (loginRequested.current || startingLoginId || loginJob) return
     loginRequested.current = true
     if (engineId === 'agy') {
-      try {
-        const popup = window.open('about:blank', '_blank')
-        if (popup) {
-          pendingPopup.current = popup
-          popup.opener = null
-          popup.document.title = t('engineSettings.startingLogin')
-          popup.document.body.textContent = t('engineSettings.startingLogin')
-        }
-      } catch { closePendingPopup() }
+      popupController.current?.openPlaceholder(t('engineSettings.startingLogin'))
     }
     setStartingLoginId(engineId)
     setNotice(null)
@@ -314,9 +286,9 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
   return <section className="dchat-archive-settings" aria-labelledby={focusedEngine ? undefined : headingId}>
     {!focusedEngine && <div className="dchat-settings-header">
       <h2 id={headingId}>{t('engineSettings.title')}</h2>
-      <Button variant="outline" size="sm" disabled={Boolean(checkingId) || Boolean(updatingId)}
+      <Button variant="outline" size="sm" disabled={Boolean(operations?.size)}
         onClick={() => void handleCheck('all')}>
-        {checkingId === 'all' ? t('engine.checking') : t('engineSettings.checkAll')}
+        {operations?.has('all') ? t('engine.checking') : t('engineSettings.checkAll')}
       </Button>
     </div>}
     {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'dchat-archive-error' : undefined}>
@@ -325,8 +297,8 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
     {visibleEngines.length > 0 ? <ul className={focusedEngine ? 'dchat-archive-rows dchat-account-focused' : 'dchat-archive-rows'}>
       {visibleEngines.map(eng => {
         const s = eng.status || {}
-        const isChecking = checkingId === eng.id || checkingId === 'all'
-        const isUpdating = updatingId === eng.id
+        const isChecking = operations?.get(eng.id) === 'check' || operations?.has('all')
+        const isUpdating = operations?.get(eng.id) === 'update'
         const profiles = profilesByEngine[eng.id] || eng.profiles || []
         const activeProfileId = eng.defaultProfileId || 'default'
         const activeProfile = profiles.find(item => item.id === activeProfileId)
@@ -412,7 +384,7 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
 
           {s.installed === false && isExpanded && <div className="dchat-archive-error" role="status">
             {t('engine.cliMissing', { engine: eng.id })}
-            {focusedEngine && eng.canCheckUpdate && <Button variant="outline" size="sm" disabled={isChecking}
+            {focusedEngine && eng.canCheckUpdate && <Button variant="outline" size="sm" disabled={isChecking || isUpdating}
               onClick={() => void handleCheck(eng.id)}>{t('engine.retry')}</Button>}
           </div>}
           {(startingLoginHere || activeLoginHere) && <div className="dchat-profile-form" style={{ fontSize: 12 }}>
@@ -420,6 +392,9 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
               <span role="status">{t(startingLoginHere ? 'engineSettings.startingLogin' : 'engineSettings.waitingLogin')}</span>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 {activeLoginHere && loginJob.status === 'waiting_auth' && loginJob.authUrl && <a href={loginJob.authUrl} target="_blank" rel="noopener noreferrer"
+                  onClick={event => {
+                    if (popupController.current?.openUrl(loginJob.authUrl)) event.preventDefault()
+                  }}
                   style={{ color: 'var(--dsw-alias-state-business-primary)', textDecoration: 'underline' }}>
                   {t('engineSettings.openLoginPage')}
                 </a>}
