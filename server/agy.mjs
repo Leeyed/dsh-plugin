@@ -6,6 +6,7 @@ import { metricCount, totalInput } from './persisted-metrics.mjs';
 import { agyCommandExecution, agyCommandResult, agyToolActivity, appendExecutionText, completeExecution } from './tool-activity.mjs';
 
 const cancelledPermission = { outcome: { outcome: 'cancelled' } };
+const cancelledElicitation = { action: 'cancel' };
 const replayUpdates = new Set(['available_commands_update', 'config_option_update', 'session_info_update', 'usage_update']);
 const forkUnavailable = () => Object.assign(new Error('Antigravity ACP does not support session forking'), {
   status: 409, code: 'AGY_FORK_UNAVAILABLE',
@@ -111,6 +112,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
   });
   const pending = new Map();
   const permissions = new Map();
+  const elicitations = new Map();
   const executions = new Map();
   const forkUpdates = [];
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -303,6 +305,20 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       }
       return;
     }
+    if (method === 'elicitation/create' && id != null) {
+      const key = typeof params?.elicitationId === 'string' && params.elicitationId ? params.elicitationId : String(id);
+      const invalidSession = params?.sessionId !== undefined && params.sessionId !== sessionId;
+      if (!turn?.sent || turn.cancelled || closing || invalidSession || elicitations.has(key)) {
+        send({ id, result: cancelledElicitation });
+      } else if (params?.mode && params.mode !== 'form') {
+        send({ id, result: { action: 'decline' } });
+      } else {
+        const request = { ...params, elicitationId: key };
+        elicitations.set(key, { id });
+        emit('elicitation', request);
+      }
+      return;
+    }
     if (method && id != null) {
       send({ id, error: { code: -32601, message: 'Method not found' } });
       return;
@@ -414,6 +430,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       clearTimeout(turn.timer);
       turn = undefined;
       cancelPermissions();
+      cancelElicitations();
     }
   }
 
@@ -428,9 +445,29 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     send({ id: permission.id, result: { outcome: { outcome: 'selected', optionId } } });
   }
 
+  function elicit(id, response) {
+    requireOpen();
+    const entry = elicitations.get(id);
+    if (!entry) throw new Error('AGY elicitation request has expired');
+    const action = response?.action;
+    if (!['accept', 'decline', 'cancel'].includes(action)) {
+      throw new Error('Invalid AGY elicitation action');
+    }
+    const content = action === 'accept' && response?.content && typeof response.content === 'object' && !Array.isArray(response.content)
+      ? response.content
+      : undefined;
+    elicitations.delete(id);
+    send({ id: entry.id, result: content ? { action, content } : { action } });
+  }
+
   function cancelPermissions() {
     for (const { id } of permissions.values()) send({ id, result: cancelledPermission });
     permissions.clear();
+  }
+
+  function cancelElicitations() {
+    for (const { id } of elicitations.values()) send({ id, result: cancelledElicitation });
+    elicitations.clear();
   }
 
   function cancel() {
@@ -439,6 +476,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     if (!turn.sent) return;
     send({ method: 'session/cancel', params: { sessionId } });
     cancelPermissions();
+    cancelElicitations();
     turn.timer = setTimeout(() => {
       failTransport(new Error('AGY ACP did not finish the cancelled turn'));
     }, 15_000).unref();
@@ -453,6 +491,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     }
     pending.clear();
     permissions.clear();
+    elicitations.clear();
     void close().catch(() => {});
   }
 
@@ -492,7 +531,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
   try {
     const initialized = await request('initialize', {
       protocolVersion: 1,
-      clientCapabilities: {},
+      clientCapabilities: { elicitation: { form: {} } },
       clientInfo: { name: 'dsh-direct-chat', version: '0.1.0' },
     });
     if (initialized?.protocolVersion !== 1) throw new Error('Unsupported AGY ACP protocol version');
@@ -546,7 +585,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     signal?.throwIfAborted();
     requireOpen();
     if (replayed) emit('history', { messages: replayed });
-    return { id: sessionId, get options() { return options; }, capabilities, prompt, steer, configure, approve, cancel, close };
+    return { id: sessionId, get options() { return options; }, capabilities, prompt, steer, configure, approve, elicit, cancel, close };
   } catch (error) {
     await close().catch(() => {});
     throw error;

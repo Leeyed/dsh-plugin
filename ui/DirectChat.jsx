@@ -18,10 +18,11 @@ import inputLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skel
 import conversationLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css'
 import { TodoPanel } from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/TodoPanel.tsx'
 import {
-  accountChoiceLabel, applyEvent, attachmentIssue, composerAccount, configGroups, createSession, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
+  accountChoiceLabel, applyEvent, attachmentIssue, composerAccount, configGroups, createSession, elicitationId, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
   hasDraggedFiles, markdownFileReference, normalizeMarkdownFileUrls, openEvents, permissionId,
   projectActivity, promptDelivery, sessionAction,
 } from './chat-state.mjs'
+import { ElicitationCard } from './ElicitationCard.jsx'
 import { createWorktreePrompt } from './worktree-prompt.mjs'
 import { WorktreeToggle } from './WorktreeToggle.jsx'
 import { useComposerCommands } from './ComposerCommands.jsx'
@@ -909,10 +910,12 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
         <span>{t(engineStatus === 'ready' ? 'engine.empty' : engineStatus === 'error' ? 'engine.failed' : 'engine.loading')}</span>
         {engineStatus === 'error' && <Button size="sm" onClick={() => void reloadEngines()}>{t('engine.retry')}</Button>}
       </div>}
-      {!readOnly && session?.permissions.length > 0 && <div className="dchat-approvals">
+      {!readOnly && (session?.permissions.length > 0 || session?.elicitations?.length > 0) && <div className="dchat-approvals">
         {session.permissions.map(permission => <PermissionCard key={permissionId(permission)} request={permission} t={t}
           openFile={openFile}
           disabled={!ready || Boolean(pending)} select={option => perform('approve', { id: permissionId(permission), option })} />)}
+        {(session.elicitations ?? []).map(elicitation => <ElicitationCard key={elicitationId(elicitation)} request={elicitation} t={t}
+          disabled={!ready || Boolean(pending)} submit={response => perform('elicit', { id: elicitationId(elicitation), response })} />)}
       </div>}
       {(error || sendError || session?.error || invalidEvent) && <p role="alert" className="dchat-error">
         {error || sendError || session?.error || t('stream.invalid')}

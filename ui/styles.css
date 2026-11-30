@@ -1303,6 +1303,10 @@ html [data-sidebar-drawer] .dchat-title {
   overflow: auto;
 }
 
+.dchat-approvals:has(.dchat-elicitation) {
+  max-height: min(56dvh, 520px);
+}
+
 .dchat-approval {
   display: grid;
   gap: 6px;
@@ -1357,6 +1361,115 @@ html [data-sidebar-drawer] .dchat-title {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.dchat-elicitation-form {
+  display: grid;
+  gap: 10px;
+}
+
+.dchat-elicitation-message {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.dchat-elicitation-list {
+  display: grid;
+  gap: 12px;
+}
+
+.dchat-elicitation-question {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.dchat-elicitation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.dchat-elicitation-index {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dchat-elicitation-hint {
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.dchat-elicitation-desc {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dchat-elicitation-options {
+  display: grid;
+  gap: 5px;
+}
+
+.dchat-elicitation-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-base);
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.dchat-elicitation-option input {
+  margin-top: 3px;
+  flex: none;
+}
+
+.dchat-elicitation-option[data-selected='true'] {
+  border-color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary));
+}
+
+.dchat-elicitation-option-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.dchat-elicitation-recommended {
+  flex: none;
+}
+
+.dchat-elicitation-other {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dchat-elicitation-other input,
+.dchat-elicitation-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
 }
 
 .dchat-error {

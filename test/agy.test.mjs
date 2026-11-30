@@ -60,9 +60,21 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
     finish();
     return;
   }
+  if (id === 'elicitation-rpc') {
+    if (cancelled) {
+      assert.deepEqual(result, { action: 'cancel' });
+    } else if (promptText === 'elicitation decline') {
+      assert.deepEqual(result, { action: 'decline' });
+    } else {
+      assert.deepEqual(result, { action: 'accept', content: { q0: 'Option A', q1: ['One', 'Two'] } });
+    }
+    finish();
+    return;
+  }
   switch (method) {
     case 'initialize':
       assert.equal(params.protocolVersion, 1);
+      assert.deepEqual(params.clientCapabilities, { elicitation: { form: {} } });
       send({ id, result: {
         protocolVersion: 1,
         agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: true },
@@ -186,6 +198,22 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'command', rawOutput: { delta: 'second\n' } });
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'command', status: 'completed',
           content: [{ type: 'content', content: { type: 'text', text: 'Command exited with code 0.\n\nfirst\nsecond\n' } }] });
+      }
+      if (promptText === 'elicitation' || promptText === 'elicitation decline') {
+        send({ id: 'elicitation-rpc', method: 'elicitation/create', params: {
+          sessionId,
+          mode: 'form',
+          message: 'Please answer these questions',
+          requestedSchema: {
+            type: 'object',
+            required: ['q0'],
+            properties: {
+              q0: { type: 'string', title: 'First', enum: ['Option A', 'Option B'] },
+              q1: { type: 'array', title: 'Second', items: { type: 'string', enum: ['One', 'Two'] } },
+            },
+          },
+        } });
+        break;
       }
       if (!['permission', 'permission with delayed initial echo'].includes(promptText)) {
         finish();
@@ -516,4 +544,33 @@ test('cancels outstanding approvals and keeps the ACP session usable', { timeout
   assert.equal((await turn).stopReason, 'cancelled');
   assert.throws(() => session.approve('tool-1', 'allow-once'), /permission request has expired/);
   assert.equal((await session.prompt('stream')).stopReason, 'end_turn');
+});
+
+test('streams elicitation form requests, validates responses, and cancels pending forms cleanly', { timeout: 5_000 }, async t => {
+  let elicitation;
+  const session = await startAgy({ cwd, signal: t.signal, emit(type, params) {
+    if (type === 'elicitation') elicitation.resolve(params);
+  } });
+  t.after(() => session.close());
+
+  elicitation = Promise.withResolvers();
+  const acceptTurn = session.prompt('elicitation');
+  const first = await Promise.race([elicitation.promise, acceptTurn.then(() => assert.fail('Expected elicitation'))]);
+  assert.equal(first.elicitationId, 'elicitation-rpc');
+  assert.throws(() => session.elicit(first.elicitationId, { action: 'invalid' }), /Invalid AGY elicitation action/);
+  session.elicit(first.elicitationId, { action: 'accept', content: { q0: 'Option A', q1: ['One', 'Two'] } });
+  assert.equal((await acceptTurn).stopReason, 'end_turn');
+
+  elicitation = Promise.withResolvers();
+  const declineTurn = session.prompt('elicitation decline');
+  const second = await Promise.race([elicitation.promise, declineTurn.then(() => assert.fail('Expected elicitation'))]);
+  session.elicit(second.elicitationId, { action: 'decline' });
+  assert.equal((await declineTurn).stopReason, 'end_turn');
+
+  elicitation = Promise.withResolvers();
+  const cancelTurn = session.prompt('elicitation');
+  const third = await Promise.race([elicitation.promise, cancelTurn.then(() => assert.fail('Expected elicitation'))]);
+  session.cancel();
+  assert.equal((await cancelTurn).stopReason, 'cancelled');
+  assert.throws(() => session.elicit(third.elicitationId, { action: 'accept', content: {} }), /elicitation request has expired/);
 });

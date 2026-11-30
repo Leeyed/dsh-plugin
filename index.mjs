@@ -666,7 +666,7 @@ export function apply(ctx, config = {}) {
     for (const s of sessions.values()) {
       const r = s.record
       if (isChildSession(r)) continue
-      const state = s.permissions.size > 0
+      const state = (s.permissions.size > 0 || s.elicitations.size > 0)
         ? 'attention'
         : (s.busy || s.opening || hasPendingTools(s))
           ? 'running'
@@ -953,7 +953,7 @@ export function apply(ctx, config = {}) {
       (!retainedHistory || r.remoteId))
     const readOnly=isChildSession(r) || r.resumable===false || isArchived(r)
     const busy=canChoose && (activeSession(s) || accountChanges.has(key) || archiveChanges.has(key) || renameChanges.has(key) || deleting.has(key) ||
-      r.queue.length || s.permissions.size || hasPendingTools(s) || [...sessions.values()].some(other=>other!==s && (
+      r.queue.length || s.permissions.size || s.elicitations.size || hasPendingTools(s) || [...sessions.values()].some(other=>other!==s && (
         (other.record.parentId===r.id && activeSession(other)) ||
         (r.remoteId && other.record.engine===r.engine && other.record.remoteId===r.remoteId && (other.adapter || activeSession(other)))
       )))
@@ -1353,7 +1353,7 @@ export function apply(ctx, config = {}) {
     record.profileId ??= sessionProfileId(record)
     record.capabilities = capabilityUpdates(record.capabilities)
     record.queue ??= []
-    const session = { record, draft, clients: new Set(), permissions: new Map(), updates: [...record.capabilities], busy: false, queuePaused: Boolean(record.queue.length), lastText: null, adapter: null, opening: null, closing: null, idleTimer: null, saveTimer: null }
+    const session = { record, draft, clients: new Set(), permissions: new Map(), elicitations: new Map(), updates: [...record.capabilities], busy: false, queuePaused: Boolean(record.queue.length), lastText: null, adapter: null, opening: null, closing: null, idleTimer: null, saveTimer: null }
     for (const item of record.queue) {
       if (!item.attachments?.some(file => file.bytes === undefined)) continue
       try {
@@ -1657,6 +1657,11 @@ export function apply(ctx, config = {}) {
       syncTurnWait(s)
       if (s.record.requestId) taskState(s,'waiting')
       broadcastGlobalStatus()
+    } else if (type === 'elicitation') {
+      s.elicitations.set(data.elicitationId, data)
+      syncTurnWait(s)
+      if (s.record.requestId) taskState(s,'waiting')
+      broadcastGlobalStatus()
     }
     broadcast(s, type, data)
   }
@@ -1712,7 +1717,7 @@ export function apply(ctx, config = {}) {
     const visibleOptions = waitingForAgyCatalog ? (options ?? []).filter(option => !['model','thought_level'].includes(option.category ?? option.id)) : view?.options ?? options
     return { id, engine, title, cwd, messages, options:visibleOptions, account:sessionAccount(s), canFork:canFork(s.record) && !isArchived(s.record), historyNotice:s.record.historyNotice, createdAt:s.record.createdAt, updatedAt:s.record.updatedAt, archived:isArchived(s.record), metrics:s.record.metrics || {}, agents:agentList(s), parentId:s.record.parentId,
       capabilities:{...(view?.capabilities ?? s.record.capabilitiesMedia),readOnly:s.record.resumable===false || isArchived(s.record),parallel:s.record.resumable!==false && !s.record.parentId && messages.length>0,steer:typeof s.adapter?.steer === 'function'},
-      busy: s.busy, runStartedAt: s.busy ? (s.turnStartedAt ?? undefined) : undefined, permissions: [...s.permissions.values()], updates, queue:s.record.queue, queuePaused:s.queuePaused }
+      busy: s.busy, runStartedAt: s.busy ? (s.turnStartedAt ?? undefined) : undefined, permissions: [...s.permissions.values()], elicitations: [...s.elicitations.values()], updates, queue:s.record.queue, queuePaused:s.queuePaused }
   }
   function inspectForView(s, definition) {
     if (s.inspecting || s.switchingAccount || !s.record.remoteId) return
@@ -1925,7 +1930,7 @@ export function apply(ctx, config = {}) {
   }
   function syncTurnWait(s) {
     if (s.startedAt == null) return
-    const waiting = s.permissions.size > 0 || (s.pendingTools?.size ?? 0) > 0
+    const waiting = s.permissions.size > 0 || s.elicitations.size > 0 || (s.pendingTools?.size ?? 0) > 0
     if (waiting && s.waitStartedAt == null) {
       s.waitStartedAt = performance.now()
     } else if (!waiting && s.waitStartedAt != null) {
@@ -1955,6 +1960,7 @@ export function apply(ctx, config = {}) {
       if (s.steering) await s.steering.promise.catch(()=>{})
       s.pendingTools?.clear()
       s.permissions.clear()
+      s.elicitations.clear()
       syncTurnWait(s)
       const turnMs = performance.now() - s.startedAt
       const genMs = Math.max(1, turnMs - (s.waitMs || 0))
@@ -1971,6 +1977,7 @@ export function apply(ctx, config = {}) {
       s.busy = false
       s.turn = null
       s.permissions.clear()
+      s.elicitations.clear()
       finishActivity(s)
       if (!s.clients.size && !isChildSession(s.record)) s.unreadDone = true
       s.record.remoteId = a.id
@@ -3170,9 +3177,9 @@ export function apply(ctx, config = {}) {
     if (req.method !== 'POST') throw reject(405, 'Use POST')
     const data = await body(req)
     requirePresent(id,s.record)
-    if (!['cancel','approve'].includes(action)) requireWritable(s)
+    if (!['cancel','approve','elicit'].includes(action)) requireWritable(s)
     else if (s.record.resumable===false) throw reject(409,'Read-only subagent transcript')
-    if (!['cancel','approve','configure','prompt','queue','parallel'].includes(action)) throw reject(404, 'Unknown action')
+    if (!['cancel','approve','elicit','configure','prompt','queue','parallel'].includes(action)) throw reject(404, 'Unknown action')
     if (action === 'configure' && (s.busy || s.forking || s.cancelling)) throw reject(409, 'Session is busy')
     if (action === 'parallel') {
       if (s.record.imported) await open(s)
@@ -3185,8 +3192,17 @@ export function apply(ctx, config = {}) {
       await s.adapter.approve(data.id, data.option)
       s.permissions.delete(data.id)
       syncTurnWait(s)
-      if(s.record.requestId && !s.permissions.size) taskState(s,'running')
+      if(s.record.requestId && !s.permissions.size && !s.elicitations.size) taskState(s,'running')
       broadcast(s,'permission_resolved',{id:data.id})
+      broadcastGlobalStatus()
+    } else if (action === 'elicit') {
+      if (!s.elicitations.has(data.id)) throw reject(409, 'Elicitation request has expired')
+      if (typeof s.adapter?.elicit !== 'function') throw reject(409, 'Elicitation is not supported by this session')
+      await s.adapter.elicit(data.id, data.response)
+      s.elicitations.delete(data.id)
+      syncTurnWait(s)
+      if(s.record.requestId && !s.permissions.size && !s.elicitations.size) taskState(s,'running')
+      broadcast(s,'elicitation_resolved',{id:data.id})
       broadcastGlobalStatus()
     } else if (action === 'cancel') {
       await cancelTurn(s)

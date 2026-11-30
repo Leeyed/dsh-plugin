@@ -95,9 +95,19 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
           }
           return options
         },close(){}, cancel(){finish?.({stopReason:'cancelled'})},
+        elicit(id, response){
+          if (id !== 'elicit-rpc') throw Error('Elicitation expired')
+          finish?.({stopReason:'end_turn', response})
+        },
         prompt(text){
           emit('usage',{inputTokens:80,outputTokens:18,cacheReadTokens:0,sessionTokens:{total:980,input:800,output:180,privateField:'omit'}})
           emit('agent',{id:'native-worker',name:'Worker',status:'completed'})
+          if (text==='elicit fixture') {
+            emit('elicitation',{elicitationId:'elicit-rpc',mode:'form',message:'Answer form',requestedSchema:{
+              type:'object',properties:{q0:{type:'string',title:'Choice',enum:['One','Two']}},
+            }})
+            return new Promise(resolve=>{finish=resolve})
+          }
           if (text==='tool only') {
             const update=fields=>emit('update',{update:fields})
             update({sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'Inspect the test fixture'}})
@@ -581,5 +591,26 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     registry.renameImplementation(undefined)
     assert.equal((await admin.call('POST',path+'/rename',{title:'Should not be used',mode:'local'})).status,409)
     assert.equal((await admin.call('GET',path)).data.title,'Native updated title')
+  })
+
+  await t.test('forwards AGY elicitation forms through session snapshots and elicit actions', async () => {
+    const client = mount()
+    t.after(()=>client.dispose())
+    const s = await client.call('POST', '', { engine: 'agy', cwd: process.cwd() })
+    const sp = '/' + s.data.id
+    const turn = client.call('POST', sp + '/prompt', { text: 'elicit fixture' })
+    let state
+    for (let i = 0; i < 40; i++) {
+      state = (await client.call('GET', sp)).data
+      if (state.elicitations?.length) break
+      await new Promise(r => setTimeout(r, 25))
+    }
+    assert.equal(state.elicitations.length, 1)
+    assert.equal(state.elicitations[0].elicitationId, 'elicit-rpc')
+    const submitted = await client.call('POST', sp + '/elicit', { id: 'elicit-rpc', response: { action: 'accept', content: { q0: 'One' } } })
+    assert.equal(submitted.status, 200)
+    assert.deepEqual(submitted.data.elicitations, [])
+    assert.equal((await turn).status, 202)
+    assert.equal((await client.call('POST', sp + '/elicit', { id: 'elicit-rpc', response: { action: 'decline' } })).status, 409)
   })
 })

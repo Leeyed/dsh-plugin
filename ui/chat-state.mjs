@@ -275,6 +275,10 @@ export function permissionId(permission) {
   return permission.toolCall.toolCallId
 }
 
+export function elicitationId(elicitation) {
+  return elicitation?.elicitationId
+}
+
 export function configGroups(option) {
   const groups = []
   let ungrouped
@@ -330,10 +334,21 @@ export function applyEvent(session, { type, data }) {
     }
     case 'permission_resolved':
       return { ...session, permissions: session.permissions.filter(item => permissionId(item) !== data.id) }
+    case 'elicitation': {
+      const id = elicitationId(data)
+      const current = Array.isArray(session.elicitations) ? session.elicitations : []
+      const elicitations = current.filter(item => elicitationId(item) !== id)
+      return { ...session, elicitations: [...elicitations, data] }
+    }
+    case 'elicitation_resolved':
+      return {
+        ...session,
+        elicitations: (Array.isArray(session.elicitations) ? session.elicitations : []).filter(item => elicitationId(item) !== data.id),
+      }
     case 'done':
-      return { ...session, busy: false, runStartedAt: undefined, permissions: [], stopReason: data.stopReason }
+      return { ...session, busy: false, runStartedAt: undefined, permissions: [], elicitations: [], stopReason: data.stopReason }
     case 'error':
-      return { ...session, busy: false, runStartedAt: undefined, permissions: [], error: data.message }
+      return { ...session, busy: false, runStartedAt: undefined, permissions: [], elicitations: [], error: data.message }
     case 'message': {
       const { index, message, clearActivity } = data
       if (!Number.isInteger(index) || index < 0 || index > session.messages.length) return session

@@ -234,3 +234,15 @@ test('AGY composer uses the updated session identity when the engine catalog has
   assert.equal(composerAccount(signedOut, catalog, true).account, undefined)
   assert.equal(composerAccount(undefined, catalog, true).account, 'old@example.test')
 })
+
+test('session events track and clear AGY elicitation forms alongside permissions', () => {
+  const form = { elicitationId: 'elicit-1', message: 'Choose', requestedSchema: { type: 'object', properties: { q0: { type: 'string' } } } }
+  let state = applyEvent(null, { type: 'snapshot', data: { id: 's1', messages: [], permissions: [], elicitations: [], updates: [] } })
+  state = applyEvent(state, { type: 'elicitation', data: form })
+  assert.deepEqual(state.elicitations, [form])
+  state = applyEvent(state, { type: 'elicitation_resolved', data: { id: 'elicit-1' } })
+  assert.deepEqual(state.elicitations, [])
+  state = applyEvent(state, { type: 'elicitation', data: form })
+  state = applyEvent(state, { type: 'done', data: { stopReason: 'end_turn' } })
+  assert.deepEqual(state.elicitations, [])
+})
