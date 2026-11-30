@@ -1140,7 +1140,7 @@ export function apply(ctx, config = {}) {
     const previousOAuthMarker = finishDefaultAgyOAuth ? provider.nativeOAuthMarker?.(env) : undefined
     const child = spawnCli(provider.loginSpec.bin, provider.loginSpec.args || [], {
       cwd: isAgy && env?.HOME ? env.HOME : homedir(),
-      env: { ...process.env, ...env, BROWSER: 'true' },
+      env: { ...process.env, ...env, BROWSER: 'true', DISPLAY: undefined, WAYLAND_DISPLAY: undefined },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     const job = {
