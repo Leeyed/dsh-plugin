@@ -1241,6 +1241,78 @@ function EngineDropdown({ selected = null, engines, status, reload, onSelect, di
   );
 }
 
+// login-popup.mjs
+function createLoginPopupController(openWindow = (url, target) => window.open(url, target)) {
+  let popup = null;
+  function close() {
+    const current = popup;
+    popup = null;
+    if (!current) return;
+    try {
+      current.close();
+    } catch {
+    }
+  }
+  function openPlaceholder(title) {
+    close();
+    try {
+      const next = openWindow("about:blank", "_blank");
+      if (!next) return false;
+      popup = next;
+      next.opener = null;
+      if (title) {
+        next.document.title = title;
+        next.document.body.textContent = title;
+      }
+      return true;
+    } catch {
+      close();
+      return false;
+    }
+  }
+  function navigateGoogleAuth(authUrl) {
+    if (!popup || !authUrl) return false;
+    try {
+      const url = new URL(authUrl);
+      if (url.origin === "https://accounts.google.com" && !popup.closed) {
+        popup.location.replace(url.href);
+        return true;
+      }
+    } catch {
+    }
+    close();
+    return false;
+  }
+  function openUrl(authUrl) {
+    if (!authUrl) return false;
+    let url;
+    try {
+      url = new URL(authUrl);
+    } catch {
+      return false;
+    }
+    if (url.protocol !== "https:") return false;
+    close();
+    try {
+      const next = openWindow(url.href, "_blank");
+      if (!next) return false;
+      popup = next;
+      next.opener = null;
+      return true;
+    } catch {
+      close();
+      return false;
+    }
+  }
+  return {
+    openPlaceholder,
+    navigateGoogleAuth,
+    openUrl,
+    close,
+    hasOpenPopup: () => Boolean(popup && !popup.closed)
+  };
+}
+
 // EngineSettings.jsx
 var import_jsx_runtime5 = require("react/jsx-runtime");
 function parseEnvLines(text) {
@@ -1284,25 +1356,13 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
   const [loginJob, setLoginJob] = (0, import_react5.useState)(null);
   const [startingLoginId, setStartingLoginId] = (0, import_react5.useState)(null);
   const loginRequested = (0, import_react5.useRef)(false);
-  const pendingPopup = (0, import_react5.useRef)(null);
-  const closePendingPopup = () => {
-    pendingPopup.current?.close();
-    pendingPopup.current = null;
-  };
+  const popupController = (0, import_react5.useRef)(null);
+  popupController.current ??= createLoginPopupController();
+  const closePendingPopup = () => popupController.current?.close();
   (0, import_react5.useEffect)(() => closePendingPopup, []);
   (0, import_react5.useEffect)(() => {
-    const popup = pendingPopup.current;
-    if (!popup || loginJob?.engineId !== "agy" || !loginJob.authUrl) return;
-    try {
-      const url = new URL(loginJob.authUrl);
-      if (url.origin === "https://accounts.google.com" && !popup.closed) {
-        popup.location.replace(url.href);
-        pendingPopup.current = null;
-      }
-    } catch {
-    } finally {
-      closePendingPopup();
-    }
+    if (loginJob?.engineId !== "agy" || !loginJob.authUrl) return;
+    popupController.current?.navigateGoogleAuth(loginJob.authUrl);
   }, [loginJob?.engineId, loginJob?.authUrl]);
   const [loginCode, setLoginCode] = (0, import_react5.useState)("");
   const [submittingCode, setSubmittingCode] = (0, import_react5.useState)(false);
@@ -1402,17 +1462,7 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
     if (loginRequested.current || startingLoginId || loginJob) return;
     loginRequested.current = true;
     if (engineId === "agy") {
-      try {
-        const popup = window.open("about:blank", "_blank");
-        if (popup) {
-          pendingPopup.current = popup;
-          popup.opener = null;
-          popup.document.title = t("engineSettings.startingLogin");
-          popup.document.body.textContent = t("engineSettings.startingLogin");
-        }
-      } catch {
-        closePendingPopup();
-      }
+      popupController.current?.openPlaceholder(t("engineSettings.startingLogin"));
     }
     setStartingLoginId(engineId);
     setNotice(null);
@@ -1702,6 +1752,9 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
                   href: loginJob.authUrl,
                   target: "_blank",
                   rel: "noopener noreferrer",
+                  onClick: (event2) => {
+                    if (popupController.current?.openUrl(loginJob.authUrl)) event2.preventDefault();
+                  },
                   style: { color: "var(--dsw-alias-state-business-primary)", textDecoration: "underline" },
                   children: t("engineSettings.openLoginPage")
                 }

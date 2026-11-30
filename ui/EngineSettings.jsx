@@ -5,6 +5,7 @@ import {
   mutateEngineProfile, pollEngineLogin, readActiveEngineLogin, startEngineLogin, submitEngineLoginCode, updateEngineCli,
 } from './chat-state.mjs'
 import { EngineLogo } from './EngineHero.jsx'
+import { createLoginPopupController } from './login-popup.mjs'
 
 function parseEnvLines(text) {
   const env = {}
@@ -52,22 +53,13 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
   const [loginJob, setLoginJob] = useState(null)
   const [startingLoginId, setStartingLoginId] = useState(null)
   const loginRequested = useRef(false)
-  const pendingPopup = useRef(null)
-  const closePendingPopup = () => {
-    pendingPopup.current?.close()
-    pendingPopup.current = null
-  }
+  const popupController = useRef(null)
+  popupController.current ??= createLoginPopupController()
+  const closePendingPopup = () => popupController.current?.close()
   useEffect(() => closePendingPopup, [])
   useEffect(() => {
-    const popup = pendingPopup.current
-    if (!popup || loginJob?.engineId !== 'agy' || !loginJob.authUrl) return
-    try {
-      const url = new URL(loginJob.authUrl)
-      if (url.origin === 'https://accounts.google.com' && !popup.closed) {
-        popup.location.replace(url.href)
-        pendingPopup.current = null
-      }
-    } catch { /* The manual sign-in link remains available. */ } finally { closePendingPopup() }
+    if (loginJob?.engineId !== 'agy' || !loginJob.authUrl) return
+    popupController.current?.navigateGoogleAuth(loginJob.authUrl)
   }, [loginJob?.engineId, loginJob?.authUrl])
   const [loginCode, setLoginCode] = useState('')
   const [submittingCode, setSubmittingCode] = useState(false)
@@ -167,15 +159,7 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
     if (loginRequested.current || startingLoginId || loginJob) return
     loginRequested.current = true
     if (engineId === 'agy') {
-      try {
-        const popup = window.open('about:blank', '_blank')
-        if (popup) {
-          pendingPopup.current = popup
-          popup.opener = null
-          popup.document.title = t('engineSettings.startingLogin')
-          popup.document.body.textContent = t('engineSettings.startingLogin')
-        }
-      } catch { closePendingPopup() }
+      popupController.current?.openPlaceholder(t('engineSettings.startingLogin'))
     }
     setStartingLoginId(engineId)
     setNotice(null)
@@ -408,6 +392,9 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
               <span role="status">{t(startingLoginHere ? 'engineSettings.startingLogin' : 'engineSettings.waitingLogin')}</span>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 {activeLoginHere && loginJob.status === 'waiting_auth' && loginJob.authUrl && <a href={loginJob.authUrl} target="_blank" rel="noopener noreferrer"
+                  onClick={event => {
+                    if (popupController.current?.openUrl(loginJob.authUrl)) event.preventDefault()
+                  }}
                   style={{ color: 'var(--dsw-alias-state-business-primary)', textDecoration: 'underline' }}>
                   {t('engineSettings.openLoginPage')}
                 </a>}

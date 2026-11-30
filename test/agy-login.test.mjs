@@ -15,10 +15,14 @@ test('AGY OAuth resumes one isolated login and keeps only successful accounts', 
   const oldDsh = process.env.DSH_HOME
   const oldXdgConfig = process.env.XDG_CONFIG_HOME
   const oldHome = process.env.HOME
+  const oldDisplay = process.env.DISPLAY
+  const oldWaylandDisplay = process.env.WAYLAND_DISPLAY
   process.env.PATH = `${dir}:${oldPath}`
   process.env.DSH_HOME = dir
   process.env.XDG_CONFIG_HOME = join(dir, 'default-config')
   process.env.HOME = join(dir, 'default-home')
+  process.env.DISPLAY = ':0'
+  process.env.WAYLAND_DISPLAY = 'wayland-0'
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => ({ ok: false })
   let dispose
@@ -32,6 +36,10 @@ test('AGY OAuth resumes one isolated login and keeps only successful accounts', 
     else process.env.XDG_CONFIG_HOME = oldXdgConfig
     if (oldHome === undefined) delete process.env.HOME
     else process.env.HOME = oldHome
+    if (oldDisplay === undefined) delete process.env.DISPLAY
+    else process.env.DISPLAY = oldDisplay
+    if (oldWaylandDisplay === undefined) delete process.env.WAYLAND_DISPLAY
+    else process.env.WAYLAND_DISPLAY = oldWaylandDisplay
     await rm(dir, { recursive: true, force: true })
   })
 
@@ -50,6 +58,7 @@ test('AGY OAuth resumes one isolated login and keeps only successful accounts', 
 if [ "$1" = --version ]; then echo 1.0.0; exit; fi
 if [ "$1 $2" = '--print /logout' ]; then echo '/logout is not available in print mode' >&2; exit 2; fi
 [ "$1 $2" = 'acp --login' ] || exit 3
+[ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] || exit 9
 [ "$(uname -s)" != Linux ] || [ "$DBUS_SESSION_BUS_ADDRESS" = unix:path=/dev/null/dsh-agy-private-bus ] || exit 8
 printf '%s\\n' "$HOME" >> "$DSH_HOME/attempts"
 [ "$HOME" != "$DSH_HOME" ] && [ "$XDG_CONFIG_HOME" = "$HOME/.config" ] || exit 4
