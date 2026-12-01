@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Button, FishLogo, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
-import { buildElicitationContent, elicitationQuestions, engineLabel, sessionAction } from './chat-state.mjs'
+import { Button, FishLogo, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  buildElicitationContent, elicitationQuestions, engineLabel,
+  resolvePreviewChoice, schemaContentToNativeQuestionAnswer, sessionAction,
+} from './chat-state.mjs'
+import { createNativeFailures, petMood, petTerminalKey } from './pet-failures.mjs'
+import { buildPetTaskEntries } from './pet-task-entries.mjs'
 import { EngineLogo } from './EngineHero.jsx'
 
 const PET_POS_KEY = 'dsh-direct-chat.pet-pos'
@@ -9,16 +14,19 @@ const PET_SIZE_KEY = 'dsh-direct-chat.pet-size'
 const PET_SIZES = ['sm', 'md', 'lg']
 const emptyNative = { byId: {}, ids: [] }
 const emptyNativeStore = { getSnapshot: () => emptyNative, subscribe: () => () => {} }
+const emptyFailures = createNativeFailures()
 const emptyNativeStatus = new Map()
+const useEmptyNativeSessions = () => emptyNative
 const useEmptyNativeStatus = () => emptyNativeStatus
 const useEmptyWorkspaces = () => undefined
+const useEmptyPanelInfo = () => undefined
 const mobileViewport = '(max-width: 767px)'
 
 let audioCtx = null
 let lastChimeAt = 0
 let hydratedTasks = false
 const prevTaskStates = new Map()
-const seenDoneKeys = new Set()
+const seenTerminalKeys = new Set()
 const petAlertListeners = new Set()
 let petAlertSnapshot = { soundEnabled: readSoundEnabled(), petSize: readPetSize(), seenRevision: 0 }
 
@@ -107,11 +115,12 @@ const petAlertStore = {
     try { localStorage.setItem(PET_SIZE_KEY, size) } catch {}
     for (const listener of petAlertListeners) listener()
   },
-  markDoneSeen: tasks => {
+  markTerminalSeen: tasks => {
     let changed = false
     for (const item of tasks) {
-      if (item.state === 'done' && !seenDoneKeys.has(item.key)) {
-        seenDoneKeys.add(item.key)
+      const key = petTerminalKey(item)
+      if (key !== null && !seenTerminalKeys.has(key)) {
+        seenTerminalKeys.add(key)
         changed = true
       }
     }
@@ -120,10 +129,11 @@ const petAlertStore = {
   syncTasks: tasks => {
     const currentStates = new Map()
     for (const item of tasks) currentStates.set(item.key, item.state)
+    const currentTerminalKeys = new Set(tasks.map(petTerminalKey))
     let pruned = false
-    for (const key of seenDoneKeys) {
-      if (currentStates.get(key) !== 'done') {
-        seenDoneKeys.delete(key)
+    for (const key of seenTerminalKeys) {
+      if (!currentTerminalKeys.has(key)) {
+        seenTerminalKeys.delete(key)
         pruned = true
       }
     }
@@ -184,32 +194,43 @@ function clampPos(x, y) {
 }
 
 function PetSprite({ mood }) {
+  const fallen = mood === 'fallen'
   const cycling = mood === 'running'
   return <svg className="dchat-pet-svg" width="32" height="32" viewBox="0 0 40 40"
     fill="none" stroke="#293746" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {cycling && <>
+    {(cycling || fallen) && <g transform={fallen ? "translate(-2 -4) rotate(-27 13 24) scale(.67)" : undefined}>
       {[9, 31].map(x => <g key={x} transform={`translate(${x} 31)`}>
         <circle r="6" fill="#d6f5e8" strokeWidth="2.6" />
-        <path className="dchat-pet-wheel" d="M0-4V0l3.5 2M0 0l-3.5 2" stroke="#599887" strokeWidth="1.4" />
+        <path className={cycling ? "dchat-pet-wheel" : undefined} d="M0-4V0l3.5 2M0 0l-3.5 2" stroke="#599887" strokeWidth="1.4" />
       </g>)}
       <path d="M9 31l7-10 5 10H9m12 0 6-12 4 12m-7-12h4" stroke="#197969" strokeWidth="2.8" />
-    </>}
-    <g transform={cycling ? 'translate(4 -2) scale(.87)' : 'translate(0 2)'}>
+    </g>}
+    {fallen && <g>
+      <path d="M5 36h29" stroke="#9a8073" strokeWidth="1.3" />
+      <path d="m29 28 2-4 1 4 4-1-2 4" stroke="#c05a39" strokeWidth="1.8" />
+    </g>}
+    <g transform={fallen ? 'translate(5 4) rotate(78 17 18)' : cycling ? 'translate(4 -2) scale(.87)' : 'translate(0 2)'}>
+      {cycling ? <path d="m12 25 2 5 5 1" stroke="#b36530" strokeWidth="2.4" /> : <g fill="#ffb14c" strokeWidth="1.4">
+        <path d="m10 26 1 7-4 2 8-.4-2-2-1-7Z" />
+        <path d="m16 26 1 6-2 2 8-.5-4-2-1-6Z" />
+      </g>}
       <path fill="#fff5dc" d="M3 19q4 2 8 0 4-3 4-9 0-7 6-7 6 0 7 6l-5 6q1 12-8 14Q5 31 3 19Z" />
       <path fill="#ffb14c" d="m23 10 14 1q-4 9-11 8-4-1-5-6Z" />
       <path d="m24 11 11 1" stroke="#975829" strokeWidth="1.2" />
-      {mood === 'idle' ? <path d="M18 9q2 2 4 0" /> : <circle cx="21" cy="8.5" r="1.45" fill="#293746" stroke="none" />}
-      <path d={cycling ? 'M9 20q5 8 15 1' : 'M7 22q5 6 11 0'} stroke="#9a8073" />
+      {fallen ? <path d="m19 7 3 3m0-3-3 3" /> : mood === 'idle' ? <path d="M18 9q2 2 4 0" /> : <circle cx="21" cy="8.5" r="1.45" fill="#293746" stroke="none" />}
+      {mood !== 'idle' && mood !== 'attention' && <path d={cycling ? 'M9 20q5 8 15 1' : 'M7 22q5 6 11 0'} stroke="#9a8073" />}
     </g>
-    {cycling && <path className="dchat-pet-leg" d="m15 22 6 2-2 4" stroke="#b36530" strokeWidth="2.6" />}
+    {cycling && <path className="dchat-pet-leg" d="m15 22 6 2-2 4 4 1" stroke="#b36530" strokeWidth="2.6" />}
     {mood === 'idle' && <g className="dchat-pet-cup">
       <path d="M32 26h2q5 0 2 5l-4 1" fill="#ffe0a2" />
       <path d="M21 25h12v6q0 5-6 5t-6-5Z" fill="#ef885d" />
       <path className="dchat-pet-steam" d="M27 22q-2-2 0-4" stroke="#a96c50" />
+      <path d="M10 22q5 1 11 5l2 1q-7 4-13-2" fill="#fff5dc" stroke="#9a8073" strokeWidth="1.5" />
     </g>}
     {mood === 'attention' && <g className="dchat-pet-flag">
       <path d="m22 36 1-14" strokeWidth="2.5" />
       <path d="m23 22 13-2-3 6 3 3-13 2Z" fill="#ff9d62" />
+      <path d="M10 22q5 1 11 5l2 1q-7 4-13-2" fill="#fff5dc" stroke="#9a8073" strokeWidth="1.5" />
     </g>}
     {mood === 'done' && <g className="dchat-pet-check">
       <circle cx="29" cy="29" r="8" fill="#70d7a2" />
@@ -218,9 +239,11 @@ function PetSprite({ mood }) {
   </svg>
 }
 
-function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, onOpen, t }) {
+function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, onOpen, showOpen = true, t }) {
   const questions = useMemo(() => elicitationQuestions(elicit.requestedSchema), [elicit.requestedSchema])
   const [index, setIndex] = useState(0)
+  const [hoveredByKey, setHoveredByKey] = useState({})
+  const [focusedByKey, setFocusedByKey] = useState({})
   const [values, setValues] = useState(() => {
     const initial = {}
     for (const q of questions) {
@@ -240,16 +263,109 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
   }, [elicit.mode, elicit.url])
 
   const setField = (key, value) => setValues(prev => ({ ...prev, [key]: value }))
+  const setHoverPreview = (key, value) => setHoveredByKey(prev => (prev[key] === value ? prev : { ...prev, [key]: value }))
+  const setFocusPreview = (key, value) => setFocusedByKey(prev => (prev[key] === value ? prev : { ...prev, [key]: value }))
   const toggleSingle = (key, value) => setValues(prev => ({ ...prev, [key]: prev[key] === value ? '' : value }))
   const toggleMulti = (key, value) => setValues(prev => {
     const current = Array.isArray(prev[key]) ? prev[key] : []
     const next = current.includes(value) ? current.filter(item => item !== value) : [...current, value]
     return { ...prev, [key]: next }
   })
-  const hasPreviews = Boolean(q?.choices?.some(choice => choice.preview))
+  const previewChoice = resolvePreviewChoice(
+    q,
+    q ? values[q.key] : undefined,
+    q ? (hoveredByKey[q.key] ?? focusedByKey[q.key]) : undefined,
+  )
+  const hasPreviews = Boolean(previewChoice)
   const oneClickSingle = questions.length === 1 && q?.kind === 'single' && q.choices.length > 0 && !q.otherKey && !hasPreviews
   const hasNext = safeIndex < questions.length - 1
   const count = questions.length || elicit.questionCount || 0
+
+  const choiceControls = q ? <>
+    {q.kind === 'single' && q.choices.length > 0 && <div className="dchat-pet-elicit-choices" role="radiogroup" aria-label={q.title}
+      onMouseLeave={hasPreviews ? () => setHoverPreview(q.key, undefined) : undefined}
+      onBlur={hasPreviews ? event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocusPreview(q.key, undefined)
+      } : undefined}>
+      {q.choices.map(choice => {
+        const selected = values[q.key] === choice.value
+        const previewing = Boolean(previewChoice && previewChoice.value === choice.value)
+        return <button key={choice.value} type="button" role="radio" aria-checked={selected}
+          className="dchat-pet-elicit-choice"
+          data-selected={selected || undefined}
+          data-previewing={previewing || undefined}
+          title={choice.description || undefined} disabled={submitting}
+          onMouseEnter={hasPreviews ? () => setHoverPreview(q.key, choice.preview ? choice.value : undefined) : undefined}
+          onFocus={choice.preview ? event => {
+            if (event.currentTarget.matches?.(':focus-visible')) setFocusPreview(q.key, choice.value)
+          } : undefined}
+          onClick={() => {
+            setFocusPreview(q.key, undefined)
+            if (oneClickSingle) onAnswer({ [q.key]: choice.value })
+            else toggleSingle(q.key, choice.value)
+          }}>
+          <span className="dchat-pet-elicit-choice-label">{choice.label}</span>
+          {choice.description && <span className="dchat-pet-elicit-choice-desc">{choice.description}</span>}
+        </button>
+      })}
+    </div>}
+    {q.kind === 'multi' && q.choices.length > 0 && <div className="dchat-pet-elicit-choices" role="group" aria-label={q.title}
+      onMouseLeave={hasPreviews ? () => setHoverPreview(q.key, undefined) : undefined}
+      onBlur={hasPreviews ? event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocusPreview(q.key, undefined)
+      } : undefined}>
+      {q.choices.map(choice => {
+        const selected = Array.isArray(values[q.key]) && values[q.key].includes(choice.value)
+        const previewing = Boolean(previewChoice && previewChoice.value === choice.value)
+        return <button key={choice.value} type="button" aria-pressed={selected}
+          className="dchat-pet-elicit-choice"
+          data-selected={selected || undefined}
+          data-previewing={previewing || undefined}
+          title={choice.description || undefined} disabled={submitting}
+          onMouseEnter={hasPreviews ? () => setHoverPreview(q.key, choice.preview ? choice.value : undefined) : undefined}
+          onFocus={choice.preview ? event => {
+            if (event.currentTarget.matches?.(':focus-visible')) setFocusPreview(q.key, choice.value)
+          } : undefined}
+          onClick={() => {
+            setFocusPreview(q.key, undefined)
+            toggleMulti(q.key, choice.value)
+          }}>
+          <span className="dchat-pet-elicit-choice-label">{choice.label}</span>
+          {choice.description && <span className="dchat-pet-elicit-choice-desc">{choice.description}</span>}
+        </button>
+      })}
+    </div>}
+    {q.kind === 'boolean' && <label className="dchat-pet-elicit-check">
+      <input type="checkbox" checked={Boolean(values[q.key])} disabled={submitting}
+        onChange={event => setField(q.key, event.target.checked)} />
+      <span>{q.title}</span>
+    </label>}
+    {(q.kind === 'text' || q.kind === 'number') && <input
+      type={q.secret ? 'password' : q.kind === 'number' ? 'number' : 'text'}
+      step={q.integer ? '1' : 'any'}
+      className="dchat-pet-elicit-input"
+      value={values[q.key] ?? ''} disabled={submitting}
+      placeholder={t('question.textPlaceholder')}
+      aria-label={q.title}
+      onChange={event => setField(q.key, event.target.value)}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || submitting) return
+        event.preventDefault()
+        if (hasNext) setIndex(i => i + 1)
+        else if (valid) onAnswer(content)
+      }} />}
+    {q.otherKey && <input type="text" className="dchat-pet-elicit-input"
+      value={values[q.otherKey] ?? ''} disabled={submitting}
+      placeholder={t('question.otherPlaceholder')}
+      aria-label={`${q.title} - ${q.otherTitle || t('question.other')}`}
+      onChange={event => setField(q.otherKey, event.target.value)}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || submitting) return
+        event.preventDefault()
+        if (hasNext) setIndex(i => i + 1)
+        else if (valid) onAnswer(content)
+      }} />}
+  </> : null
 
   return <div className="dchat-pet-approval-card">
     {questions.length > 1 && <div className="dchat-pet-elicit-pager">
@@ -270,69 +386,16 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         {q.kind === 'multi' && <span className="dchat-pet-elicit-hint"> · {t('question.multiHint')}</span>}
       </div>
       {q.description && <div className="dchat-pet-elicit-desc">{q.description}</div>}
-      {q.kind === 'single' && q.choices.length > 0 && <div className="dchat-pet-elicit-choices" role="radiogroup" aria-label={q.title}>
-        {q.choices.map(choice => {
-          const selected = values[q.key] === choice.value
-          return <button key={choice.value} type="button" role="radio" aria-checked={selected}
-            className="dchat-pet-elicit-choice" data-selected={selected || undefined}
-            title={choice.description || undefined} disabled={submitting}
-            onClick={() => {
-              if (oneClickSingle) onAnswer({ [q.key]: choice.value })
-              else toggleSingle(q.key, choice.value)
-            }}>
-            <span className="dchat-pet-elicit-choice-label">{choice.label}</span>
-            {choice.description && <span className="dchat-pet-elicit-choice-desc">{choice.description}</span>}
-          </button>
-        })}
-      </div>}
-      {q.kind === 'multi' && q.choices.length > 0 && <div className="dchat-pet-elicit-choices" role="group" aria-label={q.title}>
-        {q.choices.map(choice => {
-          const selected = Array.isArray(values[q.key]) && values[q.key].includes(choice.value)
-          return <button key={choice.value} type="button" aria-pressed={selected}
-            className="dchat-pet-elicit-choice" data-selected={selected || undefined}
-            title={choice.description || undefined} disabled={submitting}
-            onClick={() => toggleMulti(q.key, choice.value)}>
-            <span className="dchat-pet-elicit-choice-label">{choice.label}</span>
-            {choice.description && <span className="dchat-pet-elicit-choice-desc">{choice.description}</span>}
-          </button>
-        })}
-      </div>}
-      {hasPreviews && <div className="dchat-pet-elicit-previews">
-        {q.choices.filter(choice => choice.preview).map(choice => <div key={choice.value} className="dchat-pet-elicit-preview-item">
-          <div className="dchat-pet-elicit-desc">{choice.label}</div>
-          <pre className="dchat-pet-approval-detail">{choice.preview}</pre>
-        </div>)}
-      </div>}
-      {q.kind === 'boolean' && <label className="dchat-pet-elicit-check">
-        <input type="checkbox" checked={Boolean(values[q.key])} disabled={submitting}
-          onChange={event => setField(q.key, event.target.checked)} />
-        <span>{q.title}</span>
-      </label>}
-      {(q.kind === 'text' || q.kind === 'number') && <input
-        type={q.secret ? 'password' : q.kind === 'number' ? 'number' : 'text'}
-        step={q.integer ? '1' : 'any'}
-        className="dchat-pet-elicit-input"
-        value={values[q.key] ?? ''} disabled={submitting}
-        placeholder={t('question.textPlaceholder')}
-        aria-label={q.title}
-        onChange={event => setField(q.key, event.target.value)}
-        onKeyDown={event => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || submitting) return
-          event.preventDefault()
-          if (hasNext) setIndex(i => i + 1)
-          else if (valid) onAnswer(content)
-        }} />}
-      {q.otherKey && <input type="text" className="dchat-pet-elicit-input"
-        value={values[q.otherKey] ?? ''} disabled={submitting}
-        placeholder={t('question.otherPlaceholder')}
-        aria-label={`${q.title} - ${q.otherTitle || t('question.other')}`}
-        onChange={event => setField(q.otherKey, event.target.value)}
-        onKeyDown={event => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || submitting) return
-          event.preventDefault()
-          if (hasNext) setIndex(i => i + 1)
-          else if (valid) onAnswer(content)
-        }} />}
+      {previewChoice ? <div className="dchat-pet-elicit-split">
+        <div className="dchat-pet-elicit-controls">{choiceControls}</div>
+        <div className="dchat-pet-elicit-preview-box" aria-live="polite">
+          <div className="dchat-pet-elicit-preview-head">
+            <span className="dchat-pet-elicit-preview-tag">{t('question.preview')}</span>
+            <strong className="dchat-pet-elicit-preview-title">{previewChoice.label}</strong>
+          </div>
+          <pre className="dchat-pet-elicit-preview-body">{previewChoice.preview}</pre>
+        </div>
+      </div> : choiceControls}
     </> : <>
       <div className="dchat-pet-approval-title">{elicit.message || t('question.title')}</div>
       {urlTarget && <div className="dchat-pet-elicit-desc">
@@ -342,7 +405,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
     </>}
     {failed && <div role="alert">{t('request.failed')}</div>}
     <div className="dchat-pet-approval-actions">
-      <Button size="sm" variant="outline" disabled={submitting} onClick={onOpen}>{t('pet.questionGo')}</Button>
+      {showOpen && <Button size="sm" variant="outline" disabled={submitting} onClick={onOpen}>{t('pet.questionGo')}</Button>}
       <Button size="sm" variant="outline" disabled={submitting} onClick={onDecline}>{t('question.cancel')}</Button>
       {hasNext && <Button size="sm" variant={valid ? 'outline' : 'primary'} disabled={submitting}
         onClick={() => setIndex(i => Math.min(questions.length - 1, i + 1))}>{t('pet.questionNext')}</Button>}
@@ -356,14 +419,18 @@ const noopSubscribe = () => () => {}
 const noopSnapshot = () => undefined
 
 export function SessionPet({
-  variant = 'floating', statusStore, nativeSessions = emptyNativeStore,
-  useSessionStatus = useEmptyNativeStatus, useWorkspaces = useEmptyWorkspaces,
+  variant = 'floating', statusStore, nativeFailures = emptyFailures, nativeSessions = emptyNativeStore,
+  useSessions = useEmptyNativeSessions, useSessionStatus = useEmptyNativeStatus,
+  useWorkspaces = useEmptyWorkspaces, usePanelInfo = useEmptyPanelInfo,
   engineSource, navigation, panelInfo, panelId, openDirect, openNative, t,
 }) {
   const directSnap = useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot)
+  const failures = useSyncExternalStore(nativeFailures.subscribe, nativeFailures.getSnapshot)
   const nativeSnap = useSyncExternalStore(nativeSessions.subscribe, nativeSessions.getSnapshot)
+  const nativeLiveSessions = useSessions(snapshot => snapshot)
   const nativeStatus = useSessionStatus(snapshot => snapshot)
   const archivedNativeIds = useWorkspaces(snapshot => snapshot?.archivedSessionIds)
+  const slotPanelSnap = usePanelInfo(snapshot => snapshot)
   const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
   const navSnap = useSyncExternalStore(navigation?.subscribe ?? noopSubscribe, navigation?.getSnapshot ?? noopSnapshot)
   const layoutSnap = useSyncExternalStore(panelInfo?.subscribe ?? noopSubscribe, panelInfo?.getSnapshot ?? noopSnapshot)
@@ -372,6 +439,7 @@ export function SessionPet({
   const [approvingKey, setApprovingKey] = useState(null)
   const [failedApprovalKey, setFailedApprovalKey] = useState(null)
   const [dismissedBubbleKeys, setDismissedBubbleKeys] = useState(() => new Set())
+  const [expandedBubbleKey, setExpandedBubbleKey] = useState(undefined)
   const [pos, setPos] = useState(() => readSavedPos())
   const dragRef = useRef(null)
   const rootRef = useRef(null)
@@ -379,6 +447,7 @@ export function SessionPet({
   const closeRef = useRef(null)
   const isHeader = variant === 'header'
   const closePanel = () => setOpen(false)
+  const activePanelSnap = layoutSnap ?? slotPanelSnap
 
   useEffect(() => {
     const onResize = () => setPos(prev => prev ? clampPos(prev.x, prev.y) : prev)
@@ -416,17 +485,22 @@ export function SessionPet({
         title: item.title || engineLabel(engines, item.engine),
         source: engineLabel(engines, item.engine),
         state: item.state,
+        error: item.error,
         updatedAt: item.updatedAt || 0,
         permissions: Array.isArray(item.permissions) ? item.permissions : [],
         elicitations: Array.isArray(item.elicitations) ? item.elicitations : [],
       })
     }
-    const nativeById = nativeSnap?.byId ?? {}
+    const nativeById = nativeLiveSessions?.byId && Object.keys(nativeLiveSessions.byId).length > 0
+      ? nativeLiveSessions.byId
+      : (nativeSnap?.byId ?? {})
     const archivedNative = new Set(archivedNativeIds)
     for (const row of Object.values(nativeById)) {
-      if (!row || row.archived || row.blank || archivedNative.has(row.id)) continue
+      if (!row || row.archived || (row.blank && !failures.has(row.id)) || archivedNative.has(row.id)) continue
       const status = nativeStatus?.get(row.id)
-      const state = (status?.pendingInteraction ?? row.pendingInteraction) ? 'attention'
+      const rawPending = status?.pendingInteraction ?? null
+      const state = (rawPending ?? row.pendingInteraction) ? 'attention'
+        : failures.has(row.id) ? 'error'
         : (status?.running ?? row.running) ? 'running'
         : (status?.completionUnread ?? row.completed) ? 'done' : null
       if (!state) continue
@@ -438,26 +512,34 @@ export function SessionPet({
         source: 'DSH',
         state,
         updatedAt: row.updatedAt || 0,
+        nativePending: rawPending,
+        error: failures.get(row.id)?.message,
+        revision: failures.get(row.id)?.revision,
       })
     }
-    const rank = { attention: 0, running: 1, done: 2 }
+    const rank = { attention: 0, error: 1, running: 2, done: 3 }
     return items.sort((a, b) => (rank[a.state] - rank[b.state]) || (b.updatedAt - a.updatedAt))
-  }, [directSnap.list, nativeSnap, nativeStatus, archivedNativeIds, engines])
+  }, [directSnap.list, nativeSnap, nativeLiveSessions, nativeStatus, archivedNativeIds, engines, failures])
 
   const counts = useMemo(() => {
     let running = 0
     let attention = 0
+    let error = 0
+    let unseenError = 0
     let done = 0
     let unseenDone = 0
     for (const item of tasks) {
       if (item.state === 'running') running++
       else if (item.state === 'attention') attention++
-      else if (item.state === 'done') {
+      else if (item.state === 'error') {
+        error++
+        if (!seenTerminalKeys.has(petTerminalKey(item))) unseenError++
+      } else if (item.state === 'done') {
         done++
-        if (!seenDoneKeys.has(item.key)) unseenDone++
+        if (!seenTerminalKeys.has(item.key)) unseenDone++
       }
     }
-    return { running, attention, done, unseenDone }
+    return { running, attention, error, unseenError, done, unseenDone }
   }, [tasks, seenRevision])
 
   useEffect(() => {
@@ -465,40 +547,56 @@ export function SessionPet({
   }, [tasks])
 
   useEffect(() => {
-    if (open) petAlertStore.markDoneSeen(tasks)
+    if (open) petAlertStore.markTerminalSeen(tasks)
   }, [open, tasks])
 
-  const mood = counts.attention > 0 ? 'attention'
-    : counts.running > 0 ? 'running'
-    : counts.done > 0 ? 'done'
-    : 'idle'
+  const mood = petMood(counts)
 
-  const badgeMood = counts.attention > 0 ? 'attention' : counts.unseenDone > 0 ? 'done' : null
-  const badgeCount = counts.attention > 0 ? counts.attention : counts.unseenDone
-  const activeDirectId = !panelId || layoutSnap?.activePanelId === panelId ? navSnap?.id : null
+  const badgeMood = counts.attention > 0 ? 'attention'
+    : counts.unseenError > 0 ? 'error'
+    : counts.unseenDone > 0 ? 'done'
+    : null
+  const badgeCount = counts.attention > 0 ? counts.attention
+    : counts.unseenError > 0 ? counts.unseenError
+    : counts.unseenDone
+  const onDirectPanel = !panelId || activePanelSnap?.activePanelId === panelId
+  const activeDirectId = onDirectPanel ? navSnap?.id : null
+  const activeNativeId = !onDirectPanel && activePanelSnap?.activePanelId == null
+    ? (Object.values(nativeLiveSessions?.byId ?? {}).find(row => (row?.retainedBy?.mainView ?? 0) > 0)?.id ?? null)
+    : null
 
-  const pendingApprovals = useMemo(() => {
+  const bubbleEntries = useMemo(() => {
     if (isHeader) return []
     const list = []
     for (const item of tasks) {
-      if (item.kind !== 'direct' || item.state !== 'attention') continue
-      if (activeDirectId && item.id === activeDirectId) continue
-      for (const perm of item.permissions) {
-        const key = `${item.id}:${perm.id}`
-        if (!dismissedBubbleKeys.has(key)) list.push({ kind: 'permission', item, perm, key })
+      if (item.kind === 'direct' && activeDirectId && item.id === activeDirectId) continue
+      if (item.kind === 'native' && activeNativeId && item.id === activeNativeId) continue
+      if (item.state === 'error') {
+        const key = petTerminalKey(item)
+        if (!dismissedBubbleKeys.has(key) && !seenTerminalKeys.has(key)) {
+          list.push({ key, item, kind: 'error', kindLabel: t('sidebar.status.error') })
+        }
+        continue
       }
-      for (const elicit of item.elicitations) {
-        const key = `${item.id}:elicit:${elicit.id}`
-        if (!dismissedBubbleKeys.has(key)) list.push({ kind: 'elicitation', item, elicit, key })
+      if (item.state !== 'attention') continue
+      for (const entry of buildPetTaskEntries(item, t)) {
+        if (!dismissedBubbleKeys.has(entry.key)) list.push(entry)
       }
     }
     return list
-  }, [isHeader, tasks, activeDirectId, dismissedBubbleKeys])
+  }, [isHeader, tasks, activeDirectId, activeNativeId, dismissedBubbleKeys, seenRevision, t])
 
-  const activeBubble = !isHeader && !open ? pendingApprovals[0] ?? null : null
-  const extraApprovalCount = Math.max(0, pendingApprovals.length - 1)
-  const openBelow = pos ? pos.y < 280 : true
-  const alignLeft = pos ? pos.x < 220 : false
+  useEffect(() => {
+    if (bubbleEntries.length === 0) setExpandedBubbleKey(undefined)
+  }, [bubbleEntries.length])
+
+  const activeBubbleKey = expandedBubbleKey === null
+    ? null
+    : (bubbleEntries.some(entry => entry.key === expandedBubbleKey)
+      ? expandedBubbleKey
+      : (bubbleEntries.find(entry => entry.kind !== 'plan-review')?.key ?? null))
+  const openBelow = !pos || pos.y < (typeof window !== 'undefined' ? window.innerHeight / 2 : 400)
+  const alignLeft = pos ? pos.x < (typeof window !== 'undefined' ? window.innerWidth / 2 : 360) : false
 
   const onPointerDown = event => {
     if (event.button !== 0) return
@@ -538,7 +636,13 @@ export function SessionPet({
     }
   }
 
-  const style = variant === 'floating' && pos ? { left: `${pos.x}px`, top: `${pos.y}px`, right: 'auto', bottom: 'auto' } : undefined
+  const style = !isHeader && pos ? {
+    '--dchat-pet-x': `${pos.x}px`,
+    left: `${pos.x}px`,
+    '--dchat-pet-y': `${pos.y}px`,
+    right: 'auto',
+    bottom: 'auto',
+  } : undefined
   const runAction = async (key, run) => {
     if (approvingKey) return
     setApprovingKey(key)
@@ -551,13 +655,72 @@ export function SessionPet({
       setApprovingKey(null)
     }
   }
-  const approve = (sessionId, permissionId, optionId) =>
-    runAction(`${sessionId}:${permissionId}`, () => sessionAction(sessionId, 'approve', { id: permissionId, option: optionId }))
-  const answerElicitation = (sessionId, elicitId, action, content) =>
-    runAction(`${sessionId}:elicit:${elicitId}`, () =>
-      sessionAction(sessionId, 'elicit', { id: elicitId, action, ...(content !== undefined ? { content } : {}) }))
-  const hasDirectCompletion = tasks.some(item => item.kind === 'direct' && item.state === 'done')
-  const hasNativeCompletion = tasks.some(item => item.kind === 'native' && item.state === 'done')
+  const approveEntry = (entry, optionId) => runAction(entry.key, () => (
+    entry.ownerKind === 'native'
+      ? entry.nativePending.answer(optionId)
+      : sessionAction(entry.item.id, 'approve', { id: entry.perm.id, option: optionId })
+  ))
+  const answerElicitationEntry = (entry, action, content) => runAction(entry.key, () => {
+    if (entry.ownerKind === 'native') {
+      if (action === 'accept') {
+        return entry.nativePending.answer(schemaContentToNativeQuestionAnswer(entry.nativePending.questions, content))
+      }
+      return typeof entry.nativePending.cancel === 'function'
+        ? entry.nativePending.cancel()
+        : entry.nativePending.answer({ answers: [] })
+    }
+    return sessionAction(entry.item.id, 'elicit', { id: entry.elicit.id, action, ...(content !== undefined ? { content } : {}) })
+  })
+  const openEntrySession = (item, closeAfter = false) => {
+    if (item.kind === 'direct') openDirect(item.id)
+    else {
+      openNative?.(item.id)
+      if (item.state === 'error') nativeFailures.clear(item.id)
+    }
+    if (closeAfter) closePanel()
+  }
+  const renderEntryCard = (entry, { showOpen = true, closeAfterOpen = false } = {}) => {
+    if (entry.kind === 'error') return <div role="status" className="dchat-pet-approval-detail">{entry.item.error || entry.kindLabel}</div>
+    if (entry.kind === 'plan-review') {
+      return <div key={entry.key} className="dchat-pet-approval-card">
+        <div className="dchat-pet-approval-actions">
+          <Button size="sm" variant="outline" onClick={() => openEntrySession(entry.item, closeAfterOpen)}>
+            {entry.kindLabel}
+          </Button>
+        </div>
+      </div>
+    }
+    if (entry.kind === 'elicitation') {
+      return <PetElicitationCard key={entry.key} elicit={entry.elicit}
+        submitting={Boolean(approvingKey)} failed={failedApprovalKey === entry.key}
+        showOpen={showOpen}
+        onAnswer={content => answerElicitationEntry(entry, 'accept', content)}
+        onDecline={() => answerElicitationEntry(entry, 'decline')}
+        onOpen={() => openEntrySession(entry.item, closeAfterOpen)}
+        t={t} />
+    }
+    return <div key={entry.key} className="dchat-pet-approval-card">
+      <div className="dchat-pet-approval-title">{entry.perm.title || t('permission.tool')}</div>
+      {entry.perm.detail && <div className="dchat-pet-approval-detail" title={String(entry.perm.detail)}>
+        {String(entry.perm.detail)}
+      </div>}
+      {entry.kind === 'native-review' ? (showOpen && <div className="dchat-pet-approval-actions">
+        <Button size="sm" variant="outline" onClick={() => openEntrySession(entry.item, closeAfterOpen)}>
+          {t('pet.questionGo')}
+        </Button>
+      </div>) : <>
+        {failedApprovalKey === entry.key && <div role="alert">{t('pet.approvalFailed')}</div>}
+        <div className="dchat-pet-approval-actions">
+          {entry.perm.options.map(option => <Button key={option.optionId} size="sm"
+            variant={option.kind?.startsWith('allow') ? 'primary' : 'outline'}
+            disabled={Boolean(approvingKey)}
+            onClick={() => approveEntry(entry, option.optionId)}>{option.name}</Button>)}
+        </div>
+      </>}
+    </div>
+  }
+  const hasDirectCompletion = tasks.some(item => item.kind === 'direct' && (item.state === 'done' || item.state === 'error'))
+  const hasNativeCompletion = tasks.some(item => item.kind === 'native' && (item.state === 'done' || item.state === 'error'))
   const panel = <>
     <header className="dchat-pet-panel-header">
       <h2 className="dchat-pet-panel-title">{t('pet.title')}</h2>
@@ -593,113 +756,86 @@ export function SessionPet({
       {isHeader && <PetSprite mood="idle" />}
       <p>{t('pet.empty')}</p>
     </div> : <ul className="dchat-pet-list">
-      {tasks.map(item => <li key={item.key}>
-        <button type="button" className="dchat-pet-item" data-live-state={item.state} onClick={() => {
-          if (item.kind === 'direct') {
-            openDirect(item.id)
-            if (item.state === 'done') void statusStore.ack(item.id)
-          } else {
-            openNative?.(item.id)
-          }
-          closePanel()
-        }}>
-          <span className="dchat-pet-item-logo" aria-hidden="true">
-            {item.kind === 'direct'
-              ? <EngineLogo engine={item.engine} label={item.source} size={16} />
-              : <FishLogo size={16} />}
-          </span>
-          <span className="dchat-pet-item-body">
-            <span className="dchat-pet-item-title">{item.title}</span>
-            <span className="dchat-pet-item-meta">{item.source}{!isHeader && ` · ${t(`sidebar.status.${item.state}`)}`}</span>
-          </span>
-          {isHeader && <>
-            <span className="dchat-pet-item-status">
-              <StateDot size={item.state === 'running' ? 12 : 7}
-                state={item.state === 'running' ? 'ongoing' : item.state === 'attention' ? 'warning' : 'done'} />
-              {t(item.kind === 'native' && item.state === 'attention' ? 'pet.nativeAttention' : `sidebar.status.${item.state}`)}
+      {tasks.map(item => {
+        const itemEntries = buildPetTaskEntries(item, t)
+        return <li key={item.key}>
+          <button type="button" className="dchat-pet-item" data-live-state={item.state} onClick={() => {
+            openEntrySession(item, true)
+            if (item.kind === 'direct' && (item.state === 'done' || item.state === 'error')) void statusStore.ack(item.id)
+          }}>
+            <span className="dchat-pet-item-logo" aria-hidden="true">
+              {item.kind === 'direct'
+                ? <EngineLogo engine={item.engine} label={item.source} size={16} />
+                : <FishLogo size={16} />}
             </span>
-            <IconChevronRightOutlineRegular className="dchat-pet-item-chevron" size={16} aria-hidden="true" />
-          </>}
-        </button>
-        {item.kind === 'direct' && item.state === 'attention' && (item.permissions.length > 0 || item.elicitations.length > 0) && (
-          <div className="dchat-pet-approval" onClick={event => event.stopPropagation()}>
-            {item.permissions.map(perm => {
-              const key = `${item.id}:${perm.id}`
-              return <div key={perm.id} className="dchat-pet-approval-card">
-                <div className="dchat-pet-approval-title">{perm.title || t('permission.tool')}</div>
-                {perm.detail && <div className="dchat-pet-approval-detail" title={String(perm.detail)}>{String(perm.detail)}</div>}
-                {failedApprovalKey === key && <div role="alert">{t('pet.approvalFailed')}</div>}
-                <div className="dchat-pet-approval-actions">
-                  {perm.options.map(option => <Button key={option.optionId} size="sm"
-                    variant={option.kind?.startsWith('allow') ? 'primary' : 'outline'}
-                    disabled={Boolean(approvingKey)}
-                    onClick={() => approve(item.id, perm.id, option.optionId)}>{option.name}</Button>)}
-                </div>
-              </div>
-            })}
-            {item.elicitations.map(elicit => {
-              const key = `${item.id}:elicit:${elicit.id}`
-              return <PetElicitationCard key={elicit.id} elicit={elicit}
-                submitting={Boolean(approvingKey)} failed={failedApprovalKey === key}
-                onAnswer={content => answerElicitation(item.id, elicit.id, 'accept', content)}
-                onDecline={() => answerElicitation(item.id, elicit.id, 'decline')}
-                onOpen={() => { openDirect(item.id); closePanel() }}
-                t={t} />
-            })}
-          </div>
-        )}
-      </li>)}
+            <span className="dchat-pet-item-body">
+              <span className="dchat-pet-item-title">{item.title}</span>
+              <span className="dchat-pet-item-meta">{item.source}{!isHeader && ` · ${t(`sidebar.status.${item.state}`)}`}</span>
+            </span>
+            {isHeader && <>
+              <span className="dchat-pet-item-status">
+                <StateDot size={item.state === 'running' ? 12 : 7}
+                  state={item.state === 'running' ? 'ongoing' : item.state === 'attention' ? 'warning' : item.state === 'error' ? 'error' : 'done'} />
+                {t(item.kind === 'native' && item.state === 'attention' ? 'pet.nativeAttention' : `sidebar.status.${item.state}`)}
+              </span>
+              <IconChevronRightOutlineRegular className="dchat-pet-item-chevron" size={16} aria-hidden="true" />
+            </>}
+          </button>
+          {itemEntries.length > 0 && (
+            <div className="dchat-pet-approval" onClick={event => event.stopPropagation()}>
+              {itemEntries.map(entry => renderEntryCard(entry, { showOpen: true, closeAfterOpen: true }))}
+            </div>
+          )}
+        </li>
+      })}
     </ul>}
   </>
 
   return <div ref={rootRef} className={isHeader ? 'dchat-pet-header-slot' : 'dchat-pet-root'}
-    data-mood={mood} data-size={!isHeader ? petSize : undefined} style={style}>
+    data-mood={mood} data-size={!isHeader ? petSize : undefined} data-positioned={style ? '' : undefined} style={style}>
     {isHeader ? <Modal open={open} onClose={closePanel} title={t('pet.title')} headless backdropBlur={false}
       className="dchat-pet-panel-fullscreen">{panel}</Modal> : open ? (
       <div ref={panelRef} className="dchat-pet-panel" data-below={openBelow || undefined}
         data-align-left={alignLeft || undefined} role="dialog" aria-label={t('pet.title')}>{panel}</div>
-    ) : activeBubble && (
-      <div className="dchat-pet-bubble" data-below={openBelow || undefined}
+    ) : null}
+    {!isHeader && bubbleEntries.length > 0 && (
+      <div className="dchat-pet-bubble" hidden={open} data-below={openBelow || undefined}
         data-align-left={alignLeft || undefined} role="region" aria-label={t('pet.title')}>
-        <div className="dchat-pet-bubble-head">
-          <button type="button" className="dchat-pet-bubble-task" onClick={() => openDirect(activeBubble.item.id)}>
-            <EngineLogo engine={activeBubble.item.engine} label={activeBubble.item.source} size={14} />
-            <span>{activeBubble.item.title}</span>
-          </button>
-          {extraApprovalCount > 0 && <button type="button" className="dchat-pet-bubble-more" onClick={() => setOpen(true)}>
-            {t('pet.moreApprovals', { count: extraApprovalCount })}
-          </button>}
-          <button type="button" className="dchat-pet-bubble-close" aria-label={t('pet.dismissBubble')} title={t('pet.dismissBubble')}
-            onClick={() => setDismissedBubbleKeys(prev => {
-              const next = new Set(prev)
-              next.add(activeBubble.key)
-              return next
-            })}>
-            <IconCloseOutlineRegular size={14} />
-          </button>
-        </div>
-        {activeBubble.kind === 'elicitation' ? (
-          <PetElicitationCard key={activeBubble.key} elicit={activeBubble.elicit}
-            submitting={Boolean(approvingKey)} failed={failedApprovalKey === activeBubble.key}
-            onAnswer={content => answerElicitation(activeBubble.item.id, activeBubble.elicit.id, 'accept', content)}
-            onDecline={() => answerElicitation(activeBubble.item.id, activeBubble.elicit.id, 'decline')}
-            onOpen={() => openDirect(activeBubble.item.id)}
-            t={t} />
-        ) : (
-          <div className="dchat-pet-approval-card">
-            <div className="dchat-pet-approval-title">{activeBubble.perm.title || t('permission.tool')}</div>
-            {activeBubble.perm.detail && <div className="dchat-pet-approval-detail" title={String(activeBubble.perm.detail)}>
-              {String(activeBubble.perm.detail)}
-            </div>}
-            {failedApprovalKey === activeBubble.key && <div role="alert">{t('pet.approvalFailed')}</div>}
-            <div className="dchat-pet-approval-actions">
-              {activeBubble.perm.options.map(option => <Button key={option.optionId} size="sm"
-                variant={option.kind?.startsWith('allow') ? 'primary' : 'outline'}
-                disabled={Boolean(approvingKey)}
-                onClick={() => approve(activeBubble.item.id, activeBubble.perm.id, option.optionId)}>{option.name}</Button>)}
+        {bubbleEntries.map(entry => {
+          const opensConversation = entry.kind === 'plan-review'
+          const isExpanded = entry.key === activeBubbleKey
+          return <section key={entry.key} className="dchat-pet-bubble-entry" data-expanded={isExpanded || undefined}>
+            <div className="dchat-pet-bubble-head">
+              <button type="button" className="dchat-pet-bubble-task"
+                aria-expanded={opensConversation ? undefined : isExpanded}
+                onClick={() => opensConversation ? openEntrySession(entry.item) : setExpandedBubbleKey(isExpanded ? null : entry.key)}>
+                {!opensConversation && <span className="dchat-pet-bubble-chevron" aria-hidden="true">
+                  {isExpanded ? <IconChevronDownOutlineRegular size={13} /> : <IconChevronRightOutlineRegular size={13} />}
+                </span>}
+                {entry.item.kind === 'direct'
+                  ? <EngineLogo engine={entry.item.engine} label={entry.item.source} size={14} />
+                  : <FishLogo size={14} />}
+                <span className="dchat-pet-bubble-task-title">{entry.item.title}</span>
+                <span className="dchat-pet-bubble-kind">{entry.kindLabel}</span>
+              </button>
+              {isExpanded && <button type="button" className="dchat-pet-bubble-go"
+                onClick={() => openEntrySession(entry.item)}>
+                {t('pet.questionGo')}
+              </button>}
+              <button type="button" className="dchat-pet-bubble-close" aria-label={t('pet.dismissBubble')} title={t('pet.dismissBubble')}
+                onClick={() => setDismissedBubbleKeys(prev => {
+                  const next = new Set(prev)
+                  next.add(entry.key)
+                  return next
+                })}>
+                <IconCloseOutlineRegular size={14} />
+              </button>
             </div>
-          </div>
-        )}
+            {!opensConversation && <div className="dchat-pet-bubble-body" hidden={!isExpanded}>
+              {renderEntryCard(entry, { showOpen: false })}
+            </div>}
+          </section>
+        })}
       </div>
     )}
     {isHeader ? <button type="button" className="dchat-pet-header-btn" title={t('pet.title')} aria-label={t('pet.title')}

@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto'
-import { isAbsolute } from 'node:path'
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
+import { StringDecoder } from 'node:string_decoder'
 import { spawnCli } from '../engines/cli-admin.mjs'
 import { claudeContextSize, claudeInput, claudeRequestContext } from './claude-usage.mjs'
 import { claudeAccountUsage, claudeContextSummary } from './claude-native.mjs'
+import { sessionTranscript } from './claude-fork.mjs'
 import { codexCommands, parseCodexCommand } from './codex-commands.mjs'
 import { codexRateLimits, codexRequestContext } from './codex-usage.mjs'
-import { claudeAskUserDecision, claudeAskUserRequest, claudeControlElicitationRequest, codexMcpElicitationRequest, codexUserInputRequest, codexUserInputResponse } from './elicitation.mjs'
+import {
+  claudeAskUserDecision, claudeAskUserRequest, claudeControlElicitationRequest,
+  claudeExitPlanDecision, claudeExitPlanRequest, codexMcpElicitationRequest,
+  codexPlanConfirmationRequest, codexUserInputRequest, codexUserInputResponse,
+} from './elicitation.mjs'
 import { codexSessionTokens } from './persisted-metrics.mjs'
 import { appendExecutionText, claudeCommandResult, claudeToolActivity, codexCommandActivity, codexExecution, codexFileActivity, completeExecution } from './tool-activity.mjs'
 
@@ -466,6 +474,7 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
   let activeProvider
   let effort
   let mode = cliDefaultMode
+  let defaultMode = cliDefaultMode
   let previousTurnId
   let tokenTotals = resumeId || forkFrom ? undefined : { counts: { ...tokenCounts(0, 0, 0, 0), reasoningTokens: 0 }, totalTokens: 0 }
 
@@ -599,6 +608,7 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
     if (turn && !turn.id && params.threadId === threadId && typeof id === 'string' && id !== previousTurnId &&
         (method === 'turn/started' || (turn.command === 'compact' && params.item?.type === 'contextCompaction'))) {
       turn.id = id
+      if (turn.starting) turn.starting.id = id
       clearTimeout(turn.startTimer)
       if (turn.cancelled) void interrupt(turn).catch(() => {
         if (getTurn() === turn && !turn.finished) return wire.close()
@@ -633,8 +643,11 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
       }
       return
     }
-    if (method === 'thread/settings/updated' && params.threadSettings?.sandboxPolicy) {
-      mode = codexPermissionMode({ ...params.threadSettings, sandbox: params.threadSettings.sandboxPolicy })
+    if (method === 'thread/settings/updated' && params.threadSettings) {
+      const { sandboxPolicy, collaborationMode, ...settings } = params.threadSettings
+      if (sandboxPolicy) defaultMode = codexPermissionMode({ ...settings, sandbox: sandboxPolicy })
+      if (collaborationMode?.mode === 'plan') mode = codexPermissionMode({ collaborationMode })
+      else if (collaborationMode?.mode === 'default' || !mode.collaborationMode) mode = defaultMode
       publish({ sessionUpdate: 'config_option_update', configOptions: options() })
       return
     }
@@ -714,26 +727,80 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
       })
       return
     }
-    if (!turn || turn.finished || !id || id !== turn.id) return
+    if (!turn || turn.finished || turn.awaitingPlanDecision || !id || id !== turn.id) return
     if (turn.command && method === 'error' && params.willRetry === false) turn.commandError = params.error
     if (method === 'turn/completed') {
       const { status } = params.turn
       const error = params.turn.error ?? turn.commandError
       previousTurnId = turn.id
-      turn.finished = true
       if (turn.compactionItem) {
         publish({ sessionUpdate: 'tool_call_update', toolCallId: turn.compactionItem,
           title: 'Compact context',
           status: status === 'completed' && !error && !turn.cancelled ? 'completed' : 'failed' })
       }
-      if (Object.keys(turn.usage).length) emit('usage', turn.usage)
-      if (turn.cancelled || status === 'interrupted') turn.result.resolve(CANCELLED)
-      else if (status === 'completed' && (!turn.command || !error)) {
-        if (turn.command === 'review' && !turn.reviewText) update('agent_message_chunk', turn.reviewOutput)
-        turn.result.resolve({ stopReason: 'end_turn' })
+      if (Object.keys(turn.usage).length) {
+        emit('usage', turn.usage)
+        turn.usage = {}
       }
-      else if (error?.codexErrorInfo === 'contextWindowExceeded') turn.result.resolve({ stopReason: 'max_tokens' })
+      if (turn.cancelled || status === 'interrupted') {
+        turn.finished = true
+        turn.result.resolve(CANCELLED)
+      } else if (status === 'completed' && (!turn.command || !error)) {
+        if (turn.command === 'review' && !turn.reviewText) update('agent_message_chunk', turn.reviewOutput)
+        const hasPlan = mode.collaborationMode === 'plan' && typeof turn.planText === 'string' && turn.planText.trim().length > 0
+        if (!hasPlan) {
+          turn.finished = true
+          turn.result.resolve({ stopReason: 'end_turn' })
+          return
+        }
+        turn.awaitingPlanDecision = true
+        elicitations.ask(`plan-${turn.id}`, codexPlanConfirmationRequest(turn.planText), async response => {
+          turn.awaitingPlanDecision = false
+          if (turn.cancelled) {
+            turn.finished = true
+            turn.result.resolve(CANCELLED)
+            return
+          }
+          const content = response?.content && typeof response.content === 'object' ? response.content : {}
+          const feedback = response?.action === 'accept' && typeof content.decision_other === 'string' ? content.decision_other.trim() : ''
+          const implement = response?.action === 'accept' && content.decision === 'implement' && !feedback
+          if (!implement && !feedback) {
+            turn.finished = true
+            turn.result.resolve({ stopReason: 'end_turn' })
+            return
+          }
+          turn.id = undefined
+          turn.starting = undefined
+          turn.planText = undefined
+          turn.items.clear()
+          turn.streamed.clear()
+          turn.reviewText = false
+          try {
+            if (implement) {
+              await wire.request('thread/settings/update', { threadId, collaborationMode: collaboration('default') })
+              mode = defaultMode
+              publish({ sessionUpdate: 'config_option_update', configOptions: options() })
+            }
+            if (turn.cancelled) {
+              turn.finished = true
+              turn.result.resolve(CANCELLED)
+              return
+            }
+            const text = implement ? 'Implement the plan.' : feedback
+            await startTurn(turn, [{ type: 'text', text, text_elements: [] }])
+            if (turn.cancelled) await interrupt(turn)
+          } catch (err) {
+            turn.finished = true
+            turn.result.reject(err)
+          }
+        })
+      }
+      else if (error?.codexErrorInfo === 'contextWindowExceeded') {
+        turn.finished = true
+        turn.result.resolve({ stopReason: 'max_tokens' })
+      }
       else {
+        turn.finished = true
         const detail = typeof error?.message === 'string' && error.message.trim()
           ? error.message.trim()
           : typeof error?.additionalDetails === 'string' && error.additionalDetails.trim()
@@ -750,6 +817,9 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
       turn.streamed.add(params.itemId)
       if (method === 'item/agentMessage/delta' || method === 'item/plan/delta') {
         if (params.delta) turn.reviewText = true
+        if (method === 'item/plan/delta' && typeof params.delta === 'string') {
+          turn.planText = (turn.planText ?? '') + params.delta
+        }
         update('agent_message_chunk', params.delta, { messageId: params.itemId, phase: turn.items.get(params.itemId)?.phase })
       } else {
         update('agent_thought_chunk', params.delta)
@@ -772,6 +842,10 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
         if (started) publish({ sessionUpdate: 'tool_call', toolCallId: item.id, title: 'Compact context', kind: 'other', status: 'in_progress' })
       }
       if (!started && turn.command === 'review' && item.type === 'exitedReviewMode') turn.reviewOutput = item.review
+      if (!started && item.type === 'plan' && typeof item.text === 'string' && item.text) {
+        turn.planText = item.text
+        if (!turn.streamed.has(item.id)) update('agent_message_chunk', item.text, { messageId: item.id })
+      }
       if (!started && !turn.streamed.has(item.id)) {
         if (item.type === 'agentMessage') {
           if (item.text) turn.reviewText = true
@@ -804,9 +878,43 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
   }
 
   async function interrupt(turn) {
+    if (turn.finished) return
+    if (turn.awaitingPlanDecision) {
+      turn.awaitingPlanDecision = false
+      turn.finished = true
+      turn.result.resolve(CANCELLED)
+      return
+    }
     if (turn.id && !turn.interrupted) {
       turn.interrupted = true
       await wire.request('turn/interrupt', { threadId, turnId: turn.id })
+    }
+  }
+
+  function collaboration(mode) {
+    return { mode, settings: { model, reasoning_effort: effort ?? null, developer_instructions: null } }
+  }
+
+  async function applyModeChoice(choice) {
+    const previous = mode
+    if (choice.collaborationMode === 'plan') {
+      await wire.request('thread/settings/update', {
+        threadId,
+        collaborationMode: collaboration('plan'),
+      })
+    } else {
+      const { approvalPolicy, approvalsReviewer } = choice
+      const sandboxPolicy = defaultMode.sandbox === choice.sandbox ? undefined : { type: choice.sandbox }
+      await wire.request('thread/settings/update', {
+        threadId, approvalPolicy, approvalsReviewer, sandboxPolicy,
+        ...(mode.collaborationMode === 'plan'
+          ? { collaborationMode: collaboration('default') }
+          : {}),
+      })
+    }
+    if (mode === previous) {
+      mode = choice
+      if (choice.collaborationMode !== 'plan') defaultMode = choice
     }
   }
 
@@ -822,6 +930,23 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
     if (prompt.trim()) input.push({ type: 'text', text: prompt, text_elements: [] })
     if (skill) input.push({ type: 'skill', name: skill.name, path: skill.path })
     return input
+  }
+
+  async function startTurn(turn, input) {
+    const starting = turn.starting = {}
+    const response = await wire.request('turn/start', {
+      threadId, input, model, effort,
+      ...(mode.collaborationMode === 'plan' ? { collaborationMode: collaboration('plan') } : {}),
+    })
+    const id = response?.turn?.id
+    if (!id || (starting.id && starting.id !== id)) {
+      void wire.close()
+      throw new Error('Codex returned an invalid turn')
+    }
+    if (turn.starting === starting) {
+      turn.id = id
+      turn.starting = undefined
+    }
   }
 
   return {
@@ -852,7 +977,8 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
       if (forkFrom && (threadId === forkFrom || thread.thread.ephemeral === true)) {
         throw new Error('Codex did not return a durable fork')
       }
-      mode = codexPermissionMode(thread)
+      defaultMode = codexPermissionMode({ ...thread, collaborationMode: undefined })
+      mode = thread.collaborationMode?.mode === 'plan' ? codexPermissionMode(thread) : defaultMode
       skillsCwd = thread.thread.cwd ?? cwd
       catalog = await readCodexModels(wire, thread.modelProvider)
       const useCatalog = switchingAccount || (resumeId && activeProvider === 'openai' && catalog.size > 0)
@@ -882,23 +1008,7 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
         if (value === mode.value) return
         const choice = codexModes.find(choice => choice.value === value)
         if (!choice) throw new Error('Invalid Codex permission mode')
-        const previous = mode
-        if (choice.collaborationMode === 'plan') {
-          await wire.request('thread/settings/update', {
-            threadId,
-            collaborationMode: { mode: 'plan', settings: { model, reasoning_effort: effort ?? null, developer_instructions: null } },
-          })
-        } else {
-          const { approvalPolicy, approvalsReviewer } = choice
-          const sandboxPolicy = mode.sandbox === choice.sandbox ? undefined : { type: choice.sandbox }
-          await wire.request('thread/settings/update', {
-            threadId, approvalPolicy, approvalsReviewer, sandboxPolicy,
-            ...(mode.collaborationMode === 'plan'
-              ? { collaborationMode: { mode: 'default', settings: { model, reasoning_effort: effort ?? null, developer_instructions: null } } }
-              : {}),
-          })
-        }
-        if (mode === previous) mode = choice
+        await applyModeChoice(choice)
       } else {
         effort = value
       }
@@ -931,22 +1041,11 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
         turn.id = response.turn.id
         return
       }
-      const response = await wire.request('turn/start', {
-        threadId, input: inputItems(text, attachments), model, effort,
-        ...(mode.collaborationMode === 'plan'
-          ? { collaborationMode: { mode: 'plan', settings: { model, reasoning_effort: effort ?? null, developer_instructions: null } } }
-          : {}),
-      })
-      const id = response?.turn?.id
-      if (!id || (turn.id && turn.id !== id)) {
-        void wire.close()
-        throw new Error('Codex returned an invalid turn')
-      }
-      turn.id = id
+      await startTurn(turn, inputItems(text, attachments))
     },
     async steer(text, turn, attachments) {
       const expectedTurnId = turn?.id
-      if (typeof expectedTurnId !== 'string' || !expectedTurnId || turn.command || turn.cancelled || turn.finished) {
+      if (typeof expectedTurnId !== 'string' || !expectedTurnId || turn.command || turn.cancelled || turn.finished || turn.awaitingPlanDecision) {
         throw Object.assign(new Error('No active Codex turn can receive steering'), { status: 409 })
       }
       const response = await wire.request('turn/steer', {
@@ -979,12 +1078,55 @@ export async function requestClaudeControl({ cwd, remoteId, signal, method, para
   }
 }
 
-function claudeAdapter(wire, { id, update, publish, approvals, elicitations, getTurn, emit }) {
+const claudePlanLimit = 64 * 1024
+
+function claudePlanPath(cwd, env, candidate) {
+  if (typeof candidate !== 'string' || !candidate.toLowerCase().endsWith('.md')) return
+  const target = resolve(cwd, candidate)
+  const configDir = resolve(cwd, env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), '.claude'))
+  const roots = [[cwd, join('.claude', 'plans')], [configDir, 'plans']]
+  const root = roots.find(([base, plans]) => target.startsWith(resolve(base, plans) + sep))
+  if (root) return { target, root }
+}
+
+function readClaudePlanText(cwd, env, input, fallbackPath) {
+  if (typeof input?.plan === 'string' && input.plan.trim()) return input.plan.slice(0, claudePlanLimit).trim()
+  const candidate = [input?.planFilePath, input?.filePath, fallbackPath].find(value => typeof value === 'string' && value.trim())
+  const plan = claudePlanPath(cwd, env, candidate)
+  if (!plan) return ''
+  let fd
+  try {
+    const [base, plans] = plan.root
+    const root = resolve(realpathSync(base), plans)
+    const canonical = realpathSync(plan.target)
+    if (!canonical.startsWith(root + sep)) return ''
+    fd = openSync(canonical, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const actual = realpathSync(process.platform === 'linux' ? '/proc/self/fd/' + fd : canonical)
+    if (!actual.startsWith(root + sep) || !fstatSync(fd).isFile()) return ''
+    const bytes = Buffer.allocUnsafe(claudePlanLimit)
+    return bytes.subarray(0, readSync(fd, bytes)).toString('utf8').trim()
+  } catch {
+    return ''
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+function redactClaudeError(value) {
+  return value
+    .replace(/(Bearer\s+)[^\s"',]+/gi, '$1[redacted]')
+    .replace(/\bsk-[A-Za-z0-9_-]+/g, '[redacted]')
+    .replace(/((?:x-api-key|api[_-]?key|access[_-]?token|authorization)["']?\s*[:=]\s*["']?)(?!Bearer\s|\[redacted\])[^\s"',;}\]]+/gi, '$1[redacted]')
+    .slice(0, 1500)
+}
+
+function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicitations, getTurn, emit }) {
   const models = new Map()
   const tasks = new Map()
   const taskByTool = new Map()
   const terminalCommands = new Set()
   const reportAgent = agentUpdates(emit, 'Claude agent')
+  let retryWatch
   let commands
   let model = 'default'
   let effort = DEFAULT_EFFORT
@@ -1104,6 +1246,85 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
     if (status !== 'running' || !task.status || task.status === 'running') reportTask(task, status, detail)
   }
 
+  function stopRetryWatch() {
+    if (!retryWatch) return
+    clearInterval(retryWatch.timer)
+    retryWatch = undefined
+  }
+
+  function recordApiRetry(message, turn) {
+    if (!turn || turn.cancelled || turn.finished) return
+    const raw = [message.error?.formatted, message.error?.message, message.error].find(value => typeof value === 'string' && value.trim())
+    const detail = raw && redactClaudeError(raw.trim())
+    if (!detail) return
+    const attempt = Number.isInteger(message.retryAttempt) ? message.retryAttempt : undefined
+    const maxAttempts = Number.isInteger(message.maxRetries) ? message.maxRetries : undefined
+    const retryKey = typeof message.uuid === 'string' && message.uuid ? message.uuid : `${attempt ?? ''}:${detail}`
+    if (turn.seenRetries?.has(retryKey)) return
+    (turn.seenRetries ??= new Set()).add(retryKey)
+    const label = attempt !== undefined && maxAttempts !== undefined ? `[API retry ${attempt}/${maxAttempts}]` : '[API retry]'
+    turn.claudeError = detail
+    update('agent_thought_chunk', `\n${label} ${detail}\n`)
+    emit('retry', {
+      detail,
+      ...(attempt !== undefined ? { attempt } : {}),
+      ...(maxAttempts !== undefined ? { maxAttempts } : {}),
+    })
+  }
+
+  function pollRetryTranscript(turn) {
+    const watch = retryWatch
+    if (!watch || turn.cancelled || turn.finished) return
+    let combined
+    try {
+      watch.file ||= sessionTranscript(cwd, id, env)
+      if (!watch.file) return
+      const fd = openSync(watch.file, constants.O_RDONLY | constants.O_NONBLOCK)
+      try {
+        const stat = fstatSync(fd)
+        if (!stat.isFile()) return
+        if (stat.size < watch.offset) {
+          watch.offset = 0
+          watch.partial = ''
+          watch.skipPartial = false
+          watch.decoder = new StringDecoder('utf8')
+        }
+        if (stat.size === watch.offset) return
+        const buf = Buffer.allocUnsafe(Math.min(65536, stat.size - watch.offset))
+        const bytesRead = readSync(fd, buf, 0, buf.length, watch.offset)
+        watch.offset += bytesRead
+        combined = watch.partial + watch.decoder.write(buf.subarray(0, bytesRead))
+      } finally { closeSync(fd) }
+    } catch { return }
+    const lines = combined.split('\n')
+    if (watch.skipPartial && lines.length === 1) return
+    watch.partial = lines.pop()
+    if (watch.skipPartial) lines.shift()
+    watch.skipPartial = watch.partial.length > 256 * 1024
+    if (watch.skipPartial) watch.partial = ''
+    for (const line of lines) {
+      let row
+      try { row = JSON.parse(line) } catch { continue }
+      if (row?.type === 'system' && row.subtype === 'api_error' && !row.isSidechain && (!row.sessionId || row.sessionId === id)) {
+        recordApiRetry(row, turn)
+      }
+    }
+  }
+
+  function startRetryWatch(turn) {
+    stopRetryWatch()
+    let file
+    let offset = 0
+    try {
+      file = sessionTranscript(cwd, id, env)
+      if (file) offset = statSync(file, { throwIfNoEntry: false })?.size ?? 0
+    } catch { return }
+    const watch = { file, offset, partial: '', decoder: new StringDecoder('utf8') }
+    watch.timer = setInterval(() => pollRetryTranscript(turn), 1000)
+    watch.timer.unref?.()
+    retryWatch = watch
+  }
+
   function onMessage(message) {
     const turn = getTurn()
     if (message.type === 'control_cancel_request') {
@@ -1124,6 +1345,16 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
           }
           elicitations.ask(request_id, claudeAskUserRequest(request.input),
             resp => response(claudeAskUserDecision(request.input, request.tool_use_id, resp)))
+          return
+        }
+        if (request.tool_name === 'ExitPlanMode') {
+          if (!turn || turn.cancelled || turn.finished) {
+            response({ behavior: 'deny', message: 'Permission denied', toolUseID: request.tool_use_id })
+            return
+          }
+          const planText = readClaudePlanText(cwd, env, request.input, turn.planFile)
+          elicitations.ask(request_id, claudeExitPlanRequest(planText),
+            resp => response(claudeExitPlanDecision(request.input, request.tool_use_id, resp)))
           return
         }
         const decision = allowed => response(allowed
@@ -1152,6 +1383,7 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
     }
     if (message.session_id && message.session_id !== id) return
     if (message.type === 'system') {
+      if (message.subtype === 'api_error' && !message.parent_tool_use_id) recordApiRetry(message, turn)
       if (message.subtype === 'commands_changed') publishCommands(message.commands)
       if (!message.parent_tool_use_id && ['init', 'status'].includes(message.subtype)) {
         const mode = nativePermissionMode(message.permissionMode)
@@ -1173,6 +1405,8 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
     }
     if (!turn || turn.finished || message.parent_tool_use_id) return
     if (message.type === 'result') {
+      pollRetryTranscript(turn)
+      stopRetryWatch()
       turn.finished = true
       // Claude's result usage covers the main agent loop for this turn.
       const usage = message.usage
@@ -1195,9 +1429,7 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
       else if (message.is_error || message.subtype !== 'success') {
         const details = [turn.claudeError, ...(Array.isArray(message.errors) ? message.errors : []), message.result]
           .filter(value => typeof value === 'string' && value.trim()).map(value => value.trim())
-        const reason = [...new Set(details)].join(' · ')
-          .replace(/(Bearer\s+)[^\s"',]+/gi, '$1[redacted]')
-          .replace(/\bsk-[A-Za-z0-9_-]+/g, '[redacted]').slice(0, 1500)
+        const reason = redactClaudeError([...new Set(details.map(redactClaudeError))].join(' · '))
         turn.result.reject(new Error(reason || 'Claude Code turn failed'))
       }
       else {
@@ -1270,6 +1502,9 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
         if (!turn.items.has(block.tool_use_id)) continue
         const tool = turn.items.get(block.tool_use_id)
         const result = blocks.length === 1 ? message.tool_use_result : undefined
+        if (!block.is_error && ['Write', 'Edit', 'MultiEdit'].includes(tool.name) && claudePlanPath(cwd, env, tool.input?.file_path)) {
+          turn.planFile = tool.input.file_path
+        }
         if (claudeAgentTools.has(tool.name)) onAgentToolResult(block, message.tool_use_result, tool)
         const execution = completeExecution(claudeToolActivity(tool.name, tool.input).execution,
           claudeCommandResult(tool.name, block, result))
@@ -1335,7 +1570,8 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
         contextGeneration++
       } else if (id === MODE) {
         if (value === permissionMode) return
-        const result = await wire.request('set_permission_mode', { mode: value })
+        const wireMode = value === 'manual' ? 'default' : value
+        const result = await wire.request('set_permission_mode', { mode: wireMode })
         permissionMode = result?.mode === undefined ? value : nativePermissionMode(result.mode) ?? cliDefaultMode.value
         if (permissionMode !== value) throw new Error('Claude did not confirm the permission mode')
       } else if (model !== value) {
@@ -1346,7 +1582,12 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
       }
     },
     prompt(text, turn, files = []) {
-      sendUserFrame(text, files, this.capabilities.imageMimeTypes)
+      startRetryWatch(turn)
+      try { sendUserFrame(text, files, this.capabilities.imageMimeTypes) }
+      catch (error) {
+        stopRetryWatch()
+        throw error
+      }
     },
     steer(text, turn, files = []) {
       if (!turn || turn.finished || turn.interrupted) {
@@ -1355,9 +1596,13 @@ function claudeAdapter(wire, { id, update, publish, approvals, elicitations, get
       sendUserFrame(text, files, this.capabilities.imageMimeTypes)
     },
     async interrupt(turn) {
+      stopRetryWatch()
       if (turn.interrupted) return
       turn.interrupted = true
       await wire.request('interrupt', { cancel_queued: true })
+    },
+    close() {
+      stopRetryWatch()
     },
   }
 }
@@ -1390,12 +1635,13 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
   const elicitations = elicitationPrompt(emit)
   const wire = connect(engine, args, { cwd, env }, message => driver.onMessage(message), error => {
     closed = true
+    driver.close?.()
     signal?.removeEventListener('abort', close)
     if (active?.cancelled) active.result.resolve(CANCELLED)
     else active?.result.reject(error)
   })
   const context = {
-    cwd, resumeId, forkFrom, modelProvider, switchingAccount, approvals, elicitations, emit, id: claudeId, getTurn: () => active,
+    cwd, env, resumeId, forkFrom, modelProvider, switchingAccount, approvals, elicitations, emit, id: claudeId, getTurn: () => active,
     publish(update) { emit('update', { update }) },
     update(sessionUpdate, text, fields) {
       if (typeof text === 'string' && text) {
@@ -1407,6 +1653,7 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
 
   function close() {
     if (active) active.cancelled = true
+    driver.close?.()
     approvals.clear()
     elicitations.clear()
     return wire.close()

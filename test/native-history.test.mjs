@@ -224,7 +224,7 @@ test('finds AGY direct and indexed children and interprets nanosecond timestamps
   assert.equal(entries.get(nativeId('agy', parent)).updatedAt, Date.parse(started))
   assert.equal(entries.get(nativeId('agy', parent)).nativeTitle, 'Parent')
   const workers = await catalog.children('agy', parent)
-  assert.deepEqual(workers.map(worker => [worker.remoteId, worker.status]), [[child, 'idle'], [linked, 'running']])
+  assert.deepEqual(workers.map(worker => [worker.remoteId, worker.status]), [[child, undefined], [linked, 'running']])
   for (const worker of workers) {
     assert.equal(worker.cwd, cwd)
     assert.equal(worker.parentId, nativeId('agy', parent))
@@ -233,6 +233,37 @@ test('finds AGY direct and indexed children and interprets nanosecond timestamps
   assert.deepEqual(await catalog.messages(workers[0]), [
     { role: 'user', text: '问' }, { role: 'assistant', text: '答' }, { role: 'user', text: '二' },
   ])
+})
+
+test('refreshes AGY native worker status from the worker’s own planner steps', async t => {
+  const home = await testHome(t)
+  const agy = join(home, 'agy')
+  const [parent, worker, cancelled] = Array.from({ length: 3 }, randomUUID)
+  const logs = join(agy, 'brain', worker, '.system_generated', 'logs')
+  await mkdir(logs, { recursive: true })
+  const db = new DatabaseSync(join(agy, 'conversation_summaries.db'))
+  db.exec(`CREATE TABLE conversation_summaries(conversation_id,title,workspace_uris,step_count,parent_conversation_id,status,killed,not_fully_idle)`)
+  const add = db.prepare('INSERT INTO conversation_summaries VALUES(?,?,?,?,?,?,?,?)')
+  for (const [id, linked, killed] of [[parent, null, 0], [worker, parent, 0], [cancelled, parent, 1]]) {
+    add.run(id, 'Worker', JSON.stringify([pathToFileURL(home).href]), 1, linked, 'CASCADE_RUN_STATUS_IDLE', killed, 0)
+  }
+  db.close()
+  const catalog = nativeCatalog({ registry: createEngineRegistry({ engines: ['agy'] }), home, agy })
+  const statuses = async () => (await catalog.children('agy', parent)).map(child => child.status)
+  const transcript = join(logs, 'transcript.jsonl')
+  const planner = (status, fields = {}) => ({ source: 'MODEL', type: 'PLANNER_RESPONSE', status, ...fields })
+  const background = { source: 'MODEL', type: 'GENERIC', status: 'RUNNING' }
+
+  await writeFile(transcript, jsonl([planner('DONE', { tool_calls: [{ name: 'run_command' }] }), background]))
+  assert.deepEqual(await statuses(), [undefined, 'cancelled'])
+  await appendFile(transcript, jsonl([planner('GENERATING')]))
+  assert.deepEqual(await statuses(), ['running', 'cancelled'])
+  await appendFile(transcript, jsonl([planner('DONE', { content: 'Task result' }), background]))
+  assert.deepEqual(await statuses(), ['completed', 'cancelled'])
+  await appendFile(transcript, jsonl([{ source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE' }]))
+  assert.deepEqual(await statuses(), [undefined, 'cancelled'])
+  await appendFile(transcript, jsonl([{ source: 'SYSTEM', type: 'ERROR_MESSAGE', status: 'DONE' }]))
+  assert.deepEqual(await statuses(), ['failed', 'cancelled'])
 })
 
 test('reads the complete AGY transcript before the shortened log', async t => {

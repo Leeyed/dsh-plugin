@@ -1,16 +1,23 @@
 import { Component, useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { canUseNativeQuestionComposer, elicitationQuestions, fromNativeQuestionAnswer, toNativeQuestionItems } from './chat-state.mjs'
 
+export const planReviewActionsSlot = 'conversation.plan-review.actions'
+
 export function createQuestionComposerSource(ctx) {
   const slot = 'conversation.composer'
+  const questionEntry = () => ctx.slots.entries(slot).find(entry => entry.locale === 'question' || entry.options?.locale === 'question')
   return {
     subscribe: fn => ctx.slots.subscribe(slot, fn),
-    getSnapshot: () => ctx.slots.entries(slot).find(entry => entry.locale === 'question' || entry.options?.locale === 'question')?.component,
+    getSnapshot: () => questionEntry()?.component,
+    getPlanSnapshot: () => {
+      const entry = questionEntry()
+      return (entry?.children ?? entry?.options?.children)?.[planReviewActionsSlot] ? entry.component : undefined
+    },
     t: ctx.locale.bind('question'),
   }
 }
 
-class NativeQuestionBoundary extends Component {
+export class NativeQuestionBoundary extends Component {
   constructor(props) {
     super(props)
     this.state = { failed: false }

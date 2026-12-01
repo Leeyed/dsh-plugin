@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Button, HoverCard, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular,
   IconEditOutlineRegular, IconEllipsisOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
@@ -8,7 +8,7 @@ import {
 import { archiveWorkspace, deleteSession, engineLabel, sessionAction } from './chat-state.mjs'
 import { useTitleMarquee } from '@deepseek-ai/dsh-client-ui-workspace/src/client/rows/Rows.tsx'
 import { EngineLogo } from './EngineHero.jsx'
-import { hideNativeDraft, isVirtualGroup, mergeSidebarRows, projectSidebarGroups, sidebarAgentRows, sidebarRowVisible, sidebarTime } from './sidebar-history.mjs'
+import { hideNativeDraft, isVirtualGroup, mergeSidebarRows, projectSidebarGroups, sidebarAgentRows, paintSidebarGroup, paintNativeRows, directWorkspaceStates, sidebarRowVisible, sidebarTime } from './sidebar-history.mjs'
 
 export const workspaceSessionsSlot = 'sidebar.workspaces.external-sessions'
 export const workspaceProjectionSlot = 'sidebar.workspaces.direct-chat-projection'
@@ -68,6 +68,7 @@ export const sidebarCopy = {
     'sidebar.createdAt': 'Created {date}',
     'sidebar.status.running': 'Running',
     'sidebar.status.attention': 'Needs approval',
+    'sidebar.status.error': 'Failed',
     'sidebar.status.done': 'Completed',
   },
   zh: {
@@ -124,6 +125,7 @@ export const sidebarCopy = {
     'sidebar.createdAt': '创建于 {date}',
     'sidebar.status.running': '运行中',
     'sidebar.status.attention': '等待审批',
+    'sidebar.status.error': '失败',
     'sidebar.status.done': '已完成',
   },
 }
@@ -141,7 +143,7 @@ export function SidebarSessions({ placement, history, t }) {
 const emptyStatusSnapshot = { list: [], byId: new Map() }
 const fallbackStatusStore = { getSnapshot: () => emptyStatusSnapshot, subscribe: () => () => {} }
 
-export function SidebarProjection({ render, history, statusStore = fallbackStatusStore, navigation, openDirect, usePanelInfo, panelId, engineSource, registerWorkspace, archiveRequest, t }) {
+export function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, usePanelInfo, panelId, engineSource, registerWorkspace, archiveRequest, t }) {
   const { byCwd } = useSyncExternalStore(history.subscribe, history.getSnapshot)
   const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
   const [agent, setAgent] = useState('all')
@@ -170,7 +172,7 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
     if (archiveRequest) archiveRequest.set(next)
     else setLocalArchiveTarget(next)
   }
-  const groupCwdsRef = useRef(new Map())
+  const failures = useSyncExternalStore(nativeFailures.subscribe, nativeFailures.getSnapshot)
   const report = (text, success) => setNotice(old => ({ id: (old?.id ?? 0) + 1, text, success }))
   const copy = async text => {
     const copied = await writeClipboard(text).catch(() => false)
@@ -206,18 +208,13 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
     activeId: active && target.id ? `direct-chat:session:${target.id}` : undefined,
     groups: (groups, workspaces, expandedGroups, filter, orderBy) => {
       const nativeGroups = directOnly
-        ? groups.filter(group => group.workspaceId !== undefined).map(group => ({ ...group, sessions: [], sessionCount: 0, latestSessionUpdate: 0, containsCurrent: false }))
+        ? groups.filter(group => group.workspaceId !== undefined).map(group => ({ ...group, sessions: [], foldedMembers: [], sessionCount: 0, latestSessionUpdate: 0, containsCurrent: false }))
         : groups
       const projected = projectSidebarGroups(nativeGroups, workspaces, expandedGroups, expanded, filteredCwds, filter, t('cwd.default'), active, orderBy)
-      const nextCwds = new Map()
-      for (const group of projected) {
-        const path = group.directCwd ?? group.cwd
-        if (path) nextCwds.set(group.key, path)
-      }
-      groupCwdsRef.current = nextCwds
-      return projected
+      const directStates = directWorkspaceStates(statusSnapshot.list, byCwd, agent, filter, active ? target.id : undefined)
+      return projected.map(group => paintSidebarGroup(group, failures, directStates, t('sidebar.status.error')))
     },
-    flat: (rows, filter, query = '') => mergeSidebarRows(directOnly ? [] : hideNativeDraft(rows, active),
+    flat: (rows, filter, query = '') => mergeSidebarRows(directOnly ? [] : paintNativeRows(hideNativeDraft(rows, active), failures, t('sidebar.status.error')),
       [...filteredCwds.values()].flat().filter(row => sidebarRowVisible(row, filter) &&
         (!query || [row.title, row.cwd, row.id].some(value => value?.toLowerCase().includes(query.toLowerCase()))))),
     expandGroup(key, open) {
@@ -233,7 +230,7 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
     renderRow: (node, css, compactTime, formatTime) => {
       const isRowActive = active && node.directChat.id === target.id
       const live = !node.archived ? statusSnapshot.byId.get(node.directChat.id) : undefined
-      const liveState = live?.state === 'done' && isRowActive ? undefined : live?.state
+      const liveState = (live?.state === 'done' || live?.state === 'error') && isRowActive ? undefined : live?.state
       return <ExternalSessionRow key={node.id}
         node={node} css={css} label={engineLabel(engines, node.directChat.engine)} compactTime={compactTime} formatTime={formatTime}
         active={isRowActive} liveState={liveState} openDirect={openDirect} updateSession={updateSession}
@@ -256,26 +253,6 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
         }} t={t} />
     },
   }
-  useLayoutEffect(() => {
-    if (typeof document === 'undefined') return
-    const rank = { attention: 3, running: 2, done: 1 }
-    const cwdState = new Map()
-    for (const item of statusSnapshot.list ?? []) {
-      if (!item?.cwd || !item.state || agent === 'native') continue
-      if (directOnly && !filteredCwds.get(item.cwd)?.some(row => row.id === item.id)) continue
-      if (item.state === 'done' && active && item.id === target.id) continue
-      const prev = cwdState.get(item.cwd)
-      if (!prev || rank[item.state] > rank[prev]) cwdState.set(item.cwd, item.state)
-    }
-    for (const el of document.querySelectorAll('[data-row-key^="workspace:"]')) {
-      const key = el.dataset.rowKey?.slice('workspace:'.length)
-      const cwd = key ? (groupCwdsRef.current.get(key) ?? (key.startsWith('direct-chat:cwd:') ? key.slice('direct-chat:cwd:'.length) : undefined)) : undefined
-      const state = cwd ? cwdState.get(cwd) : undefined
-      if (state) el.dataset.directWorkspaceState = state
-      else delete el.dataset.directWorkspaceState
-    }
-  }, [statusSnapshot, filteredCwds, agent, directOnly, expanded, active, target.id])
-
   return <>
     {render(extension)}
     {renameTarget && <SessionRename key={renameTarget.id} row={renameTarget}
@@ -505,7 +482,7 @@ function ExternalSessionRow({ node, css, label, compactTime, formatTime, active,
   }
   const activate = () => node.archived ? report(t('sidebar.restoreToOpen'), false) : openDirect(row.id)
   const anchor = <div ref={rowRef} onPointerEnter={marquee.enter} onPointerLeave={() => { if (!open) marquee.leave() }} role="treeitem" tabIndex={0} data-row-key={`session:${node.id}`} data-direct-row=""
-    data-live-state={liveState || undefined}
+    data-dchat-row-state={liveState || undefined}
     className={[css.sessionRow, active && css.selected, node.archived && css.archived, open && css.menuOpen].filter(Boolean).join(' ')}
     aria-selected={active} aria-description={node.archived ? t('sidebar.restoreToOpen') : undefined}
     onClick={activate} onKeyDown={event => {
@@ -552,7 +529,7 @@ function ExternalSessionRow({ node, css, label, compactTime, formatTime, active,
       {fullTime && <div className={css.hoverTime}>{t('sidebar.updatedAt', { date: fullTime })}</div>}
       {created > 0 && <div className={css.hoverTime}>{t('sidebar.createdAt', { date: formatTime(created) })}</div>}
       {liveState && <div className={css.hoverStatus}>
-        <StateDot state={liveState === 'running' ? 'ongoing' : liveState === 'attention' ? 'warning' : 'done'} />
+        <StateDot state={liveState === 'running' ? 'ongoing' : liveState === 'attention' ? 'warning' : liveState === 'error' ? 'error' : 'done'} />
         <span>{t(`sidebar.status.${liveState}`)}</span>
       </div>}
     </div>} />

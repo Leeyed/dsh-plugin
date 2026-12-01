@@ -22,6 +22,7 @@ import { createEngineCatalog, createDirectStatusStore } from './chat-state.mjs'
 import { createNavigation } from './navigation.mjs'
 import { startDirectFromNative, startNativeFromDirect } from './native-draft.mjs'
 import { SessionPet } from './SessionPet.jsx'
+import { createNativeFailures, clearFailuresOnNativeNavigation } from './pet-failures.mjs'
 import petStyles from './session-pet.css'
 import { en, zh } from './copy.mjs'
 import { createSidebarHistory } from './sidebar-history.mjs'
@@ -132,7 +133,17 @@ export function apply(ctx) {
     ctx.layout.selectPanel(panelId)
     navigation.open(id)
   }
+  const nativeFailures = createNativeFailures()
+  ctx.inject(['remote'], child => {
+    child.remote.$on('api-session/error', (id, message) => nativeFailures.fail(id, message))
+    child.remote.$on('api-session/status', (id, running) => { if (running) nativeFailures.clear(id) })
+    child.remote.$on('api-session/removed', id => nativeFailures.clear(id))
+  })
+  ctx.inject(['sessions'], child => {
+    child.effect(() => clearFailuresOnNativeNavigation(child.sessions.list, ctx.layout.panelInfo, nativeFailures))
+  })
   const sessionPetProps = () => ({
+    nativeFailures,
     statusStore,
     nativeSessions: (() => { try { return ctx.get?.('sessions')?.list } catch { return undefined } })(),
     engineSource,
@@ -215,7 +226,7 @@ export function apply(ctx) {
     inject: () => {
       const sessionsApi = (() => { try { return ctx.get?.('sessions') } catch { return undefined } })()
       return {
-        history, statusStore, navigation, openDirect, panelId, engineSource, archiveRequest,
+        history, statusStore, nativeFailures, navigation, openDirect, panelId, engineSource, archiveRequest,
         registerWorkspace: path => ctx.workspaces.create({ path }),
         uiWorkspace: ctx.uiWorkspace, sessionsApi, workspacesApi: ctx.workspaces,
         directT: t,

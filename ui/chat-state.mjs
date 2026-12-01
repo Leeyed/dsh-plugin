@@ -331,10 +331,12 @@ export function applyEvent(session, { type, data }) {
   if (type === 'snapshot') return {
     ...data,
     ...(Array.isArray(data?.updates) ? { updates: compactToolUpdates(data.updates) } : {}),
-    error: '',
+    error: typeof data?.error === 'string' ? data.error : '',
   }
   if (!session) return session
   switch (type) {
+    case 'retry':
+      return { ...session, retry: data ?? null }
     case 'options':
       return { ...session, options: data }
     case 'metrics':
@@ -344,20 +346,20 @@ export function applyEvent(session, { type, data }) {
     case 'permission': {
       const id = permissionId(data)
       const permissions = (session.permissions ?? []).filter(item => permissionId(item) !== id)
-      return { ...session, permissions: [...permissions, data] }
+      return { ...session, retry: null, permissions: [...permissions, data] }
     }
     case 'permission_resolved':
       return { ...session, permissions: (session.permissions ?? []).filter(item => permissionId(item) !== data.id) }
     case 'elicitation': {
       const elicitations = (session.elicitations ?? []).filter(item => item.id !== data.id)
-      return { ...session, elicitations: [...elicitations, data] }
+      return { ...session, retry: null, elicitations: [...elicitations, data] }
     }
     case 'elicitation_resolved':
       return { ...session, elicitations: (session.elicitations ?? []).filter(item => item.id !== data.id) }
     case 'done':
-      return { ...session, busy: false, runStartedAt: undefined, permissions: [], elicitations: [], stopReason: data.stopReason }
+      return { ...session, busy: false, runStartedAt: undefined, retry: null, permissions: [], elicitations: [], stopReason: data.stopReason }
     case 'error':
-      return { ...session, busy: false, runStartedAt: undefined, permissions: [], elicitations: [], error: data.message }
+      return { ...session, busy: false, runStartedAt: undefined, retry: null, permissions: [], elicitations: [], error: data.message }
     case 'message': {
       const { index, message, clearActivity } = data
       if (!Number.isInteger(index) || index < 0 || index > session.messages.length) return session
@@ -367,8 +369,11 @@ export function applyEvent(session, { type, data }) {
         ['available_commands_update', 'usage_update'].includes(update?.sessionUpdate)) : session.updates
       return { ...session, messages, updates }
     }
-    case 'update':
-      return applyUpdate(session, data)
+    case 'update': {
+      const next = applyUpdate(session, data)
+      const kind = data?.update?.sessionUpdate
+      return next && (kind === 'agent_message_chunk' || kind === 'tool_call') ? { ...next, retry: null } : next
+    }
     default:
       return session
   }
@@ -573,6 +578,103 @@ export function buildElicitationContent(questions, values = {}) {
   return { content, valid }
 }
 
+export function resolvePreviewChoice(q, selectedValue, explicitValue) {
+  const choices = Array.isArray(q?.choices) ? q.choices : []
+  if (explicitValue) {
+    const matched = choices.find(choice => choice.value === explicitValue && choice.preview)
+    if (matched) return matched
+  }
+  if (Array.isArray(selectedValue)) {
+    for (let i = selectedValue.length - 1; i >= 0; i--) {
+      const matched = choices.find(choice => choice.preview && choice.value === selectedValue[i])
+      if (matched) return matched
+    }
+  } else if (typeof selectedValue === 'string' && selectedValue) {
+    const matched = choices.find(choice => choice.value === selectedValue && choice.preview)
+    if (matched) return matched
+  }
+  return choices.find(choice => choice.preview) ?? null
+}
+
+export function nativeApprovalDetail(pending, locale) {
+  const display = pending?.displayReason
+  if (display && typeof display === 'object') {
+    const lang = (locale || (typeof document !== 'undefined' ? document.documentElement?.lang : '') || 'en').toLowerCase()
+    const base = lang.split(/[-_]/)[0]
+    if (typeof display[lang] === 'string' && display[lang]) return display[lang]
+    if (base && typeof display[base] === 'string' && display[base]) return display[base]
+    if (typeof display.en === 'string' && display.en) return display.en
+    const first = Object.values(display).find(value => typeof value === 'string' && value)
+    if (first) return first
+  }
+  return typeof pending?.reason === 'string' ? pending.reason : ''
+}
+
+export function nativeQuestionsToSchema(questions) {
+  const properties = {}
+  const required = []
+  if (!Array.isArray(questions)) return { type: 'object', properties, required }
+  // Index-based fields keep host IDs out of the form and its reserved _other suffix.
+  questions.forEach((item, index) => {
+    if (!item || typeof item !== 'object') return
+    const key = `question_${index + 1}`
+    const options = Array.isArray(item.options) ? item.options.filter(opt => opt && typeof opt.label === 'string' && opt.label) : []
+    const meta = {
+      title: String(item.question || item.id || key),
+      ...(typeof item.header === 'string' && item.header ? { header: item.header } : {}),
+      ...(typeof item.detail === 'string' && item.detail ? { description: item.detail } : {}),
+    }
+    if (options.length > 0) {
+      const oneOf = options.map(opt => ({
+        const: opt.label,
+        title: opt.label,
+        ...(typeof opt.description === 'string' && opt.description ? { description: opt.description } : {}),
+      }))
+      properties[key] = item.multiSelect
+        ? { type: 'array', ...meta, items: { oneOf } }
+        : { type: 'string', ...meta, oneOf }
+      if (item.intent?.kind !== 'plan-review') {
+        properties[`${key}_other`] = { type: 'string', title: 'Other' }
+      }
+    } else {
+      properties[key] = { type: 'string', ...meta }
+    }
+    required.push(key)
+  })
+  return { type: 'object', properties, required }
+}
+
+export function schemaContentToNativeQuestionAnswer(questions, content) {
+  const answers = []
+  if (!Array.isArray(questions)) return { answers }
+  questions.forEach((item, index) => {
+    if (!item || typeof item !== 'object') return
+    const key = `question_${index + 1}`
+    const id = item.id ?? key
+    const options = Array.isArray(item.options) ? item.options : []
+    const raw = content?.[key]
+    const custom = typeof content?.[`${key}_other`] === 'string' ? content[`${key}_other`].trim() : ''
+    if (options.length > 0) {
+      const selected = item.multiSelect
+        ? (Array.isArray(raw) ? raw.map(String) : [])
+        : (typeof raw === 'string' && raw ? [raw] : [])
+      answers.push({
+        id,
+        selected: !custom || item.multiSelect ? selected : [],
+        ...(custom ? { custom } : {}),
+      })
+    } else {
+      const text = typeof raw === 'string' ? raw.trim() : ''
+      answers.push({
+        id,
+        selected: [],
+        ...(text ? { custom: text } : {}),
+      })
+    }
+  })
+  return { answers }
+}
+
 export function canUseNativeQuestionComposer(questions) {
   return Array.isArray(questions) && questions.length > 0 &&
     questions.every(q => !q.secret && !q.choices?.some(choice => choice.preview) &&
@@ -671,11 +773,12 @@ export function createDirectStatusStore() {
       }
     },
     ack(id) {
+      const isTerminalUnread = state => state === 'done' || state === 'error'
       if (id) {
-        const next = snapshot.list.filter(item => !(item.id === id && item.state === 'done'))
+        const next = snapshot.list.filter(item => !(item.id === id && isTerminalUnread(item.state)))
         if (next.length !== snapshot.list.length) publish(next)
       } else {
-        const next = snapshot.list.filter(item => item.state !== 'done')
+        const next = snapshot.list.filter(item => !isTerminalUnread(item.state))
         if (next.length !== snapshot.list.length) publish(next)
       }
       return fetch('/api/direct-chat/status/ack', {

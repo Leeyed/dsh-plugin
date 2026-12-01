@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -119,6 +119,23 @@ lines.on('line', line => {
     return respond({ thread: { id: threadId }, model: 'fast', reasoningEffort: 'low', ...nativePermissions() })
   }
   if (method === 'thread/settings/update') {
+    if (params.collaborationMode) {
+      assert.equal(params.threadId, threadId)
+      if (params.collaborationMode.mode === 'default') {
+        assert.deepEqual(Object.keys(params), ['threadId', 'collaborationMode'])
+        if (existsSync('codex-plan-delay')) {
+          writeFileSync('codex-plan-switching', '')
+          const wait = setInterval(() => {
+            if (!existsSync('codex-plan-release')) return
+            clearInterval(wait)
+            respond({})
+          }, 10)
+          wait.unref()
+          return
+        }
+      }
+      return respond({})
+    }
     assert.deepEqual(params, {
       threadId, approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'readOnly' },
     })
@@ -262,6 +279,20 @@ lines.on('line', line => {
         threadId: text, turnId: 'worker-turn', command: 'echo worker',
       } })
     }
+    if (['plan-only', 'plan-stay', 'Revise the plan.'].includes(text)) {
+      assert.equal(params.collaborationMode?.mode, 'plan')
+      note('item/started', { item: { id: 'plan-1', type: 'plan' } })
+      const revised = text === 'Revise the plan.'
+      if (revised) note('item/plan/delta', { itemId: 'plan-1', delta: '# Revised' })
+      note('item/completed', { item: { id: 'plan-1', type: 'plan', text: revised ? '# Revised plan' : '# Plan\\n1. Build feature' } })
+      return complete('completed')
+    }
+    if (text === 'Implement the plan.') {
+      writeFileSync('codex-plan-implemented', '')
+      assert.equal(params.collaborationMode, undefined)
+      note('item/agentMessage/delta', { itemId: 'impl', delta: 'Implemented plan.' })
+      return complete('completed')
+    }
     writeFileSync('codex-history', text)
     if (text === 'delegate') {
       const worker = (agentThreadId, kind, agentPath) => note('item/completed', { item: {
@@ -367,7 +398,9 @@ lines.on('line', line => {
           { name: 'exit', description: 'Exit Claude' },
         ],
       })
-      case 'set_permission_mode': return respond({ mode: request.mode === 'manual' ? 'default' : request.mode })
+      case 'set_permission_mode':
+        assert.notEqual(request.mode, 'manual')
+        return respond({ mode: request.mode })
       case 'set_model': model = request.model; return respond({})
       case 'get_context_usage':
         assert.equal(request.detail, 'summary')
@@ -395,6 +428,26 @@ lines.on('line', line => {
     }
     if (text === 'execution failure') return event('result', { subtype: 'error_during_execution', errors: ['Login expired'] })
     if (text === 'empty failure') return event('result', { subtype: 'success', is_error: true })
+    if (text === 'api retry sensitive') {
+      event('system', { subtype: 'api_error', error: { message: 'Request rejected: Authorization: Bearer fixture-bearer x-api-key: fixture-key' } })
+      return event('result', { subtype: 'success', is_error: true })
+    }
+    if (text === 'api retry failure') {
+      event('system', { subtype: 'api_error', retryAttempt: 1, maxRetries: 3, error: { formatted: '401 OpenCode Go requires an API key' } })
+      return event('result', { subtype: 'success', is_error: true })
+    }
+    if (text === 'api retry transcript') {
+      const logDir = process.env.DSH_TEST_CLAUDE_LOG_DIR
+      if (logDir) {
+        setTimeout(() => {
+          writeFileSync(join(logDir, sessionId + '.jsonl'),
+            JSON.stringify({ type: 'system', subtype: 'api_error', uuid: 'r1', retryAttempt: 2, maxRetries: 10, error: { formatted: '401 OpenCode Go requires an API key' } }) + '\\n',
+            { flag: 'a' })
+        }, 120)
+        return setTimeout(() => event('result', { subtype: 'success', is_error: true }), 1350)
+      }
+      return event('result', { subtype: 'success', is_error: true })
+    }
     if (text.startsWith('context ')) {
       contextMode = text.slice('context '.length)
       event('system', { subtype: 'init', claude_code_version: contextMode === 'legacy' ? '2.1.300' : '2.1.316' })
@@ -492,6 +545,17 @@ lines.on('line', line => {
       event('user', { message: { content: [{ type: 'tool_result', tool_use_id: tool.id }] } })
       return complete()
     }
+    if (['exit-plan', 'exit-plan-revise', 'exit-plan-without-write'].includes(text)) {
+      const planPath = process.env.DSH_TEST_CLAUDE_PLAN_FILE || join(process.cwd(), '.claude', 'plans', 'demo.md')
+      if (text !== 'exit-plan-without-write') {
+        event('assistant', { message: { content: [{ type: 'tool_use', id: 'tool-write-plan', name: 'Write', input: { file_path: planPath } }] } })
+        event('user', { message: { content: [{ type: 'tool_result', tool_use_id: 'tool-write-plan' }] } })
+      }
+      return send({ type: 'control_request', request_id: 'exit-plan', request: {
+        subtype: 'can_use_tool', tool_name: 'ExitPlanMode', tool_use_id: 'tool-exit-plan',
+        input: { allowedPrompts: [] },
+      } })
+    }
     writeFileSync('claude-history', text)
     event('stream_event', { event: { type: 'message_start' } })
     event('stream_event', { event: { delta: { type: 'thinking_delta', thinking: 'thinking' } } })
@@ -505,7 +569,7 @@ lines.on('line', line => {
       assert.equal(response.response.toolUseID, 'tool-1')
     }
     event('result', { subtype: 'success', result: response.response.behavior })
-  } else if (type === 'control_response' && (response.request_id === 'ask-user' || response.request_id === 'mcp-elicit')) {
+  } else if (type === 'control_response' && (response.request_id === 'ask-user' || response.request_id === 'mcp-elicit' || response.request_id === 'exit-plan')) {
     event('result', { subtype: 'success', result: JSON.stringify(response.response) })
   }
 })
@@ -817,6 +881,44 @@ test('Claude exposes CLI errors per turn without emitting synthetic assistant te
   await assert.rejects(session.prompt('execution failure'), { message: 'Login expired' })
   await assert.rejects(session.prompt('empty failure'), { message: 'Claude Code turn failed' })
   assert.equal(output.text(), '')
+  await assert.rejects(session.prompt('api retry failure'), /401 OpenCode Go requires an API key/)
+  assert.match(output.events.filter(([, d]) => d.update?.sessionUpdate === 'agent_thought_chunk').map(([, d]) => d.update.content.text).join(''),
+    /\[API retry 1\/3\] 401 OpenCode Go requires an API key/)
+  assert.ok(output.events.some(([type, d]) => type === 'retry' && d.attempt === 1 && d.maxAttempts === 3))
+  assert.equal(output.events.filter(([, d]) => d.update?.sessionUpdate === 'agent_message_chunk').length, 0)
+  await assert.rejects(session.prompt('api retry sensitive'), error => {
+    assert.match(error.message, /\[redacted\]/)
+    assert.doesNotMatch(error.message, /fixture-bearer|fixture-key/)
+    return true
+  })
+  assert.doesNotMatch(JSON.stringify(output.events), /fixture-bearer|fixture-key/)
+})
+
+test('Claude tails live api_error retries from the native session transcript when stdout stays silent', { timeout: 7000 }, async t => {
+  const directory = join(cwd, 'claude-retry-tail')
+  const configDir = join(directory, 'claude-cfg')
+  const logDir = join(configDir, 'projects', directory.replace(/[^A-Za-z0-9-]/g, '-'))
+  mkdirSync(logDir, { recursive: true })
+  const output = collect()
+  const session = await startOther({
+    engine: 'claude', cwd: directory, emit: output.emit, signal: t.signal,
+    env: { CLAUDE_CONFIG_DIR: configDir, DSH_TEST_CLAUDE_LOG_DIR: logDir },
+  })
+  t.after(() => session.close())
+  await assert.rejects(session.prompt('api retry transcript'), /401 OpenCode Go requires an API key/)
+  assert.ok(output.events.some(([type, d]) => type === 'retry' && d.attempt === 2 && d.maxAttempts === 10 && /OpenCode Go/.test(d.detail)))
+})
+
+test('Claude can prompt when the native transcript location cannot be scanned', async t => {
+  const directory = join(cwd, 'claude-retry-unavailable')
+  mkdirSync(directory)
+  writeFileSync(join(directory, 'projects'), '')
+  const output = collect()
+  const session = await startOther({ engine: 'claude', cwd: directory, emit: output.emit, signal: t.signal,
+    env: { CLAUDE_CONFIG_DIR: directory } })
+  t.after(() => session.close())
+  assert.deepEqual(await session.prompt('hello'), finished)
+  assert.match(output.text(), /hello/)
 })
 
 test('Claude sends supported images with and without a caption', { timeout: 7000 }, async t => {
@@ -1114,4 +1216,125 @@ test('Claude handles AskUserQuestion, control elicitation, and control_cancel_re
   assert.equal(output.text(), 'cancelled-by-claude')
   assert.ok(output.events.some(([type, data]) => type === 'elicitation_resolved' && data.id === el3.id))
   assert.throws(() => session.elicit(el3.id, { action: 'decline' }), /expired/)
+})
+
+test('Claude ExitPlanMode surfaces plan text and supports approve and revise feedback', { timeout: 7000 }, async t => {
+  const directory = join(cwd, 'claude-exit-plan')
+  mkdirSync(join(directory, '.claude', 'plans'), { recursive: true })
+  writeFileSync(join(directory, '.claude', 'plans', 'demo.md'), '# Demo Plan\n1. Build module\n')
+  const output = collect()
+  const session = await startOther({ engine: 'claude', cwd: directory, emit: output.emit, signal: t.signal })
+  t.after(() => session.close())
+
+  const reqApprove = output.nextElicitation()
+  const turnApprove = session.prompt('exit-plan')
+  const elApprove = await reqApprove
+  assert.equal(elApprove.requestedSchema.properties.decision.description, '# Demo Plan\n1. Build module')
+  session.elicit(elApprove.id, { action: 'accept', content: { decision: 'approve' } })
+  assert.deepEqual(await turnApprove, finished)
+  const allowDecision = JSON.parse(output.text())
+  assert.equal(allowDecision.behavior, 'allow')
+  assert.equal(allowDecision.toolUseID, 'tool-exit-plan')
+
+  const reqRevise = output.nextElicitation()
+  const turnRevise = session.prompt('exit-plan-revise')
+  const elRevise = await reqRevise
+  session.elicit(elRevise.id, { action: 'accept', content: { decision: 'revise', decision_other: 'Use SQLite' } })
+  assert.deepEqual(await turnRevise, finished)
+  const denyDecision = JSON.parse(output.text())
+  assert.equal(denyDecision.behavior, 'deny')
+  assert.match(denyDecision.message, /Use SQLite/)
+
+  const reqNoWrite = output.nextElicitation()
+  const turnNoWrite = session.prompt('exit-plan-without-write')
+  const elNoWrite = await reqNoWrite
+  assert.equal(elNoWrite.requestedSchema.properties.decision.description, undefined)
+  session.elicit(elNoWrite.id, { action: 'decline' })
+  await turnNoWrite
+})
+
+test('Claude plan review honors the isolated config directory and rejects symlink escapes', { timeout: 7000 }, async t => {
+  const directory = join(cwd, 'claude-isolated-plan')
+  const configDir = join(directory, 'account')
+  const planDir = join(configDir, 'plans')
+  const planFile = join(planDir, 'demo.md')
+  const outside = join(directory, 'outside.md')
+  mkdirSync(planDir, { recursive: true })
+  writeFileSync(planFile, '# Isolated plan')
+  writeFileSync(outside, '# Outside plan directory')
+  const output = collect()
+  const session = await startOther({ engine: 'claude', cwd: directory, emit: output.emit, signal: t.signal,
+    env: { CLAUDE_CONFIG_DIR: configDir, DSH_TEST_CLAUDE_PLAN_FILE: planFile } })
+  t.after(() => session.close())
+
+  async function review() {
+    const question = output.nextElicitation()
+    const turn = session.prompt('exit-plan')
+    const elicitation = await question
+    session.elicit(elicitation.id, { action: 'decline' })
+    await turn
+    return elicitation.requestedSchema.properties.decision.description
+  }
+
+  assert.equal(await review(), '# Isolated plan')
+  rmSync(planFile)
+  symlinkSync(outside, planFile)
+  assert.equal(await review(), undefined)
+})
+
+test('Codex Plan mode outputs unstreamed plan and confirms implementation switch', { timeout: 7000 }, async t => {
+  const directory = join(cwd, 'codex-plan-confirm')
+  mkdirSync(directory)
+  writeFileSync(join(directory, 'codex-auto-review'), '')
+  const output = collect()
+  const session = await startOther({ engine: 'codex', cwd: directory, emit: output.emit, signal: t.signal })
+  t.after(() => session.close())
+
+  await session.configure('mode', 'plan')
+  assert.equal(session.options.find(option => option.id === 'mode').currentValue, 'plan')
+
+  const reqStay = output.nextElicitation()
+  const turnStay = session.prompt('plan-stay')
+  const elStay = await reqStay
+  assert.equal(elStay.planText, '# Plan\n1. Build feature')
+  assert.equal(elStay.requestedSchema.properties.decision.oneOf[0].const, 'implement')
+  session.elicit(elStay.id, { action: 'accept', content: { decision: 'stay' } })
+  assert.deepEqual(await turnStay, finished)
+  assert.match(output.text(), /# Plan\n1\. Build feature/)
+  assert.equal(session.options.find(option => option.id === 'mode').currentValue, 'plan')
+
+  const reqImplement = output.nextElicitation()
+  const turnImplement = session.prompt('plan-only')
+  const elImplement = await reqImplement
+  const reqRevised = output.nextElicitation()
+  session.elicit(elImplement.id, { action: 'accept', content: { decision: 'stay', decision_other: 'Revise the plan.' } })
+  const elRevised = await reqRevised
+  assert.notEqual(elRevised.id, elImplement.id)
+  assert.equal(elRevised.planText, '# Revised plan')
+  session.elicit(elRevised.id, { action: 'accept', content: { decision: 'implement' } })
+  assert.deepEqual(await turnImplement, finished)
+  assert.equal(session.options.find(option => option.id === 'mode').currentValue, 'auto-review')
+  assert.match(output.text(), /Implemented plan\./)
+})
+
+
+test('Codex Stop during the plan mode update prevents the implementation turn', { timeout: 7000 }, async t => {
+  const directory = join(cwd, 'codex-plan-cancel')
+  mkdirSync(directory)
+  writeFileSync(join(directory, 'codex-plan-delay'), '')
+  const output = collect()
+  const session = await startOther({ engine: 'codex', cwd: directory, emit: output.emit, signal: t.signal })
+  t.after(() => session.close())
+  await session.configure('mode', 'plan')
+  const request = output.nextElicitation()
+  const turn = session.prompt('plan-only')
+  const plan = await request
+  session.elicit(plan.id, { action: 'accept', content: { decision: 'implement' } })
+  while (!existsSync(join(directory, 'codex-plan-switching')) && !t.signal.aborted) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  await session.cancel()
+  writeFileSync(join(directory, 'codex-plan-release'), '')
+  assert.deepEqual(await turn, { stopReason: 'cancelled' })
+  assert.equal(existsSync(join(directory, 'codex-plan-implemented')), false)
 })

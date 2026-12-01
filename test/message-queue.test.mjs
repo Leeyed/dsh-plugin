@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -22,10 +22,10 @@ async function fixture(t) {
   await writeFile(path,`
     import { randomUUID } from 'node:crypto'
     export const turns = [], steering = [], cancellations = [], validations = []
-    export const engine = { id:'fixture',label:'Fixture',resolvePrompt({text}) {
+    export const engine = { id:'fixture',label:'Fixture',resolvePrompt({text,adapter}) {
       if (text === '/compact') return {name:'compact'}
       if (text.startsWith('/compact ')) throw Object.assign(Error('/compact does not accept arguments'),{status:400})
-      if (text === 'slow edit') {
+      if (text === 'slow edit' || (text === 'queued start' && adapter)) {
         const result = Promise.withResolvers()
         validations.push(result)
         return result.promise
@@ -75,7 +75,8 @@ async function fixture(t) {
     t.after(unmount)
     async function call(method,suffix,data) {
       const req = Object.assign(Readable.from(data ? [Buffer.from(JSON.stringify(data))] : []),{
-        method,url:'/api/direct-chat/sessions'+suffix,headers:{'content-type':'application/json'},
+        method,url:suffix.startsWith('/api/') ? suffix : '/api/direct-chat/sessions'+suffix,
+        headers:{'content-type':'application/json'},
       })
       const res = Object.assign(new EventEmitter(),{
         chunks:[],
@@ -101,7 +102,11 @@ async function fixture(t) {
         stop(){return call('POST','/'+id+'/cancel',{})},
       }
     }
-    return {unmount,session,async start(draft){
+    return {unmount,session,async status(){
+      const stream = await call('GET','/api/direct-chat/status')
+      streams.add(stream)
+      return () => JSON.parse(stream.chunks.filter(chunk=>chunk.startsWith('data:')).at(-1).slice(6)).sessions
+    },async start(draft){
       const {status,data} = await call('POST','',{engine:'fixture',cwd:dir,draft})
       assert.equal(status,201)
       return session(data.id)
@@ -428,4 +433,53 @@ test('pending queue survives host restart and turn failure until explicit resume
   engine.turns[2].resolve({stopReason:'end_turn'})
   await pause()
   assert.deepEqual((await recovered.view()).queue,[])
+})
+
+test('a queued startup failure persists and reaches the global status stream', async t=>{
+  const {engine,store,mount} = await fixture(t)
+  const app = mount()
+  const session = await app.start()
+  const status = await app.status()
+  const initial = await session.send('queued start','queue')
+  assert.equal(initial.status,202)
+  await pause()
+  engine.validations[0].reject(Error('Fixture startup failure'))
+  await pause()
+  const failure = status().find(row=>row.id===session.id)
+  assert.equal(failure?.state,'error')
+  assert.equal(failure.error,'Fixture startup failure')
+  const view = await session.view()
+  assert.equal(view.busy,false)
+  assert.equal(view.queuePaused,true)
+  assert.deepEqual(view.queue,initial.data.queue)
+  const record = JSON.parse(await readFile(join(store,session.id+'.json'),'utf8'))
+  assert.equal(record.lastError,failure.error)
+})
+
+test('a queue startup failure still publishes and pauses when saving the error fails', async t=>{
+  const {engine,store,mount} = await fixture(t)
+  const app = mount()
+  const session = await app.start()
+  const status = await app.status()
+  assert.equal((await session.send('queued start','queue')).status,202)
+  await pause()
+  const blocked = join(store,session.id+'.json.tmp')
+  await mkdir(blocked)
+  engine.validations[0].reject(Error('Fixture startup failure'))
+  await pause()
+  const failure = status().find(row=>row.id===session.id)
+  assert.equal(failure?.state,'error')
+  assert.equal(failure.error,'Fixture startup failure')
+  const view = await session.view()
+  assert.equal(view.busy,false)
+  assert.equal(view.queuePaused,true)
+  assert.deepEqual(view.queue.map(item=>item.text),['queued start'])
+  await rm(blocked,{recursive:true})
+  assert.equal((await session.queue('resume')).status,202)
+  await pause()
+  engine.validations[1].resolve()
+  await pause()
+  assert.equal(engine.turns[0].text,'queued start')
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  await pause()
 })

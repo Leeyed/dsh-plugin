@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startAgy } from '../server/agy.mjs'
+import { listAgyReviewArtifacts } from '../server/agy-artifacts.mjs'
 import { agyDataDirectory as dataDirectory, agyIdeDataDirectory, prepareAgySessionDirectory } from '../server/agy-session-history.mjs'
 import { agyAccountUsage } from '../server/agy-usage.mjs'
 import { agyCliAdmin } from './cli-admin.mjs'
@@ -27,6 +28,25 @@ function status(row) {
   if (/FAIL|ERROR/.test(row.status)) return 'failed'
   if (/CANCEL|STOP/.test(row.status)) return 'cancelled'
   if (row.status === 'CASCADE_RUN_STATUS_IDLE') return 'idle'
+}
+
+async function childStatus({ file, remoteId, status }) {
+  if (status && status !== 'idle') return status
+  if (!file || !nativeUuid.test(remoteId)) return
+  const logs = join(dirname(file), 'brain', remoteId, '.system_generated', 'logs')
+  let rows = await recentTranscript(join(logs, 'transcript.jsonl')).catch(() => [])
+  if (!rows.length) rows = await recentTranscript(join(logs, 'transcript_full.jsonl')).catch(() => [])
+  // A parent invoke_subagent result only confirms creation. A background tool can also outlive the worker.
+  const step = rows.findLast(row => row.type === 'USER_INPUT' ||
+    (row.type === 'PLANNER_RESPONSE' && row.source === 'MODEL') ||
+    (row.type === 'ERROR_MESSAGE' && row.source === 'SYSTEM'))
+  if (step?.type === 'ERROR_MESSAGE' && step.status === 'DONE') return 'failed'
+  if (step?.type !== 'PLANNER_RESPONSE') return
+  if (step.status === 'GENERATING' || step.status === 'RUNNING') return 'running'
+  if (step.status === 'ERROR') return 'failed'
+  if (step.status === 'CANCELED') return 'cancelled'
+  const hasNoTools = step.tool_calls == null || (Array.isArray(step.tool_calls) && step.tool_calls.length === 0)
+  if (step.status === 'DONE' && hasNoTools && typeof step.content === 'string' && step.content.trim()) return 'completed'
 }
 
 function hasAgyConversationData(directory, remoteId) {
@@ -453,6 +473,7 @@ export const engine = {
   ...agyCliAdmin,
   readableRoots: ({ home = homedir() } = {}) => [...new Set([dataDirectory(home), agyIdeDataDirectory(home)])],
   start: startSession,
+  reviewArtifacts: listAgyReviewArtifacts,
   forkCapability: 'negotiated',
   async fork({ sourceId, ...options }) {
     if (!nativeUuid.test(sourceId)) throw new Error('A native Antigravity session ID is required to fork')
@@ -471,7 +492,7 @@ export const engine = {
     if (typeof archived !== 'boolean') throw new Error('An AGY archive state is required')
     writeAgyArchive(conversationDirectory(remoteId,env?.HOME), remoteId, archived, signal)
   },
-  history: { list, messages, metrics, context: sessionContext },
+  history: { list, messages, metrics, context: sessionContext, childStatus },
 }
 
 export default engine
