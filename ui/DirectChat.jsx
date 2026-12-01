@@ -41,6 +41,7 @@ import { appendReviewQuote } from './workspace-diff-view.mjs'
 import { questionReply } from './codex-transcript.mjs'
 import { WorkspacePicker } from './WorkspacePicker.jsx'
 import { createTranscriptFollow, isNearTranscriptBottom, transcriptTurnItems } from './transcript-scroll.mjs'
+import { sessionInputHistory, stepInputHistory } from './input-history.mjs'
 
 const noAgents = []
 const noTools = []
@@ -757,6 +758,9 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
     entries: pickerEntries, addItems, sessionId: id, disabled: readOnly || needsEngine || pending === 'prompt', t })
   const agents = session?.agents ?? noAgents
   const allMessages = session?.messages ?? noAgents
+  const inputHistory = useMemo(() => sessionInputHistory(allMessages), [allMessages])
+  const historyIndexRef = useRef(null)
+  useEffect(() => { historyIndexRef.current = null }, [id, target.key])
   const visibleCount = visibleWindow.id === id ? visibleWindow.count : INITIAL_VISIBLE_MESSAGES
   const hiddenMessageCount = Math.max(0, allMessages.length - visibleCount)
   const visibleMessages = hiddenMessageCount > 0 ? allMessages.slice(hiddenMessageCount) : allMessages
@@ -1102,12 +1106,35 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
         </div>}
         <div className="dchat-composer-input-wrap">
           <textarea className={inputLayout.input} ref={input} value={draft} {...commandPicker.inputProps} aria-label={t('message')}
-            rows={blank ? 2 : 1} readOnly={pending === 'prompt'} onPaste={event => {
+            rows={blank ? 2 : 1} readOnly={pending === 'prompt'} onBlur={event => {
+            historyIndexRef.current = null
+            commandPicker.inputProps.onBlur?.(event)
+          }} onPaste={event => {
             if (!capabilities.image) return
             const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
             stage(files)
           }} onKeyDown={event => {
-            if (commandPicker.handleInputKey(event)) return
+            if (commandPicker.handleInputKey(event)) {
+              historyIndexRef.current = null
+              return
+            }
+            const step = stepInputHistory({
+              history: inputHistory,
+              index: historyIndexRef.current,
+              draft,
+              key: event.key,
+              shiftKey: event.shiftKey,
+              ctrlKey: event.ctrlKey,
+              altKey: event.altKey,
+              metaKey: event.metaKey,
+              disabled: readOnly || pending === 'prompt' || Boolean(stagedCommand),
+            })
+            historyIndexRef.current = step.nextIndex
+            if (step.handled) {
+              event.preventDefault()
+              if (step.nextText !== draft) commandPicker.stageText(step.nextText)
+              return
+            }
             if (event.key === 'Backspace' && stagedCommand && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0) {
               event.preventDefault()
               setStagedCommand(null)

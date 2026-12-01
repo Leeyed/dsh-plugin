@@ -20301,6 +20301,60 @@ function createTranscriptFollow(onChange) {
   };
 }
 
+// input-history.mjs
+function sessionInputHistory(messages) {
+  const entries = [];
+  for (const message of Array.isArray(messages) ? messages : []) {
+    if (message?.role !== "user" || typeof message.text !== "string") continue;
+    if (questionReply(message.text)) continue;
+    if (!message.text.trim()) continue;
+    if (entries.at(-1) !== message.text) entries.push(message.text);
+  }
+  return entries;
+}
+function stepInputHistory({
+  history,
+  index: index2,
+  draft,
+  key,
+  shiftKey = false,
+  ctrlKey = false,
+  altKey = false,
+  metaKey = false,
+  disabled = false
+}) {
+  if (disabled || key !== "ArrowUp" && key !== "ArrowDown") {
+    return { handled: false, nextIndex: null };
+  }
+  if (shiftKey || ctrlKey || altKey || metaKey) {
+    return { handled: false, nextIndex: null };
+  }
+  if (!Array.isArray(history) || history.length === 0) {
+    return { handled: false, nextIndex: null };
+  }
+  const atBottom = index2 === "bottom" && draft === "";
+  if (atBottom) {
+    if (key === "ArrowDown") return { handled: true, nextIndex: "bottom", nextText: "" };
+    const nextIndex = history.length - 1;
+    return { handled: true, nextIndex, nextText: history[nextIndex] };
+  }
+  const browsing = Number.isInteger(index2) && index2 >= 0 && index2 < history.length && history[index2] === draft;
+  if (!browsing) {
+    if (draft !== "") return { handled: false, nextIndex: null };
+    const nextIndex = key === "ArrowUp" ? history.length - 1 : 0;
+    return { handled: true, nextIndex, nextText: history[nextIndex] };
+  }
+  if (key === "ArrowUp") {
+    const nextIndex = index2 > 0 ? index2 - 1 : 0;
+    return { handled: true, nextIndex, nextText: history[nextIndex] };
+  }
+  if (index2 + 1 < history.length) {
+    const nextIndex = index2 + 1;
+    return { handled: true, nextIndex, nextText: history[nextIndex] };
+  }
+  return { handled: true, nextIndex: "bottom", nextText: "" };
+}
+
 // DirectChat.jsx
 var import_jsx_runtime51 = require("react/jsx-runtime");
 var noAgents = [];
@@ -21124,6 +21178,11 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
   });
   const agents = session?.agents ?? noAgents;
   const allMessages = session?.messages ?? noAgents;
+  const inputHistory = (0, import_react47.useMemo)(() => sessionInputHistory(allMessages), [allMessages]);
+  const historyIndexRef = (0, import_react47.useRef)(null);
+  (0, import_react47.useEffect)(() => {
+    historyIndexRef.current = null;
+  }, [id, target.key]);
   const visibleCount = visibleWindow.id === id ? visibleWindow.count : INITIAL_VISIBLE_MESSAGES;
   const hiddenMessageCount = Math.max(0, allMessages.length - visibleCount);
   const visibleMessages = hiddenMessageCount > 0 ? allMessages.slice(hiddenMessageCount) : allMessages;
@@ -21578,13 +21637,37 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
                   "aria-label": t("message"),
                   rows: blank ? 2 : 1,
                   readOnly: pending === "prompt",
+                  onBlur: (event2) => {
+                    historyIndexRef.current = null;
+                    commandPicker.inputProps.onBlur?.(event2);
+                  },
                   onPaste: (event2) => {
                     if (!capabilities.image) return;
                     const files = Array.from(event2.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                     stage(files);
                   },
                   onKeyDown: (event2) => {
-                    if (commandPicker.handleInputKey(event2)) return;
+                    if (commandPicker.handleInputKey(event2)) {
+                      historyIndexRef.current = null;
+                      return;
+                    }
+                    const step = stepInputHistory({
+                      history: inputHistory,
+                      index: historyIndexRef.current,
+                      draft,
+                      key: event2.key,
+                      shiftKey: event2.shiftKey,
+                      ctrlKey: event2.ctrlKey,
+                      altKey: event2.altKey,
+                      metaKey: event2.metaKey,
+                      disabled: readOnly || pending === "prompt" || Boolean(stagedCommand)
+                    });
+                    historyIndexRef.current = step.nextIndex;
+                    if (step.handled) {
+                      event2.preventDefault();
+                      if (step.nextText !== draft) commandPicker.stageText(step.nextText);
+                      return;
+                    }
                     if (event2.key === "Backspace" && stagedCommand && event2.currentTarget.selectionStart === 0 && event2.currentTarget.selectionEnd === 0) {
                       event2.preventDefault();
                       setStagedCommand(null);
