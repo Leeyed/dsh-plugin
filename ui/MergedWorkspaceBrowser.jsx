@@ -58,7 +58,7 @@ const unavailableAccess = () => false
 const emptyFactorySlot = () => null
 
 export function MergedWorkspaceBrowser({
-  history, statusStore, navigation, openDirect, panelId, engineSource, archiveRequest,
+  history, statusStore, nativeFailures, navigation, openDirect, panelId, engineSource, archiveRequest,
   registerWorkspace, uiWorkspace, sessionsApi, workspacesApi, directT,
   ...browserProps
 }) {
@@ -142,6 +142,7 @@ export function MergedWorkspaceBrowser({
     <SidebarProjection
       history={history}
       statusStore={statusStore}
+      nativeFailures={nativeFailures}
       navigation={navigation}
       openDirect={openDirect}
       usePanelInfo={browserProps.usePanelInfo}

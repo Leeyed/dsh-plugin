@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  createSidebarHistory, sidebarAgentRows, hideNativeDraft, groupSidebarSessions, mergeSidebarRows, projectSidebarGroups, virtualGroupKey,
+  createSidebarHistory, directWorkspaceStates, paintSidebarGroup, paintNativeRows, sidebarAgentRows, hideNativeDraft, groupSidebarSessions, mergeSidebarRows, projectSidebarGroups, virtualGroupKey,
 } from './sidebar-history.mjs'
 
 test('sidebar history groups by exact cwd and sorts each group by recency', () => {
@@ -177,4 +177,33 @@ test('recent workspace order includes visible activity in folded native, mixed a
   assert.deepEqual(order('updated', 'show'), ['old', virtual, 'mixed', 'native'])
   assert.deepEqual(order('manual', 'default'), ['old', 'native', 'mixed', virtual])
   assert.deepEqual(order('updated', 'default', new Map()), ['native', 'mixed', 'old'])
+})
+
+test('collapsed workspaces aggregate native and direct status before rows are mounted', () => {
+  const native = { id: 'native', running: true }
+  const group = { cwd: '/work', expanded: false, sessions: [], foldedMembers: [native] }
+  const failures = new Map()
+  const direct = new Map([['/work', 'done']])
+  assert.equal(paintSidebarGroup(group, failures, direct).liveState, 'running')
+  failures.set('native', 'failure')
+  assert.equal(paintSidebarGroup(group, failures, direct).liveState, 'error')
+  direct.set('/work', 'attention')
+  assert.equal(paintSidebarGroup(group, failures, direct).liveState, 'attention')
+  const expanded = paintSidebarGroup({ ...group, expanded: true, sessions: [native] }, failures, direct, 'Failed')
+  assert.equal(expanded.liveState, undefined)
+  assert.equal(expanded.sessions[0].liveState, 'error')
+  assert.equal(expanded.sessions[0].failureLabel, 'Failed')
+  assert.equal(paintNativeRows([{ id: 'native', archived: true }], failures)[0].liveState, undefined)
+  assert.equal(paintNativeRows([{ id: 'parent', runningSubagentCount: 1 }], failures)[0].liveState, 'running')
+})
+
+test('direct workspace colors respect agent, archive filter and acknowledged active session', () => {
+  const rows = [{ id: 'a', engine: 'codex', cwd: '/a', state: 'running' },
+    { id: 'b', engine: 'claude', cwd: '/b', state: 'error' },
+    { id: 'c', engine: 'codex', cwd: '/c', state: 'attention', archived: true }]
+  const history = groupSidebarSessions(rows)
+  assert.deepEqual([...directWorkspaceStates(rows, history, 'all', 'default', 'b')], [['/a', 'running']])
+  assert.deepEqual([...directWorkspaceStates(rows, history, 'engine:claude', 'show')], [['/b', 'error']])
+  assert.equal(directWorkspaceStates(rows, history, 'native', 'default').size, 0)
+  assert.equal(directWorkspaceStates(rows, history, 'all', 'only').size, 0)
 })

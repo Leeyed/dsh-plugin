@@ -20,7 +20,7 @@ import { TodoPanel } from '@deepseek-ai/dsh-client-ui-conversation/src/client/sk
 import {
   accountChoiceLabel, applyEvent, attachmentIssue, buildElicitationContent, composerAccount, configGroups, createSession, elicitationQuestions, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
   hasDraggedFiles, markdownFileReference, normalizeMarkdownFileUrls, openEvents, permissionId,
-  projectActivity, promptDelivery, sessionAction,
+  projectActivity, promptDelivery, resolvePreviewChoice, sessionAction,
 } from './chat-state.mjs'
 import { createWorktreePrompt } from './worktree-prompt.mjs'
 import { WorktreeToggle } from './WorktreeToggle.jsx'
@@ -32,6 +32,8 @@ import { ReviewCommand } from './ReviewCommand.jsx'
 import { codexPromptCommand } from './review-command.mjs'
 import { MessageQueue, pendingQueueSubmission } from './MessageQueue.jsx'
 import { NativeQuestion } from './NativeQuestion.jsx'
+import { DirectPlanReview } from './PlanReview.jsx'
+import { elicitationPlanReview, planReviewContent } from './plan-review.mjs'
 import { SessionStatus } from './SessionStatus.jsx'
 import { SessionPet } from './SessionPet.jsx'
 import { RunningJobsAction } from './RunningJobs.jsx'
@@ -90,7 +92,7 @@ function readSavedRightbarWidth() {
 
 const noopRightbarLayout = { openRightbar() {}, closeRightbar() {} }
 
-export function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeSessions, useSessionStatus, useWorkspaces, openDirect, openNative, t }) {
+export function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
   const target = useSyncExternalStore(navigation.subscribe, navigation.getSnapshot)
   const { engines, status: engineStatus } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
   const diffState = useSyncExternalStore(
@@ -200,8 +202,8 @@ export function DirectChat({ navigation, startNative, renderFactorySlot, useCont
             key={`native-sync-${target.id}`} id={target.id} summary={currentRuntime} refreshHistory={navigation.refreshHistory} t={t} />}
           {target.id && <RunningJobsAction key={target.id} sessionId={target.id} summary={currentRuntime} t={t} />}
           {diffController && <WorkspaceDiff controller={diffController} t={t} />}
-          {statusStore && <SessionPet variant="header" statusStore={statusStore} nativeSessions={nativeSessions}
-            useSessionStatus={useSessionStatus} useWorkspaces={useWorkspaces}
+          {statusStore && <SessionPet variant="header" statusStore={statusStore} nativeSessions={nativeSessions} nativeFailures={nativeFailures}
+            useSessions={useSessions} useSessionStatus={useSessionStatus} useWorkspaces={useWorkspaces} usePanelInfo={usePanelInfo}
             engineSource={engineSource} openDirect={openDirect || (sessionId => navigation.open(sessionId))} openNative={openNative} t={t} />}
         </div>
       </header>
@@ -537,6 +539,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     }
   }
 
+  const performReviewAction = async (action, data) => {
+    let failure = ''
+    const ok = await perform(action, data, message => { failure = message })
+    if (!ok) throw new Error(failure || t('request.failed'))
+  }
+
   const busy = Boolean(session?.busy)
   const [fallbackStartedAt, setFallbackStartedAt] = useState(undefined)
   useEffect(() => {
@@ -685,6 +693,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     },
   }), [openFile, t])
   const reasoningMarkdown = useMemo(() => ({ labels: markdownLabels, fileMentions }), [markdownLabels, fileMentions])
+  const planPreview = { ...reasoningMarkdown, openFile: openMarkdownFile, openExternalLink: openMarkdownExternalLink }
   const connectionError = preparation?.error || (connection === 'disconnected' ? t('disconnected') : '')
   const configOptions = useMemo(() =>
     Array.isArray(session?.options) ? session.options.filter(item => item?.type === 'select' && configGroups(item).length > 0) : [],
@@ -1029,11 +1038,13 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           disabled={!ready || Boolean(pending)} select={option => perform('approve', { id: permissionId(permission), option })} />)}
       </div>}
       {!readOnly && (session?.elicitations?.length ?? 0) > 0 && (session?.elicitations ?? []).map(elicitation => {
-        const submitElicitation = async (action, content) => {
-          let failure = ''
-          const ok = await perform('elicit', { id: elicitation.id, action, ...(content !== undefined ? { content } : {}) }, msg => { failure = msg })
-          if (!ok) throw new Error(failure || t('request.failed'))
-        }
+        const submitElicitation = (action, content) => performReviewAction('elicit', {
+          id: elicitation.id, action, ...(content !== undefined ? { content } : {}),
+        })
+        const plan = elicitationPlanReview(elicitation)
+        if (plan) return <DirectPlanReview key={elicitation.id} source={questionComposer} requestKey={elicitation.id}
+          plan={plan} preview={planPreview} t={t} disabled={!ready || Boolean(pending)}
+          submit={(value, feedback) => submitElicitation('accept', planReviewContent(plan, value, feedback))} />
         const renderFallback = () => <div className="dchat-approvals">
           <ElicitationCard request={elicitation} t={t}
             disabled={!ready || Boolean(pending)}
@@ -1048,6 +1059,15 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           fallbackT={t}
           fallback={renderFallback} />
       })}
+      {diffController && session?.reviewArtifacts?.length > 0 && <details className="dchat-agy-documents" open={session.reviewArtifacts.length === 1}>
+        <summary>{t('agy.reviewDocuments')}</summary>
+        {session.reviewArtifacts.map(file => <button type="button" key={file.path} onClick={() => openFile(file.path)}>{file.name}</button>)}
+      </details>}
+      {session?.busy && session?.retry?.detail && <p role="status" className="dchat-retry">
+        {session.retry.attempt && session.retry.maxAttempts
+          ? t('session.retryingCount', { attempt: session.retry.attempt, max: session.retry.maxAttempts, detail: session.retry.detail })
+          : t('session.retrying', { detail: session.retry.detail })}
+      </p>}
       {(error || sendError || session?.error || invalidEvent) && <p role="alert" className="dchat-error">
         {error || sendError || session?.error || t('stream.invalid')}
       </p>}
@@ -1843,7 +1863,7 @@ function SubagentCatalog({ summary, openChild, t }) {
 
 function SubagentRow({ agent, openChild, t }) {
   const labels = {
-    idle: 'agents.idle', queued: 'agents.queued', running: 'agents.running', waiting: 'agents.waiting',
+    idle: 'agents.idle', unknown: 'agents.unknown', queued: 'agents.queued', running: 'agents.running', waiting: 'agents.waiting',
     cancelled: 'agents.cancelled', interrupted: 'agents.interrupted',
     pending: 'pending', in_progress: 'in_progress', completed: 'completed', failed: 'failed',
   }
@@ -1923,7 +1943,7 @@ function PermissionCard({ request, select, disabled, openFile, t }) {
 
 function ElicitationQuestionField({
   q, index, total, stepped, values, disabled, activePreviewValue,
-  toggleSingle, toggleMulti, setField, focusPreview, onInputKeyDown, t,
+  toggleSingle, toggleMulti, setField, setHoverPreview, setFocusPreview, onInputKeyDown, t,
 }) {
   const hasChoices = q.kind === 'single' || q.kind === 'multi'
   const previews = useMemo(() => q.choices.filter(choice => choice.preview), [q.choices])
@@ -1939,16 +1959,20 @@ function ElicitationQuestionField({
       className="dchat-elicitation-choices"
       data-stacked={hasRichOptions || undefined}
       role={q.kind === 'single' ? 'radiogroup' : 'group'}
-      aria-label={q.title}>
+      aria-label={q.title}
+      onMouseLeave={hasPreview ? () => setHoverPreview(q.key, undefined) : undefined}
+      onBlur={hasPreview ? event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocusPreview(q.key, undefined)
+      } : undefined}>
       {q.choices.map((choice, choiceIndex) => {
         const selected = q.kind === 'single'
           ? values[q.key] === choice.value
           : Array.isArray(values[q.key]) && values[q.key].includes(choice.value)
         const previewing = Boolean(previewChoice && previewChoice.value === choice.value)
         const selectChoice = () => {
+          setFocusPreview(q.key, undefined)
           if (q.kind === 'single') toggleSingle(q.key, choice.value)
           else toggleMulti(q.key, choice.value)
-          if (choice.preview) focusPreview(q.key, choice.value)
         }
         return <button key={choice.value} type="button"
           role={q.kind === 'single' ? 'radio' : undefined}
@@ -1959,8 +1983,10 @@ function ElicitationQuestionField({
           data-previewing={previewing || undefined}
           data-rich={hasRichOptions || undefined}
           disabled={disabled}
-          onMouseEnter={choice.preview ? () => focusPreview(q.key, choice.value) : undefined}
-          onFocus={choice.preview ? () => focusPreview(q.key, choice.value) : undefined}
+          onMouseEnter={hasPreview ? () => setHoverPreview(q.key, choice.preview ? choice.value : undefined) : undefined}
+          onFocus={choice.preview ? event => {
+            if (event.currentTarget.matches?.(':focus-visible')) setFocusPreview(q.key, choice.value)
+          } : undefined}
           onClick={selectChoice}>
           {hasRichOptions ? <>
             <span className="dchat-elicitation-badge" data-multi={q.kind === 'multi' || undefined} aria-hidden="true">
@@ -2021,7 +2047,8 @@ function ElicitationCard({ request, submit, decline, disabled, t }) {
   const questions = useMemo(() => elicitationQuestions(request.requestedSchema), [request.requestedSchema])
   const hasPreviews = useMemo(() => questions.some(q => q.choices.some(choice => choice.preview)), [questions])
   const [step, setStep] = useState(0)
-  const [previewByKey, setPreviewByKey] = useState({})
+  const [hoveredByKey, setHoveredByKey] = useState({})
+  const [focusedByKey, setFocusedByKey] = useState({})
   const [values, setValues] = useState(() => {
     const initial = {}
     for (const q of questions) {
@@ -2040,19 +2067,8 @@ function ElicitationCard({ request, submit, decline, disabled, t }) {
     return { ...prev, [key]: next }
   })
   const setField = (key, value) => setValues(prev => ({ ...prev, [key]: value }))
-  const focusPreview = (key, value) => setPreviewByKey(prev => (prev[key] === value ? prev : { ...prev, [key]: value }))
-  const activePreviewValue = q => {
-    const explicit = previewByKey[q.key]
-    if (explicit && q.choices.some(choice => choice.value === explicit && choice.preview)) return explicit
-    const current = values[q.key]
-    if (Array.isArray(current)) {
-      const matched = q.choices.find(choice => choice.preview && current.includes(choice.value))
-      if (matched) return matched.value
-    } else if (typeof current === 'string' && q.choices.some(choice => choice.value === current && choice.preview)) {
-      return current
-    }
-    return q.choices.find(choice => choice.preview)?.value
-  }
+  const setHoverPreview = (key, value) => setHoveredByKey(prev => (prev[key] === value ? prev : { ...prev, [key]: value }))
+  const setFocusPreview = (key, value) => setFocusedByKey(prev => (prev[key] === value ? prev : { ...prev, [key]: value }))
   const onInputKeyDown = event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && valid && !disabled) {
       event.preventDefault()
@@ -2091,9 +2107,10 @@ function ElicitationCard({ request, submit, decline, disabled, t }) {
     <div className="dchat-elicitation-questions">
       {visibleQuestions.map((q, index) => <ElicitationQuestionField key={q.key}
         q={q} index={stepped ? currentStep : index} total={questions.length} stepped={stepped}
-        values={values} disabled={disabled} activePreviewValue={activePreviewValue(q)}
+        values={values} disabled={disabled}
+        activePreviewValue={resolvePreviewChoice(q, values[q.key], hoveredByKey[q.key] ?? focusedByKey[q.key])?.value}
         toggleSingle={toggleSingle} toggleMulti={toggleMulti} setField={setField}
-        focusPreview={focusPreview} onInputKeyDown={onInputKeyDown} t={t} />)}
+        setHoverPreview={setHoverPreview} setFocusPreview={setFocusPreview} onInputKeyDown={onInputKeyDown} t={t} />)}
     </div>
     <div className="dchat-elicitation-footer">
       <div className="dchat-approval-actions">

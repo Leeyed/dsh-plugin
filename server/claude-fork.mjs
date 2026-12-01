@@ -6,7 +6,7 @@ import { nativeUuid, transcriptFiles, transcriptLines } from './native-history.m
 
 const chainTypes = new Set(['user', 'assistant', 'system', 'attachment'])
 
-function sessionTranscript(cwd, id, env) {
+export function sessionTranscript(cwd, id, env) {
   const effectiveEnv={...process.env,...env}
   const projects = join(effectiveEnv.CLAUDE_CONFIG_DIR || join(effectiveEnv.HOME || homedir(), '.claude'), 'projects')
   const name = id + '.jsonl'

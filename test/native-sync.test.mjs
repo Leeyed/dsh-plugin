@@ -57,7 +57,7 @@ test('web and imported sessions synchronize terminal history and resume the same
       async findInDirectory(engine, remoteId, directory) { return directory ? scopedEntries.get(directory + '/' + remoteId) : [...entries.values()].find(e => e.engine === engine && e.remoteId === remoteId) },
       async list() { return new Map(entries) },
       async refreshEngine() {},
-      async children() { return [] },
+      async children(engine, remoteId) { return [...entries.values()].filter(e => e.engine === engine && e.nativeParent === remoteId) },
       async metrics(item) { return item.metrics },
       async messages(item) { return item.messages ?? [] },
     })
@@ -175,6 +175,34 @@ test('web and imported sessions synchronize terminal history and resume the same
   }
 
   // Initial load via GET + events opens the AGY adapter while keeping hasWebTurns false.
+  await t.test('open AGY child streams new transcript messages while its summary timestamp is unchanged', async t => {
+    const remoteId = randomUUID()
+    const childId = nativeId('agy', remoteId)
+    const file = join(temp, 'conversation_summaries.db')
+    const logs = join(temp, 'brain', remoteId, '.system_generated', 'logs')
+    await mkdir(logs, { recursive: true })
+    const transcript = join(logs, 'transcript_full.jsonl')
+    await writeFile(transcript, 'initial')
+    const child = { ...entry, id: childId, remoteId, parentId: id, nativeParent: entry.remoteId, file,
+      messages: [{ role: 'user', text: 'start' }] }
+    historyMod.entries.set(childId, child)
+    const parentView = await call('GET', '/' + id)
+    assert.equal(parentView.data.agents.find(row => row.remoteId === remoteId)?.status, 'unknown')
+    const snapshots = []
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    const stream = openEvents(childId, event => { if (event.type === 'snapshot') snapshots.push(event.data) })
+    try {
+      await new Promise(resolve => setTimeout(resolve, 25))
+      assert.equal(snapshots.at(-1)?.messages.length, 1)
+      child.messages = [...child.messages, { role: 'assistant', text: 'still working' }]
+      await writeFile(transcript, 'initial plus another step')
+      t.mock.timers.tick(5000)
+      await new Promise(resolve => setTimeout(resolve, 25))
+      assert.equal(snapshots.at(-1)?.messages.at(-1)?.text, 'still working')
+      assert.ok(!registry.resumed.some(row => row.resumeId === remoteId))
+    } finally { stream.close() }
+  })
+
   const first = await call('GET', `/${id}`)
   assert.equal(first.status, 200)
   assert.equal(first.data.messages.length, 2)
@@ -243,7 +271,7 @@ function mount(apply) {
       await dispatch(req, res)
       return res
     },
-    openEvents(id) {
+    openEvents(id, onEvent) {
       const req = Object.assign(Readable.from([]), {
         url: `/api/direct-chat/sessions/${id}/events`,
         method: 'GET',
@@ -251,7 +279,7 @@ function mount(apply) {
       })
       const res = Object.assign(new EventEmitter(), {
         writeHead() {},
-        write() {},
+        write(chunk) { if (chunk.startsWith('data: ')) onEvent?.(JSON.parse(chunk.slice(6))) },
         end() {},
       })
       void dispatch(req, res)

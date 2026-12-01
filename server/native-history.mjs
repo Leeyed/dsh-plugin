@@ -160,7 +160,10 @@ export function nativeCatalog({ registry, home = homedir(), ...directories }) {
       await registry.ready
       const definition = registry.get(engine)
       const values = await entries(definition, refresh)
-      return values.filter(entry => entry.nativeParent === remoteId)
+      const children = values.filter(entry => entry.nativeParent === remoteId)
+      const childStatus = definition?.history?.childStatus
+      if (!childStatus) return children
+      return Promise.all(children.map(async child => ({ ...child, status: await childStatus(child) })))
     },
     async messages(entry) {
       await registry.ready

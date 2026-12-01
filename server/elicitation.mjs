@@ -213,3 +213,86 @@ export function claudeControlElicitationRequest(request) {
         }),
   }
 }
+
+/** Build an interactive plan-review elicitation for Claude Code `ExitPlanMode`. */
+export function claudeExitPlanRequest(planText) {
+  const detail = typeof planText === 'string' ? planText.trim() : ''
+  return {
+    kind: 'plan-review',
+    mode: 'form',
+    message: 'Review plan before implementation',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        decision: {
+          type: 'string',
+          title: 'Approve this plan and start implementing?',
+          ...(detail ? { description: detail } : {}),
+          oneOf: [
+            { const: 'approve', title: 'Approve & implement', description: 'Exit plan mode and start implementing.' },
+            { const: 'revise', title: 'Keep planning', description: 'Stay in plan mode and revise the plan.' },
+          ],
+        },
+        decision_other: {
+          type: 'string',
+          title: 'Feedback',
+          description: 'Optional requested changes',
+        },
+      },
+      required: ['decision'],
+    },
+  }
+}
+
+/** Convert an interactive plan-review response into a Claude Code `ExitPlanMode` decision. */
+export function claudeExitPlanDecision(input, toolUseID, response) {
+  const content = response?.content && typeof response.content === 'object' ? response.content : {}
+  const feedback = typeof content.decision_other === 'string' ? content.decision_other.trim() : ''
+  if (response?.action === 'accept' && content.decision === 'approve' && !feedback) {
+    return {
+      behavior: 'allow',
+      updatedInput: input && typeof input === 'object' ? input : {},
+      ...(toolUseID ? { toolUseID } : {}),
+    }
+  }
+  const message = feedback
+    ? `User requested changes to the plan: ${feedback}`
+    : response?.action === 'cancel'
+      ? 'Plan review cancelled; stay in plan mode.'
+      : 'User rejected the plan; stay in plan mode and revise it.'
+  return {
+    behavior: 'deny',
+    message,
+    ...(toolUseID ? { toolUseID } : {}),
+  }
+}
+
+/** Build a post-plan implementation confirmation prompt for Codex Plan mode. */
+export function codexPlanConfirmationRequest(planText) {
+  return {
+    kind: 'plan-review',
+    planText,
+    mode: 'form',
+    message: 'Implement the plan?',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        decision: {
+          type: 'string',
+          title: 'Implement this plan?',
+          description: 'Switch back to Default mode and start coding, or stay in Plan mode.',
+          oneOf: [
+            { const: 'implement', title: 'Yes, implement this plan', description: 'Switch to Default mode and start implementing.' },
+            { const: 'stay', title: 'No, stay in Plan mode', description: 'Keep planning without making edits.' },
+          ],
+        },
+        decision_other: {
+          type: 'string',
+          title: 'Feedback',
+          description: 'Optional instructions or revisions',
+        },
+      },
+      required: ['decision'],
+    },
+  }
+}

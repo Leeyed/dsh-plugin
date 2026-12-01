@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   accountChoiceLabel, composerAccount, applyEvent, attachmentIssue, attachmentKind, buildElicitationContent, canUseNativeQuestionComposer, hasDraggedFiles, configGroups, createEngineCatalog, createSession, deleteSession, elicitationQuestions, engineLabel, fileUriReference, fromNativeQuestionAnswer, inlineFileReference,
-  listEngines, markdownFileReference, normalizeMarkdownFileUrls, previewAttachment, previewFile, projectActivity, promptDelivery, stageCommand, toNativeQuestionItems,
+  listEngines, markdownFileReference, nativeApprovalDetail, nativeQuestionsToSchema, normalizeMarkdownFileUrls, previewAttachment, previewFile, projectActivity, promptDelivery, resolvePreviewChoice, schemaContentToNativeQuestionAnswer, stageCommand, toNativeQuestionItems,
 } from './chat-state.mjs'
 
 const update = (sessionUpdate, fields) => ({ update: { sessionUpdate, ...fields } })
@@ -357,4 +357,97 @@ test('elicitationQuestions groups paired _other fields and buildElicitationConte
   assert.equal(canUseNativeQuestionComposer([previewSchema[0]]), false)
   const previewNative = toNativeQuestionItems([previewSchema[0]])
   assert.equal(previewNative[0].detail, 'Pick a panel layout')
+  assert.equal(resolvePreviewChoice(previewSchema[0])?.value, 'Split')
+  assert.equal(resolvePreviewChoice(previewSchema[0], 'Stack')?.value, 'Stack')
+  assert.equal(resolvePreviewChoice(previewSchema[0], 'Split', 'Stack')?.value, 'Stack')
+  assert.equal(resolvePreviewChoice(previewSchema[0], ['Split', 'Stack'])?.value, 'Stack')
+
+  assert.equal(nativeApprovalDetail({ displayReason: { zh: '执行命令', en: 'Run command' } }, 'zh-CN'), '执行命令')
+  assert.equal(nativeApprovalDetail({ reason: 'Fallback reason' }, 'en'), 'Fallback reason')
+
+  const pendingNativeQuestions = [
+    {
+      id: 'mode',
+      header: 'Mode',
+      question: 'Pick mode',
+      detail: 'Select one option',
+      options: [
+        { label: 'Fast', description: 'Quick pass' },
+        { label: 'Deep' },
+      ],
+    },
+    {
+      id: 'tags',
+      question: 'Pick tags',
+      multiSelect: true,
+      options: [{ label: 'UI' }, { label: 'API' }],
+    },
+    { id: 'note', question: 'Extra note' },
+    {
+      id: 'plan',
+      question: 'Approve plan?',
+      detail: 'Step 1',
+      options: [{ label: 'Approve' }, { label: 'Changes' }],
+      intent: { kind: 'plan-review', approve: 'Approve' },
+    },
+  ]
+  const converted = elicitationQuestions(nativeQuestionsToSchema(pendingNativeQuestions))
+  assert.equal(converted.length, 4)
+  assert.equal(converted[0].otherKey, 'question_1_other')
+  assert.equal(converted[3].otherKey, undefined)
+  assert.deepEqual(
+    schemaContentToNativeQuestionAnswer(pendingNativeQuestions, {
+      [converted[0].key]: 'Fast',
+      [converted[1].key]: ['UI', 'API'],
+      [converted[1].otherKey]: 'Docs',
+      [converted[2].key]: 'Ship it',
+      [converted[3].key]: 'Approve',
+    }),
+    {
+      answers: [
+        { id: 'mode', selected: ['Fast'] },
+        { id: 'tags', selected: ['UI', 'API'], custom: 'Docs' },
+        { id: 'note', selected: [], custom: 'Ship it' },
+        { id: 'plan', selected: ['Approve'] },
+      ],
+    },
+  )
+  assert.deepEqual(
+    schemaContentToNativeQuestionAnswer([pendingNativeQuestions[0]], { [converted[0].key]: 'Fast', [converted[0].otherKey]: 'Custom choice' }),
+    { answers: [{ id: 'mode', selected: [], custom: 'Custom choice' }] },
+  )
+
+  const overlappingNativeQuestions = [
+    pendingNativeQuestions[0],
+    { id: 'mode_other', question: 'What is the display name?' },
+    { id: '__proto__', question: 'What is the label?' },
+  ]
+  const overlappingFields = elicitationQuestions(nativeQuestionsToSchema(overlappingNativeQuestions))
+  assert.deepEqual(overlappingFields.map(field => field.title), [
+    'Pick mode', 'What is the display name?', 'What is the label?',
+  ])
+  const [mode, displayName, label] = overlappingFields
+  assert.equal(buildElicitationContent(overlappingFields, { [mode.key]: 'Fast' }).valid, false)
+  const overlappingAnswer = buildElicitationContent(overlappingFields, {
+    [mode.key]: 'Fast',
+    [displayName.key]: 'Nightly build',
+    [label.key]: 'Production',
+  })
+  assert.equal(overlappingAnswer.valid, true)
+  assert.deepEqual(schemaContentToNativeQuestionAnswer(overlappingNativeQuestions, overlappingAnswer.content), {
+    answers: [
+      { id: 'mode', selected: ['Fast'] },
+      { id: 'mode_other', selected: [], custom: 'Nightly build' },
+      { id: '__proto__', selected: [], custom: 'Production' },
+    ],
+  })
+
+  const errSession = applyEvent(null, { type: 'snapshot', data: { id: 's1', messages: [], error: '401 Unauthorized' } })
+  assert.equal(errSession.error, '401 Unauthorized')
+  const retrying = applyEvent(errSession, { type: 'retry', data: { attempt: 2, maxAttempts: 10, detail: '401 OpenCode Go' } })
+  assert.deepEqual(retrying.retry, { attempt: 2, maxAttempts: 10, detail: '401 OpenCode Go' })
+  const streaming = applyEvent(retrying, { type: 'update', data: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } })
+  assert.equal(streaming.retry, null)
+  const clearedSession = applyEvent(errSession, { type: 'snapshot', data: { id: 's1', messages: [] } })
+  assert.equal(clearedSession.error, '')
 })

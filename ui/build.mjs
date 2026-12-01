@@ -87,7 +87,7 @@ const { outputFiles } = await build({
         if (!path.includes('dsh-client-ui-workspace')) return
         const source = await readFile(path, 'utf8')
         const contents = replaceExact(source, 'sessionCount: g.sessions.length,',
-          'sessionCount: g.sessions.length,\n      latestSessionUpdate: g.sessions.reduce((latest, session) => session.blank ? latest : Math.max(latest, session.updatedAt || 0), 0),',
+          'sessionCount: g.sessions.length,\n      foldedMembers: expanded ? undefined : g.sessions.filter(session => !archived.has(session.id)).map(session => sessionNode(session, list, statuses, pinned, archived)),\n      latestSessionUpdate: g.sessions.reduce((latest, session) => session.blank ? latest : Math.max(latest, session.updatedAt || 0), 0),',
           'Workspace group activity before folding')
         return { contents, loader: 'ts' }
       })
@@ -186,6 +186,12 @@ const { outputFiles } = await build({
       build.onLoad({ filter: /Rows\.tsx$/ }, async ({ path }) => {
         if (!path.includes('dsh-client-ui-workspace')) return
         let source = await readFile(path, 'utf8')
+        source = replaceExact(source, '  const subagents: SessionStatus | undefined =',
+          "  if ((node as any).failureLabel) return [{ state: 'error', label: (node as any).failureLabel }]\n  const subagents: SessionStatus | undefined =", 'Native failure status dot')
+        source = replaceExact(source, 'aria-expanded={row.expanded}',
+          'aria-expanded={row.expanded} data-dchat-row-state={(group as any).liveState}', 'Workspace row state')
+        source = replaceExact(source, 'ref={rowRef}\n      data-row-key=',
+          'ref={rowRef} data-dchat-row-state={(node as any).liveState}\n      data-row-key=', 'Session row state')
         source = replaceExact(source, 'function useTitleMarquee(', 'export function useTitleMarquee(', 'Rows title marquee')
         source = replaceExact(source,
           'function timeLabel(',

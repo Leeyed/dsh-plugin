@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -145,8 +145,11 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
             update('tool_call_update',{toolCallId:'third',status:'completed'})
             return Promise.resolve({stopReason:'end_turn'})
           }
-          if (text==='elicit') {
-            emit('elicitation',{id:'el-1',sessionId:resumeId||'remote-session',mode:'form',message:'Confirm choices',
+          if (text==='fail') {
+            return Promise.reject(new Error('401 upstream auth error'))
+          }
+          if (text==='elicit' || text==='review-plan') {
+            emit('elicitation',{id:'el-1',...(text==='review-plan' ? {kind:'plan-review'} : {}),sessionId:resumeId||'remote-session',mode:'form',message:'Confirm choices',
               requestedSchema:{type:'object',properties:{q1:{type:'string',title:'Scope',oneOf:[{const:'a',title:'A'}]}}}})
             return new Promise(resolve=>{
               pendingElicit={id:'el-1',resolve:response=>{
@@ -642,6 +645,21 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     assert.ok(events.chunks.some(c=>c.includes('"type":"elicitation_resolved"')))
   })
 
+  await t.test('plan details stay in the session and status subscribers receive only a link target', async t => {
+    const host=mount()
+    t.after(()=>host.dispose())
+    const created=await host.call('POST','',{engine:'agy',cwd:dir})
+    const sid='/'+created.data.id
+    const stream=await host.call('GET','/api/direct-chat/status')
+    t.after(()=>stream.emit('close'))
+    assert.equal((await host.call('POST',sid+'/prompt',{text:'review-plan'})).status,202)
+    const snap=(await host.call('GET',sid)).data
+    assert.ok(snap.elicitations[0].requestedSchema.properties.q1)
+    const status=JSON.parse(stream.chunks.filter(c=>c.startsWith('data: ')).at(-1).slice(6))
+    assert.deepEqual(status.sessions.find(s=>s.id===created.data.id).elicitations,[{id:'el-1',kind:'plan-review'}])
+    await host.call('POST',sid+'/elicit',{id:'el-1',action:'decline'})
+  })
+
   await t.test('pending elicitations persist as interrupted questions across host restart', async t => {
     const first=mount()
     const s=await first.call('POST','',{engine:'agy',cwd:dir})
@@ -657,5 +675,34 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     const questionStep=restored.messages.flatMap(m=>m.steps || []).find(st=>st?.kind==='question')
     assert.equal(questionStep?.question?.status,'interrupted')
     assert.equal(questionStep?.question?.requestedSchema?.properties?.q1?.oneOf?.[0]?.title,'A')
+  })
+
+  await t.test('turn failures persist error across reconnect and restart until next prompt', async t => {
+    const first=mount()
+    const statusStream=await first.call('GET','/api/direct-chat/status')
+    const s=await first.call('POST','',{engine:'agy',cwd:dir})
+    const sid='/'+s.data.id
+    assert.equal((await first.call('POST',sid+'/prompt',{text:'fail'})).status,202)
+    await new Promise(resolve=>setTimeout(resolve,20))
+    const latestStatus=JSON.parse(statusStream.chunks.filter(c=>c.startsWith('data: ')).at(-1).slice(6))
+    const failedStatus=latestStatus.sessions.find(item=>item.id===s.data.id)
+    assert.equal(failedStatus?.state,'error')
+    assert.equal(failedStatus.error,'401 upstream auth error')
+    statusStream.emit('close')
+    const snap=(await first.call('GET',sid)).data
+    assert.equal(snap.error,'401 upstream auth error')
+    first.dispose()
+
+    const restarted=mount()
+    t.after(()=>restarted.dispose())
+    const restored=(await restarted.call('GET',sid)).data
+    assert.equal(restored.error,'401 upstream auth error')
+    assert.equal((await restarted.call('POST',sid+'/prompt',{text:'recover'})).status,202)
+    await new Promise(resolve=>setTimeout(resolve,20))
+    const recovering=(await restarted.call('GET',sid)).data
+    assert.equal(recovering.busy,true)
+    assert.equal(recovering.error,undefined)
+    const record=JSON.parse(await readFile(join(dir,'direct-chat',s.data.id+'.json'),'utf8'))
+    assert.equal(record.lastError,undefined)
   })
 })

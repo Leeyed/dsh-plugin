@@ -21,7 +21,7 @@ function getDshRequire() {
 }
 
 import { createAccountUsageCache, excludesSubscriptionQuota } from './server/account-usage-cache.mjs'
-import { agyDataDirectory, migrateAgySharedHistory } from './server/agy-session-history.mjs'
+import { agyDataDirectory, agyIdeDataDirectory, migrateAgySharedHistory } from './server/agy-session-history.mjs'
 import { claudeExternalAuthEnvKeys, spawnCli } from './engines/cli-admin.mjs'
 import { createEngineRegistry } from './registry.mjs'
 
@@ -672,9 +672,11 @@ export function apply(ctx, config = {}) {
         ? 'attention'
         : (s.busy || s.opening || hasPendingTools(s))
           ? 'running'
-          : s.unreadDone
-            ? 'done'
-            : null
+          : s.unreadError
+            ? 'error'
+            : s.unreadDone
+              ? 'done'
+              : null
       if (!state) continue
       items.push({
         id: r.id,
@@ -682,6 +684,7 @@ export function apply(ctx, config = {}) {
         engine: r.engine,
         cwd: r.cwd,
         state,
+        ...(state === 'error' && r.lastError ? { error: r.lastError } : {}),
         updatedAt: r.updatedAt || Date.now(),
         ...(s.permissions.size > 0 ? {
           permissions: [...s.permissions.values()].map(req => ({
@@ -692,14 +695,16 @@ export function apply(ctx, config = {}) {
           })),
         } : {}),
         ...(s.elicitations.size > 0 ? {
-          elicitations: [...s.elicitations.values()].map(req => ({
+          elicitations: [...s.elicitations.values()].map(req => req.kind === 'plan-review' ? {
+            id: req.id, kind: req.kind,
+          } : {
             id: req.id,
             message: req.message || '',
             mode: req.mode || 'form',
             ...(req.url ? { url: req.url } : {}),
             ...(req.requestedSchema ? { requestedSchema: req.requestedSchema } : {}),
             questionCount: Object.keys(req.requestedSchema?.properties ?? {}).filter(key => !key.endsWith('_other')).length,
-          })),
+          }),
         } : {}),
       })
     }
@@ -888,6 +893,18 @@ export function apply(ctx, config = {}) {
   }
   function agyHistoryDirectory(record, provider) {
     return agyDataDirectory(accountLaunch(record,provider,agyHistoryProfileId(record)).env?.HOME)
+  }
+  function reviewArtifacts(record) {
+    const provider = engines.get('agy')
+    if (record.engine !== 'agy' || !nativeUuid.test(record.remoteId) || !provider?.reviewArtifacts) return []
+    try {
+      const home = accountLaunch(record, provider, agyHistoryProfileId(record)).env?.HOME
+      for (const root of new Set([agyDataDirectory(home), agyIdeDataDirectory(home)])) {
+        const artifacts = provider.reviewArtifacts(join(root, 'brain', record.remoteId))
+        if (artifacts.length) return artifacts
+      }
+    } catch { /* The account or its native history may have been removed. */ }
+    return []
   }
   function agyRuntimeRoot(record) {
     return join(store,'agy-sessions',record.remoteId)
@@ -1577,9 +1594,12 @@ export function apply(ctx, config = {}) {
     })().finally(() => { s.nativeSync = null })
     return s.nativeSync
   }
+  function isAgyChildTranscript(r) {
+    return r.engine === 'agy' && r.imported && r.parentId && !r.requestId && !r.hasWebTurns
+  }
   async function syncImportedFromEntry(s, entry, force = false) {
     const r = s.record
-    const isolatedAgy = r.engine === 'agy' && agyHistoryProfileId(r) !== 'default'
+    const isolatedAgy = r.engine === 'agy' && agyHistoryProfileId(r) !== 'default' && !isAgyChildTranscript(r)
     if (['codex', 'agy'].includes(r.engine) && (!r.imported || r.hasWebTurns || isolatedAgy)) {
       return mergeNativeContinuation(s, entry, force)
     }
@@ -1611,7 +1631,9 @@ export function apply(ctx, config = {}) {
         s.busy || s.opening || s.forking || s.cancelling || s.switchingAccount || hasPendingTools(s)) {
       return false
     }
-    if (!(entry.updatedAt > (r.sourceModified ?? r.updatedAt ?? 0))) return false
+    const childRevision = isAgyChildTranscript(r) ? nativeRevision(entry) : undefined
+    if (!(entry.updatedAt > (r.sourceModified ?? r.updatedAt ?? 0)) &&
+        (childRevision === undefined || childRevision === s.childTranscriptRevision)) return false
     if (s.nativeSync) return s.nativeSync
     s.nativeSync = (async () => {
       const version = transcriptVersion(entry.engine)
@@ -1627,6 +1649,7 @@ export function apply(ctx, config = {}) {
       if (!messages.length && r.messages.length) return false
       r.updatedAt = entry.updatedAt
       r.sourceModified = entry.updatedAt
+      s.childTranscriptRevision = childRevision
       r.resumable = entry.resumable
       r.transcriptVersion = version
       if (entry.nativeParent) r.parentId = localIdFor(entry.engine, entry.nativeParent) ?? r.parentId
@@ -1648,7 +1671,14 @@ export function apply(ctx, config = {}) {
   }
   async function refreshNativeMetadata(s) {
     const {remoteId,parentId}=s.record
-    if (!remoteId || parentId) return
+    if (!remoteId || (parentId && !isAgyChildTranscript(s.record))) return
+    if (s.record.engine === 'agy') {
+      const documents = reviewArtifacts(s.record)
+      if (JSON.stringify(documents) !== JSON.stringify(s.reviewArtifacts)) {
+        s.reviewArtifacts = documents
+        broadcast(s,'snapshot',snapshot(s))
+      }
+    }
     const entry=await nativeEntryFor(s.record)
     if (!entry || s.record.remoteId!==remoteId) return
     const wasArchived=isArchived(s.record)
@@ -1697,6 +1727,7 @@ export function apply(ctx, config = {}) {
     }
     if (type === 'update' && u?.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
       if (!u.content.text) return
+      s.retryNotice = null
       const boundary = !s.lastText || s.afterActivity || (u.messageId && s.lastMessageId !== u.messageId)
       if (boundary) {
         if (s.lastText && !s.lastText.phase) {
@@ -1727,6 +1758,7 @@ export function apply(ctx, config = {}) {
       }
     } else if (type === 'update' && u) {
       const isTool = u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update'
+      if (u.sessionUpdate === 'tool_call') s.retryNotice = null
       if (isTool && u.toolCallId && u.status) {
         if (isPendingToolStatus(u.status)) (s.pendingTools ??= new Set()).add(u.toolCallId)
         else s.pendingTools?.delete(u.toolCallId)
@@ -1787,12 +1819,16 @@ export function apply(ctx, config = {}) {
         broadcast(s, type, stored)
       }
       return
+    } else if (type === 'retry') {
+      s.retryNotice = data
     } else if (type === 'permission') {
+      s.retryNotice = null
       s.permissions.set(data.toolCall.toolCallId, data)
       syncTurnWait(s)
       if (s.record.requestId) taskState(s,'waiting')
       broadcastGlobalStatus()
     } else if (type === 'elicitation') {
+      s.retryNotice = null
       s.elicitations.set(data.id, data)
       persistQuestionStep(s, data)
       syncTurnWait(s)
@@ -1832,7 +1868,7 @@ export function apply(ctx, config = {}) {
       const children=await catalog.children(s.record.engine,s.record.remoteId)
       const next=children.map(child=>({
         id:'native:'+(child.agentId || child.remoteId),agentId:child.agentId,remoteId:child.remoteId,sessionId:localIdFor(child.engine,child.remoteId) ?? child.id,
-        kind:'native',name:child.title || child.remoteId,status:child.status || 'idle',
+        kind:'native',name:child.title || child.remoteId,status:child.status || (child.engine === 'agy' ? 'unknown' : 'idle'),
       }))
       if(JSON.stringify(next)!==JSON.stringify(s.indexedAgents||[])) {
         s.indexedAgents=next
@@ -1858,6 +1894,9 @@ export function apply(ctx, config = {}) {
     const waitingForAgyCatalog = engine === 'agy' && !s.adapter && !isArchived(s.record) && s.record.resumable !== false
     const visibleOptions = waitingForAgyCatalog ? (options ?? []).filter(option => !['model','thought_level'].includes(option.category ?? option.id)) : view?.options ?? options
     return { id, engine, title, cwd, messages, nativeConflict:Boolean(s.nativeConflict), options:visibleOptions, account:sessionAccount(s), canFork:canFork(s.record) && !isArchived(s.record), historyNotice:s.record.historyNotice, createdAt:s.record.createdAt, updatedAt:s.record.updatedAt, archived:isArchived(s.record), metrics:s.record.metrics || {}, agents:agentList(s), parentId:s.record.parentId,
+      ...(engine === 'agy' ? {reviewArtifacts:s.reviewArtifacts ??= reviewArtifacts(s.record)} : {}),
+      ...(s.record.lastError ? { error: s.record.lastError } : {}),
+      ...(s.busy && s.retryNotice ? { retry: s.retryNotice } : {}),
       capabilities:{...(view?.capabilities ?? s.record.capabilitiesMedia),readOnly:s.record.resumable===false || isArchived(s.record),parallel:s.record.resumable!==false && !s.record.parentId && messages.length>0,steer:typeof s.adapter?.steer === 'function'},
       busy: s.busy, runStartedAt: s.busy ? (s.turnStartedAt ?? undefined) : undefined, permissions: [...s.permissions.values()], elicitations: [...s.elicitations.values()], updates, queue:s.record.queue, queuePaused:s.queuePaused }
   }
@@ -2040,6 +2079,7 @@ export function apply(ctx, config = {}) {
       title: record.messages.length ? record.title : (message.text.trim() || message.attachments?.[0]?.name || record.engine).slice(0,80),
       updatedAt: Date.now(),
       metrics: record.metrics || {},
+      lastError: steering ? record.lastError : undefined,
       ...(item ? {queue:record.queue.filter(row=>row!==item)} : {}),
       ...(record.imported ? {hasWebTurns:true} : {}),
       ...(record.claudeTerminalTail ? {claudeTerminalTail:undefined} : {}),
@@ -2080,6 +2120,7 @@ export function apply(ctx, config = {}) {
       message: data.message || '',
       mode: data.mode || 'form',
       ...(data.url ? { url: data.url } : {}),
+      ...(data.kind === 'plan-review' ? { kind: data.kind, ...(data.planText ? { planText: data.planText } : {}) } : {}),
       ...(data.requestedSchema ? { requestedSchema: data.requestedSchema } : {}),
       status: 'pending',
     }
@@ -2143,6 +2184,8 @@ export function apply(ctx, config = {}) {
     s.waitMs = 0
     s.turnHasUsage = false
     s.unreadDone = false
+    s.unreadError = false
+    s.retryNotice = null
     if (s.record.requestId) taskState(s,'running')
     s.updates = [...(s.record.capabilities || [])]
     broadcast(s,'snapshot',snapshot(s))
@@ -2167,14 +2210,20 @@ export function apply(ctx, config = {}) {
       if (s.record.requestId) taskState(s,type==='error'?'failed':result?.stopReason==='cancelled'?'cancelled':'completed',
         type==='error'?result.message:s.lastText?.text.slice(0,400))
       s.busy = false
+      s.retryNotice = null
       s.turn = null
       s.permissions.clear()
       s.elicitations.clear()
       settlePendingQuestions(s, result?.stopReason === 'cancelled' ? 'cancelled' : 'interrupted')
       finishActivity(s)
-      if (!s.clients.size && !isChildSession(s.record)) s.unreadDone = true
+      if (!s.clients.size && !isChildSession(s.record)) {
+        if (type === 'error') s.unreadError = true
+        else if (result?.stopReason !== 'cancelled') s.unreadDone = true
+      }
       s.record.remoteId = a.id
       s.record.options = a.options
+      if (type === 'error') s.record.lastError = typeof result?.message === 'string' && result.message ? result.message : 'Request failed'
+      else delete s.record.lastError
       save(s)
       if (type === 'error') {
         s.queuePaused = Boolean(s.record.queue.length)
@@ -2256,11 +2305,18 @@ export function apply(ctx, config = {}) {
   function queueFailure(s,error) {
     if (s.turn?.settling) {
       s.busy = false
+      s.retryNotice = null
       s.turn = null
     }
+    const message = typeof error?.message === 'string' && error.message ? error.message : 'Request failed'
+    s.record.lastError = message
+    if (!s.clients.size && !isChildSession(s.record)) s.unreadError = true
     s.queuePaused = Boolean(s.record.queue.length)
+    try { save(s) }
+    catch { /* Storage failures must leave the queue paused and the original error visible. */ }
     broadcast(s,'snapshot',snapshot(s))
-    broadcast(s,'error',{message:error.message})
+    broadcast(s,'error',{message})
+    broadcastGlobalStatus()
     scheduleRelease(s)
   }
   async function enqueue(s,text,files,clientRequestId) {
@@ -2957,9 +3013,15 @@ export function apply(ctx, config = {}) {
       const data = await body(req)
       if (typeof data?.id === 'string' && data.id) {
         const target = sessions.get(data.id)
-        if (target?.unreadDone) target.unreadDone = false
+        if (target) {
+          target.unreadDone = false
+          target.unreadError = false
+        }
       } else {
-        for (const item of sessions.values()) item.unreadDone = false
+        for (const item of sessions.values()) {
+          item.unreadDone = false
+          item.unreadError = false
+        }
       }
       broadcastGlobalStatus()
       return json(res, 200, { ok: true })
@@ -3093,7 +3155,8 @@ export function apply(ctx, config = {}) {
       const stored = key !== null && ['media', 'document'].includes(action) ? storedAttachment(record, key) : undefined
       const cwd = stored?.directory ?? record.cwd
       const path = stored?.filename ?? url.searchParams.get('path')
-      const artifact = !stored && record.engine === 'agy' && record.agyHistoryProfileId ? agyArtifact(record,path) : undefined
+      const review = !stored && record.engine === 'agy' && isAbsolute(path ?? '') && reviewArtifacts(record).find(item => item.path === path)
+      const artifact = review ? {requestedPath:path,allowedRoots:[dirname(path)]} : !stored && record.engine === 'agy' && record.agyHistoryProfileId ? agyArtifact(record,path) : undefined
       const requestedPath = artifact?.requestedPath ?? path
       const scope = stored ? { privateRoot: mediaRoot, privateDirectory: stored.directory } : {
         allowedRoots: artifact?.allowedRoots ?? (record.engine === 'agy' && record.profileId && record.profileId !== 'default'
@@ -3371,8 +3434,9 @@ export function apply(ctx, config = {}) {
       res.write(': connected\n\n')
       clearTimeout(s.idleTimer)
       s.clients.add(res)
-      if (s.unreadDone) {
+      if (s.unreadDone || s.unreadError) {
         s.unreadDone = false
+        s.unreadError = false
         broadcastGlobalStatus()
       }
       res.write('data: ' + JSON.stringify({type:'snapshot',data:snapshot(s)}) + '\n\n')
@@ -3391,7 +3455,7 @@ export function apply(ctx, config = {}) {
       if (!s.indexTimer) s.indexTimer=setInterval(()=>{
         void refreshIndexedAgents(s).catch(()=>{})
         void refreshNativeMetadata(s).catch(()=>{})
-      },5000).unref()
+      },isAgyChildTranscript(s.record) ? 2000 : 5000).unref()
       res.on('close', () => {if(s.clients.size===1){clearInterval(s.indexTimer);s.indexTimer=null};clearInterval(timer); s.clients.delete(res); scheduleRelease(s)})
       return
     }

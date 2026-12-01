@@ -79,6 +79,52 @@ export function hideNativeDraft(rows, directPanelActive) {
   return directPanelActive ? rows.filter(row => !row.blank) : rows
 }
 
+const priority = { done: 1, running: 2, error: 3, attention: 4 }
+function higherState(current, candidate) {
+  return (priority[candidate] ?? 0) > (priority[current] ?? 0) ? candidate : current
+}
+
+function nativeState(row, failures) {
+  if (row.archived || row.blank) return undefined
+  if (row.pendingInteraction) return 'attention'
+  if (failures.has(row.id)) return 'error'
+  if (row.running || row.runningSubagentCount > 0) return 'running'
+  if (row.completed) return 'done'
+}
+
+export function paintNativeRows(rows, failures, failureLabel) {
+  return rows.map(row => {
+    if (row.directChat) return row
+    const liveState = nativeState(row, failures)
+    if (!liveState) return row
+    return liveState === 'error' ? { ...row, liveState, failureLabel } : { ...row, liveState }
+  })
+}
+
+export function directWorkspaceStates(items, byCwd, agent, filter, activeId) {
+  const states = new Map()
+  if (agent === 'native' || filter === 'only') return states
+  const archived = new Set()
+  for (const rows of byCwd.values()) {
+    for (const row of rows) if (row.archived) archived.add(row.id)
+  }
+  for (const item of items) {
+    if (archived.has(item.id) || (agent !== 'all' && agent !== 'engine:' + item.engine)) continue
+    if (item.id === activeId && (item.state === 'done' || item.state === 'error')) continue
+    const cwd = item.cwd || ''
+    states.set(cwd, higherState(states.get(cwd), item.state))
+  }
+  return states
+}
+
+export function paintSidebarGroup(group, failures, directStates, failureLabel) {
+  if (group.expanded) return { ...group, sessions: paintNativeRows(group.sessions, failures, failureLabel) }
+  const cwd = group.directCwd ?? group.cwd
+  let liveState = cwd === undefined ? undefined : directStates.get(cwd)
+  for (const row of group.foldedMembers ?? []) liveState = higherState(liveState, nativeState(row, failures))
+  return liveState ? { ...group, liveState } : group
+}
+
 export function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExpansion, byCwd, filter, defaultName, directPanelActive = false, orderBy = 'manual') {
   if (directPanelActive) {
     nativeGroups = nativeGroups.map(group => {
