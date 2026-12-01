@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   DisclosureRow, IconApiOutlineRegular, IconBrowseOutlineRegular, IconChecklistOutlineRegular,
   IconEditOutlineRegular, IconFolderOpenRegular, IconGlobeOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular, IconThinkOutlineRegular,
   IconTrashOutlineRegular, MarkdownText, Tag, TerminalBlock,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { fileUriReference, normalizeMarkdownFileUrls } from './chat-state.mjs'
+import { elicitationQuestions, fileUriReference, normalizeMarkdownFileUrls } from './chat-state.mjs'
 
 export const toolIcons = {
   read: IconBrowseOutlineRegular,
@@ -159,6 +159,72 @@ function PlanRow({ plan, t }) {
   </DisclosureRow>
 }
 
+function questionAnswerText(q, answer) {
+  if (!answer || typeof answer !== 'object') return ''
+  const parts = []
+  const raw = answer[q.key]
+  if (q.kind === 'multi' && Array.isArray(raw)) {
+    for (const v of raw) {
+      parts.push(q.choices.find(c => c.value === v)?.label ?? String(v))
+    }
+  } else if (q.kind === 'single' && raw !== undefined && raw !== '') {
+    parts.push(q.choices.find(c => c.value === raw)?.label ?? String(raw))
+  } else if (q.kind === 'boolean' && typeof raw === 'boolean') {
+    parts.push(raw ? 'true' : 'false')
+  } else if (raw !== undefined && raw !== '') {
+    parts.push(q.secret ? '••••••' : String(raw))
+  }
+  const other = q.otherKey ? answer[q.otherKey] : undefined
+  if (typeof other === 'string' && other.trim()) parts.push(other.trim())
+  return parts.join(', ')
+}
+
+function QuestionStepRow({ question, t }) {
+  const stopped = question.status === 'interrupted' || question.status === 'cancelled'
+  const shouldAutoExpand = stopped || question.status === 'declined'
+  const [open, setOpen] = useState(shouldAutoExpand)
+  useEffect(() => {
+    if (shouldAutoExpand) setOpen(true)
+  }, [shouldAutoExpand])
+  const questions = elicitationQuestions(question.requestedSchema)
+  const running = question.status === 'pending'
+  const statusKey = question.status === 'answered' ? 'question.answered'
+    : question.status === 'declined' ? 'question.declined'
+    : question.status === 'cancelled' ? 'question.cancelled'
+    : question.status === 'interrupted' ? 'activity.stopped'
+    : 'pending'
+  const summary = questions[0]?.title || question.message || ''
+  return <DisclosureRow icon={<IconChecklistOutlineRegular size={14} />} title={t('question.stepTitle')} running={running}
+    open={open} expandable expandOnRowClick onToggle={() => setOpen(value => !value)}
+    collapsedContent={<>
+      {summary && <span className="dchat-flow-summary" title={summary}>{summary}</span>}
+      <small className="dchat-flow-status" data-failed={stopped || undefined}>{t(statusKey)}</small>
+    </>}>
+    <div className="dchat-flow-body dchat-flow-questions">
+      {questions.length > 0 ? questions.map((q, index) => {
+        const answered = questionAnswerText(q, question.answer)
+        const selectedSet = new Set(q.kind === 'multi'
+          ? (Array.isArray(question.answer?.[q.key]) ? question.answer[q.key] : [])
+          : (question.answer?.[q.key] !== undefined ? [question.answer[q.key]] : []))
+        return <div key={q.key} className="dchat-flow-question">
+          <div className="dchat-flow-question-title">
+            {questions.length > 1 ? `${index + 1}. ` : ''}{q.title}
+          </div>
+          {q.description && <div className="dchat-flow-question-desc">{q.description}</div>}
+          {q.choices.length > 0 && <ul className="dchat-flow-question-options">
+            {q.choices.map(choice => <li key={choice.value} data-selected={selectedSet.has(choice.value) || undefined}>
+              <span className="dchat-flow-question-option-label">{choice.label}</span>
+              {choice.description && <span className="dchat-flow-question-option-desc"> — {choice.description}</span>}
+              {choice.preview && <pre className="dchat-flow-command">{choice.preview}</pre>}
+            </li>)}
+          </ul>}
+          {answered && <div className="dchat-flow-question-answer">{t('question.yourAnswer', { answer: answered })}</div>}
+        </div>
+      }) : (question.message && <div className="dchat-flow-question-desc">{question.message}</div>)}
+    </div>
+  </DisclosureRow>
+}
+
 export function TranscriptActivity({ activity, openFile, streaming, markdown, expandedTools, toggleExecution, t }) {
   const { thought, plan, tools, steps } = activity
   const hasSteps = Array.isArray(steps) && steps.length > 0
@@ -175,6 +241,9 @@ export function TranscriptActivity({ activity, openFile, streaming, markdown, ex
       }
       if (step.kind === 'plan' && step.entries?.length) {
         return <PlanRow key={`plan-${index}`} plan={step.entries} t={t} />
+      }
+      if (step.kind === 'question' && step.question) {
+        return <QuestionStepRow key={step.question.id ?? `question-${index}`} question={step.question} t={t} />
       }
       return null
     }) : <>

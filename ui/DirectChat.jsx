@@ -18,7 +18,7 @@ import inputLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skel
 import conversationLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css'
 import { TodoPanel } from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/TodoPanel.tsx'
 import {
-  accountChoiceLabel, applyEvent, attachmentIssue, composerAccount, configGroups, createSession, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
+  accountChoiceLabel, applyEvent, attachmentIssue, buildElicitationContent, composerAccount, configGroups, createSession, elicitationQuestions, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
   hasDraggedFiles, markdownFileReference, normalizeMarkdownFileUrls, openEvents, permissionId,
   projectActivity, promptDelivery, sessionAction,
 } from './chat-state.mjs'
@@ -31,6 +31,7 @@ import { EngineSettings } from './EngineSettings.jsx'
 import { ReviewCommand } from './ReviewCommand.jsx'
 import { codexPromptCommand } from './review-command.mjs'
 import { MessageQueue, pendingQueueSubmission } from './MessageQueue.jsx'
+import { NativeQuestion } from './NativeQuestion.jsx'
 import { SessionStatus } from './SessionStatus.jsx'
 import { SessionPet } from './SessionPet.jsx'
 import { RunningJobsAction } from './RunningJobs.jsx'
@@ -40,6 +41,7 @@ import { appendReviewQuote } from './workspace-diff-view.mjs'
 import { questionReply } from './codex-transcript.mjs'
 import { WorkspacePicker } from './WorkspacePicker.jsx'
 import { createTranscriptFollow, isNearTranscriptBottom, transcriptTurnItems } from './transcript-scroll.mjs'
+import { sessionInputHistory, stepInputHistory } from './input-history.mjs'
 
 const noAgents = []
 const noTools = []
@@ -88,7 +90,7 @@ function readSavedRightbarWidth() {
 
 const noopRightbarLayout = { openRightbar() {}, closeRightbar() {} }
 
-export function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, statusStore, nativeSessions, useSessionStatus, useWorkspaces, openDirect, openNative, t }) {
+export function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeSessions, useSessionStatus, useWorkspaces, openDirect, openNative, t }) {
   const target = useSyncExternalStore(navigation.subscribe, navigation.getSnapshot)
   const { engines, status: engineStatus } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
   const diffState = useSyncExternalStore(
@@ -207,7 +209,7 @@ export function DirectChat({ navigation, startNative, renderFactorySlot, useCont
         <div className={conversationLayout.scrollBody}>
           <SessionPane key={target.key ?? target.id ?? target.engine} target={target} navigation={navigation} startNative={startNative} performanceSettings={performanceSettings} submissionSettings={submissionSettings}
             engine={engine} engines={engines} engineStatus={engineStatus} engineSource={engineSource} reloadEngines={engineSource.refresh} diffController={diffController}
-            queueDock={queueDock} onAgentSummary={setAgentSummary} onRuntimeSummary={setRuntimeSummary} onSession={setMetadata}
+            queueDock={queueDock} questionComposer={questionComposer} onAgentSummary={setAgentSummary} onRuntimeSummary={setRuntimeSummary} onSession={setMetadata}
             renderFactorySlot={renderFactorySlot} workspaceSource={workspaceSource} t={t} />
         </div>
         <ConversationWidthControls container={column} phase={target.id ? 'active' : 'hero'} />
@@ -316,7 +318,7 @@ function NativePreviewMessage({ message, t }) {
   </article>
 }
 
-function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navigation, startNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, t }) {
+function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSummary, target, navigation, startNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, t }) {
   const blank = !target.id
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const cwd = target.cwd ?? ''
@@ -756,6 +758,9 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
     entries: pickerEntries, addItems, sessionId: id, disabled: readOnly || needsEngine || pending === 'prompt', t })
   const agents = session?.agents ?? noAgents
   const allMessages = session?.messages ?? noAgents
+  const inputHistory = useMemo(() => sessionInputHistory(allMessages), [allMessages])
+  const historyIndexRef = useRef(null)
+  useEffect(() => { historyIndexRef.current = null }, [id, target.key])
   const visibleCount = visibleWindow.id === id ? visibleWindow.count : INITIAL_VISIBLE_MESSAGES
   const hiddenMessageCount = Math.max(0, allMessages.length - visibleCount)
   const visibleMessages = hiddenMessageCount > 0 ? allMessages.slice(hiddenMessageCount) : allMessages
@@ -890,12 +895,19 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
             const settleTool = tool => (!busy && tool && (tool.status === 'in_progress' || tool.status === 'pending')
               ? { ...tool, status: 'interrupted' }
               : tool)
+            const settleStep = step => {
+              if (step?.kind === 'tool') return { ...step, tool: settleTool(step.tool) }
+              if (!busy && step?.kind === 'question' && step.question?.status === 'pending') {
+                return { ...step, question: { ...step.question, status: 'interrupted' } }
+              }
+              return step
+            }
             const savedActivity = (message.thought || message.tools?.length || message.plan?.length || message.steps?.length)
               ? {
                   thought: message.thought || '',
                   plan: message.plan || [],
                   tools: (message.tools || []).map(settleTool),
-                  steps: message.steps?.map(step => step?.kind === 'tool' ? { ...step, tool: settleTool(step.tool) } : step),
+                  steps: message.steps?.map(settleStep),
                 }
               : null
             return <article className="dchat-message" key={i} data-role={message.role} data-message-index={i}
@@ -1011,11 +1023,31 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
         <span>{t(engineStatus === 'ready' ? 'engine.empty' : engineStatus === 'error' ? 'engine.failed' : 'engine.loading')}</span>
         {engineStatus === 'error' && <Button size="sm" onClick={() => void reloadEngines()}>{t('engine.retry')}</Button>}
       </div>}
-      {!readOnly && session?.permissions.length > 0 && <div className="dchat-approvals">
-        {session.permissions.map(permission => <PermissionCard key={permissionId(permission)} request={permission} t={t}
+      {!readOnly && (session?.permissions?.length ?? 0) > 0 && <div className="dchat-approvals">
+        {(session?.permissions ?? []).map(permission => <PermissionCard key={permissionId(permission)} request={permission} t={t}
           openFile={openFile}
           disabled={!ready || Boolean(pending)} select={option => perform('approve', { id: permissionId(permission), option })} />)}
       </div>}
+      {!readOnly && (session?.elicitations?.length ?? 0) > 0 && (session?.elicitations ?? []).map(elicitation => {
+        const submitElicitation = async (action, content) => {
+          let failure = ''
+          const ok = await perform('elicit', { id: elicitation.id, action, ...(content !== undefined ? { content } : {}) }, msg => { failure = msg })
+          if (!ok) throw new Error(failure || t('request.failed'))
+        }
+        const renderFallback = () => <div className="dchat-approvals">
+          <ElicitationCard request={elicitation} t={t}
+            disabled={!ready || Boolean(pending)}
+            submit={content => void submitElicitation('accept', content).catch(() => {})}
+            decline={() => void submitElicitation('decline').catch(() => {})} />
+        </div>
+        if (!questionComposer) return <div key={elicitation.id}>{renderFallback()}</div>
+        return <NativeQuestion key={elicitation.id} source={questionComposer} sessionId={id} request={elicitation}
+          disabled={!ready || Boolean(pending)}
+          submit={content => submitElicitation('accept', content)}
+          decline={() => submitElicitation('decline')}
+          fallbackT={t}
+          fallback={renderFallback} />
+      })}
       {(error || sendError || session?.error || invalidEvent) && <p role="alert" className="dchat-error">
         {error || sendError || session?.error || t('stream.invalid')}
       </p>}
@@ -1045,7 +1077,11 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
         }}
         fallback={<QueuedMessages queue={queue} canSteer={canSteer} disabled={!ready || Boolean(pending)}
           change={(action, queuedId) => perform('queue', { action, id: queuedId })} t={t} />} />}
-      {!needsEngine && !readOnly && <form className={inputLayout.card + ' dchat-composer'} tabIndex={-1} data-composer-card onSubmit={event => { event.preventDefault(); void send() }}
+      {!needsEngine && !readOnly && (() => {
+        const hasElicitations = (session?.elicitations?.length ?? 0) > 0
+        return <form className={inputLayout.card + ' dchat-composer'} tabIndex={-1} data-composer-card
+          hidden={hasElicitations} style={hasElicitations ? { display: 'none' } : undefined}
+          onSubmit={event => { event.preventDefault(); void send() }}
         data-files-hover={draggingFiles || undefined}
         onDragEnter={event => {
           if (!hasDraggedFiles(event.dataTransfer)) return
@@ -1099,12 +1135,35 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
         </div>}
         <div className="dchat-composer-input-wrap">
           <textarea className={inputLayout.input} ref={input} value={draft} {...commandPicker.inputProps} aria-label={t('message')}
-            rows={blank ? 2 : 1} readOnly={pending === 'prompt'} onPaste={event => {
+            rows={blank ? 2 : 1} readOnly={pending === 'prompt'} onBlur={event => {
+            historyIndexRef.current = null
+            commandPicker.inputProps.onBlur?.(event)
+          }} onPaste={event => {
             if (!capabilities.image) return
             const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
             stage(files)
           }} onKeyDown={event => {
-            if (commandPicker.handleInputKey(event)) return
+            if (commandPicker.handleInputKey(event)) {
+              historyIndexRef.current = null
+              return
+            }
+            const step = stepInputHistory({
+              history: inputHistory,
+              index: historyIndexRef.current,
+              draft,
+              key: event.key,
+              shiftKey: event.shiftKey,
+              ctrlKey: event.ctrlKey,
+              altKey: event.altKey,
+              metaKey: event.metaKey,
+              disabled: readOnly || pending === 'prompt' || Boolean(stagedCommand),
+            })
+            historyIndexRef.current = step.nextIndex
+            if (step.handled) {
+              event.preventDefault()
+              if (step.nextText !== draft) commandPicker.stageText(step.nextText)
+              return
+            }
             if (event.key === 'Backspace' && stagedCommand && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0) {
               event.preventDefault()
               setStagedCommand(null)
@@ -1171,7 +1230,8 @@ function SessionPane({ queueDock, onAgentSummary, onRuntimeSummary, target, navi
             </>}
           </div>
         </div>
-      </form>}
+      </form>
+      })()}
       <div className="dchat-session-footer">
         {(needsEngine || readOnly) && displayedAccount && <SessionAccount engine={currentEngine} account={displayedAccount}
           disabled={blank ? Boolean(pending) || busy : configDisabled || readOnly}
@@ -1857,6 +1917,195 @@ function PermissionCard({ request, select, disabled, openFile, t }) {
     <div className="dchat-approval-actions">
       {options.map(option => <Button key={option.optionId} size="sm" variant="outline" disabled={disabled}
         onClick={() => select(option.optionId)}>{option.name}</Button>)}
+    </div>
+  </section>
+}
+
+function ElicitationQuestionField({
+  q, index, total, stepped, values, disabled, activePreviewValue,
+  toggleSingle, toggleMulti, setField, focusPreview, onInputKeyDown, t,
+}) {
+  const hasChoices = q.kind === 'single' || q.kind === 'multi'
+  const previews = useMemo(() => q.choices.filter(choice => choice.preview), [q.choices])
+  const hasPreview = previews.length > 0
+  const hasRichOptions = hasPreview || q.choices.some(choice => choice.description)
+  const previewChoice = hasPreview
+    ? (previews.find(choice => choice.value === activePreviewValue) || previews[0])
+    : null
+  const showLegendNumber = !stepped && total > 1
+
+  const controls = <>
+    {hasChoices && <div
+      className="dchat-elicitation-choices"
+      data-stacked={hasRichOptions || undefined}
+      role={q.kind === 'single' ? 'radiogroup' : 'group'}
+      aria-label={q.title}>
+      {q.choices.map((choice, choiceIndex) => {
+        const selected = q.kind === 'single'
+          ? values[q.key] === choice.value
+          : Array.isArray(values[q.key]) && values[q.key].includes(choice.value)
+        const previewing = Boolean(previewChoice && previewChoice.value === choice.value)
+        const selectChoice = () => {
+          if (q.kind === 'single') toggleSingle(q.key, choice.value)
+          else toggleMulti(q.key, choice.value)
+          if (choice.preview) focusPreview(q.key, choice.value)
+        }
+        return <button key={choice.value} type="button"
+          role={q.kind === 'single' ? 'radio' : undefined}
+          aria-checked={q.kind === 'single' ? selected : undefined}
+          aria-pressed={q.kind === 'multi' ? selected : undefined}
+          className="dchat-elicitation-choice"
+          data-selected={selected || undefined}
+          data-previewing={previewing || undefined}
+          data-rich={hasRichOptions || undefined}
+          disabled={disabled}
+          onMouseEnter={choice.preview ? () => focusPreview(q.key, choice.value) : undefined}
+          onFocus={choice.preview ? () => focusPreview(q.key, choice.value) : undefined}
+          onClick={selectChoice}>
+          {hasRichOptions ? <>
+            <span className="dchat-elicitation-badge" data-multi={q.kind === 'multi' || undefined} aria-hidden="true">
+              {q.kind === 'multi' ? (selected ? <IconCheckOutlineRegular /> : null) : choiceIndex + 1}
+            </span>
+            <span className="dchat-elicitation-choice-copy">
+              <span className="dchat-elicitation-choice-label">{choice.label}</span>
+              {choice.description && <span className="dchat-elicitation-choice-desc">{choice.description}</span>}
+            </span>
+          </> : choice.label}
+        </button>
+      })}
+    </div>}
+    {q.kind === 'boolean' && <label className="dchat-elicitation-check">
+      <input type="checkbox" checked={Boolean(values[q.key])} disabled={disabled}
+        onChange={event => setField(q.key, event.target.checked)} />
+      <span>{q.title}</span>
+    </label>}
+    {(q.kind === 'text' || q.kind === 'number') && <input className="dchat-elicitation-input"
+      type={q.secret ? 'password' : q.kind === 'number' ? 'number' : 'text'}
+      step={q.integer ? '1' : 'any'}
+      value={values[q.key] ?? ''}
+      placeholder={t('question.textPlaceholder')}
+      disabled={disabled}
+      onKeyDown={onInputKeyDown}
+      onChange={event => setField(q.key, event.target.value)} />}
+    {q.otherKey && <input className="dchat-elicitation-input"
+      type="text"
+      value={values[q.otherKey] ?? ''}
+      placeholder={t('question.otherPlaceholder')}
+      aria-label={`${q.title} - ${q.otherTitle || t('question.other')}`}
+      disabled={disabled}
+      onKeyDown={onInputKeyDown}
+      onChange={event => setField(q.otherKey, event.target.value)} />}
+  </>
+
+  return <fieldset className="dchat-elicitation-question">
+    <legend>
+      {q.header && <span className="dchat-elicitation-chip">{q.header}</span>}
+      <span>{showLegendNumber ? `${index + 1}. ` : ''}{q.title}</span>
+      {q.kind === 'multi' && <span className="dchat-elicitation-hint"> · {t('question.multiHint')}</span>}
+    </legend>
+    {q.description && <p className="dchat-elicitation-desc">{q.description}</p>}
+    {previewChoice ? <div className="dchat-elicitation-split">
+      <div className="dchat-elicitation-controls">{controls}</div>
+      <div className="dchat-elicitation-preview-pane" aria-live="polite">
+        <div className="dchat-elicitation-preview-head">
+          <span className="dchat-elicitation-preview-tag">{t('question.preview')}</span>
+          <strong className="dchat-elicitation-preview-title">{previewChoice.label}</strong>
+        </div>
+        <pre className="dchat-elicitation-preview-body">{previewChoice.preview}</pre>
+      </div>
+    </div> : <div className="dchat-elicitation-controls">{controls}</div>}
+  </fieldset>
+}
+
+function ElicitationCard({ request, submit, decline, disabled, t }) {
+  const questions = useMemo(() => elicitationQuestions(request.requestedSchema), [request.requestedSchema])
+  const hasPreviews = useMemo(() => questions.some(q => q.choices.some(choice => choice.preview)), [questions])
+  const [step, setStep] = useState(0)
+  const [previewByKey, setPreviewByKey] = useState({})
+  const [values, setValues] = useState(() => {
+    const initial = {}
+    for (const q of questions) {
+      if (Object.hasOwn(q, 'defaultValue')) initial[q.key] = q.defaultValue
+    }
+    return initial
+  })
+  const { content, valid } = useMemo(() => buildElicitationContent(questions, values), [questions, values])
+  const stepped = hasPreviews && questions.length > 1
+  const currentStep = stepped ? Math.min(step, questions.length - 1) : 0
+  const visibleQuestions = stepped ? [questions[currentStep]] : questions
+  const toggleSingle = (key, value) => setValues(prev => ({ ...prev, [key]: prev[key] === value ? '' : value }))
+  const toggleMulti = (key, value) => setValues(prev => {
+    const current = Array.isArray(prev[key]) ? prev[key] : []
+    const next = current.includes(value) ? current.filter(item => item !== value) : [...current, value]
+    return { ...prev, [key]: next }
+  })
+  const setField = (key, value) => setValues(prev => ({ ...prev, [key]: value }))
+  const focusPreview = (key, value) => setPreviewByKey(prev => (prev[key] === value ? prev : { ...prev, [key]: value }))
+  const activePreviewValue = q => {
+    const explicit = previewByKey[q.key]
+    if (explicit && q.choices.some(choice => choice.value === explicit && choice.preview)) return explicit
+    const current = values[q.key]
+    if (Array.isArray(current)) {
+      const matched = q.choices.find(choice => choice.preview && current.includes(choice.value))
+      if (matched) return matched.value
+    } else if (typeof current === 'string' && q.choices.some(choice => choice.value === current && choice.preview)) {
+      return current
+    }
+    return q.choices.find(choice => choice.preview)?.value
+  }
+  const onInputKeyDown = event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && valid && !disabled) {
+      event.preventDefault()
+      submit(content)
+    }
+  }
+  const urlTarget = useMemo(() => {
+    if (request.mode !== 'url' || typeof request.url !== 'string' || !request.url) return null
+    try {
+      const parsed = new URL(request.url)
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null
+    } catch { return null }
+  }, [request.mode, request.url])
+  const showSummary = Boolean(request.message && !(questions.length === 1 && request.message === questions[0].title))
+  return <section className="dchat-approval dchat-elicitation" data-has-previews={hasPreviews || undefined} aria-label={t('question.title')}>
+    <div className="dchat-elicitation-head">
+      <div className="dchat-elicitation-head-row">
+        <h3>{t('question.title')}</h3>
+        {stepped && <div className="dchat-elicitation-pager">
+          <Button size="xs" variant="ghost" iconOnly disabled={disabled || currentStep === 0}
+            aria-label={t('pet.questionPrev')} onClick={() => setStep(Math.max(0, currentStep - 1))}>
+            <IconChevronLeftOutlineRegular />
+          </Button>
+          <span>{currentStep + 1} / {questions.length}</span>
+          <Button size="xs" variant="ghost" iconOnly disabled={disabled || currentStep >= questions.length - 1}
+            aria-label={t('pet.questionNext')} onClick={() => setStep(Math.min(questions.length - 1, currentStep + 1))}>
+            <IconChevronRightOutlineRegular />
+          </Button>
+        </div>}
+      </div>
+      {showSummary && <p className="dchat-elicitation-summary">{request.message}</p>}
+      {urlTarget && <p className="dchat-elicitation-desc">
+        <a href={urlTarget} target="_blank" rel="noreferrer">{urlTarget}</a>
+      </p>}
+    </div>
+    <div className="dchat-elicitation-questions">
+      {visibleQuestions.map((q, index) => <ElicitationQuestionField key={q.key}
+        q={q} index={stepped ? currentStep : index} total={questions.length} stepped={stepped}
+        values={values} disabled={disabled} activePreviewValue={activePreviewValue(q)}
+        toggleSingle={toggleSingle} toggleMulti={toggleMulti} setField={setField}
+        focusPreview={focusPreview} onInputKeyDown={onInputKeyDown} t={t} />)}
+    </div>
+    <div className="dchat-elicitation-footer">
+      <div className="dchat-approval-actions">
+        {stepped && currentStep > 0 && <Button size="sm" variant="outline" disabled={disabled}
+          onClick={() => setStep(Math.max(0, currentStep - 1))}>{t('pet.questionPrev')}</Button>}
+        {stepped && currentStep < questions.length - 1 && <Button size="sm" variant="outline" disabled={disabled}
+          onClick={() => setStep(Math.min(questions.length - 1, currentStep + 1))}>{t('pet.questionNext')}</Button>}
+        <Button size="sm" variant="primary" disabled={disabled || !valid}
+          onClick={() => submit(content)}>{t('question.submit')}</Button>
+        <Button size="sm" variant="outline" disabled={disabled}
+          onClick={decline}>{t('question.cancel')}</Button>
+      </div>
     </div>
   </section>
 }

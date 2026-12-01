@@ -667,7 +667,8 @@ export function apply(ctx, config = {}) {
     for (const s of sessions.values()) {
       const r = s.record
       if (isChildSession(r)) continue
-      const state = s.permissions.size > 0
+      const hasAttention = s.permissions.size > 0 || s.elicitations.size > 0
+      const state = hasAttention
         ? 'attention'
         : (s.busy || s.opening || hasPendingTools(s))
           ? 'running'
@@ -688,6 +689,16 @@ export function apply(ctx, config = {}) {
             title: req.toolCall.title || '',
             detail: req.toolCall.rawInput?.command || req.toolCall.rawInput?.file_path || req.toolCall.rawInput?.path || '',
             options: Array.isArray(req.options) ? req.options.map(o => ({ optionId: o.optionId, name: o.name, kind: o.kind })) : [],
+          })),
+        } : {}),
+        ...(s.elicitations.size > 0 ? {
+          elicitations: [...s.elicitations.values()].map(req => ({
+            id: req.id,
+            message: req.message || '',
+            mode: req.mode || 'form',
+            ...(req.url ? { url: req.url } : {}),
+            ...(req.requestedSchema ? { requestedSchema: req.requestedSchema } : {}),
+            questionCount: Object.keys(req.requestedSchema?.properties ?? {}).filter(key => !key.endsWith('_other')).length,
           })),
         } : {}),
       })
@@ -954,7 +965,7 @@ export function apply(ctx, config = {}) {
       (!retainedHistory || r.remoteId))
     const readOnly=isChildSession(r) || r.resumable===false || isArchived(r)
     const busy=canChoose && (activeSession(s) || accountChanges.has(key) || archiveChanges.has(key) || renameChanges.has(key) || deleting.has(key) ||
-      r.queue.length || s.permissions.size || hasPendingTools(s) || [...sessions.values()].some(other=>other!==s && (
+      r.queue.length || s.permissions.size || s.elicitations.size || hasPendingTools(s) || [...sessions.values()].some(other=>other!==s && (
         (other.record.parentId===r.id && activeSession(other)) ||
         (r.remoteId && other.record.engine===r.engine && other.record.remoteId===r.remoteId && (other.adapter || activeSession(other)))
       )))
@@ -1354,7 +1365,7 @@ export function apply(ctx, config = {}) {
     record.profileId ??= sessionProfileId(record)
     record.capabilities = capabilityUpdates(record.capabilities)
     record.queue ??= []
-    const session = { record, draft, clients: new Set(), permissions: new Map(), updates: [...record.capabilities], busy: false, queuePaused: Boolean(record.queue.length), lastText: null, adapter: null, opening: null, closing: null, idleTimer: null, saveTimer: null }
+    const session = { record, draft, clients: new Set(), permissions: new Map(), elicitations: new Map(), updates: [...record.capabilities], busy: false, queuePaused: Boolean(record.queue.length), lastText: null, adapter: null, opening: null, closing: null, idleTimer: null, saveTimer: null }
     for (const item of record.queue) {
       if (!item.attachments?.some(file => file.bytes === undefined)) continue
       try {
@@ -1392,17 +1403,26 @@ export function apply(ctx, config = {}) {
         const settleTool = tool => (tool && (tool.status === 'in_progress' || tool.status === 'pending')
           ? { ...tool, status: 'interrupted' }
           : tool)
+        const settleStep = step => {
+          if (step?.kind === 'tool' && step.tool) return { ...step, tool: settleTool(step.tool) }
+          if (step?.kind === 'question' && step.question?.status === 'pending') {
+            return { ...step, question: { ...step.question, status: 'interrupted' } }
+          }
+          return step
+        }
         let toolsChanged = false
         const settledMessages = record.messages.map(msg => {
           if (!msg || typeof msg !== 'object') return msg
           const hasPendingTools = Array.isArray(msg.tools) && msg.tools.some(t => t && (t.status === 'in_progress' || t.status === 'pending'))
-          const hasPendingSteps = Array.isArray(msg.steps) && msg.steps.some(st => st?.kind === 'tool' && st.tool && (st.tool.status === 'in_progress' || st.tool.status === 'pending'))
+          const hasPendingSteps = Array.isArray(msg.steps) && msg.steps.some(st =>
+            (st?.kind === 'tool' && st.tool && (st.tool.status === 'in_progress' || st.tool.status === 'pending')) ||
+            (st?.kind === 'question' && st.question?.status === 'pending'))
           if (!hasPendingTools && !hasPendingSteps) return msg
           toolsChanged = true
           return {
             ...msg,
             ...(hasPendingTools ? { tools: msg.tools.map(settleTool) } : {}),
-            ...(hasPendingSteps ? { steps: msg.steps.map(st => st?.kind === 'tool' ? { ...st, tool: settleTool(st.tool) } : st) } : {}),
+            ...(hasPendingSteps ? { steps: msg.steps.map(settleStep) } : {}),
           }
         })
         if (toolsChanged) {
@@ -1472,7 +1492,7 @@ export function apply(ctx, config = {}) {
   }
   function nativeSyncBusy(s) {
     return s.busy || s.opening || s.forking || s.cancelling || s.switchingAccount ||
-      s.permissions.size > 0 || hasPendingTools(s)
+      s.permissions.size > 0 || s.elicitations.size > 0 || hasPendingTools(s)
   }
   function releaseNativeAdapter(s) {
     const adapter = s.adapter
@@ -1772,6 +1792,18 @@ export function apply(ctx, config = {}) {
       syncTurnWait(s)
       if (s.record.requestId) taskState(s,'waiting')
       broadcastGlobalStatus()
+    } else if (type === 'elicitation') {
+      s.elicitations.set(data.id, data)
+      persistQuestionStep(s, data)
+      syncTurnWait(s)
+      if (s.record.requestId) taskState(s,'waiting')
+      broadcastGlobalStatus()
+    } else if (type === 'elicitation_resolved') {
+      if (!s.elicitations.delete(data.id)) return
+      updateQuestionStep(s, data.id, { status: 'cancelled' })
+      syncTurnWait(s)
+      if (s.record.requestId && !s.permissions.size && !s.elicitations.size) taskState(s,'running')
+      broadcastGlobalStatus()
     }
     broadcast(s, type, data)
   }
@@ -1827,7 +1859,7 @@ export function apply(ctx, config = {}) {
     const visibleOptions = waitingForAgyCatalog ? (options ?? []).filter(option => !['model','thought_level'].includes(option.category ?? option.id)) : view?.options ?? options
     return { id, engine, title, cwd, messages, nativeConflict:Boolean(s.nativeConflict), options:visibleOptions, account:sessionAccount(s), canFork:canFork(s.record) && !isArchived(s.record), historyNotice:s.record.historyNotice, createdAt:s.record.createdAt, updatedAt:s.record.updatedAt, archived:isArchived(s.record), metrics:s.record.metrics || {}, agents:agentList(s), parentId:s.record.parentId,
       capabilities:{...(view?.capabilities ?? s.record.capabilitiesMedia),readOnly:s.record.resumable===false || isArchived(s.record),parallel:s.record.resumable!==false && !s.record.parentId && messages.length>0,steer:typeof s.adapter?.steer === 'function'},
-      busy: s.busy, runStartedAt: s.busy ? (s.turnStartedAt ?? undefined) : undefined, permissions: [...s.permissions.values()], updates, queue:s.record.queue, queuePaused:s.queuePaused }
+      busy: s.busy, runStartedAt: s.busy ? (s.turnStartedAt ?? undefined) : undefined, permissions: [...s.permissions.values()], elicitations: [...s.elicitations.values()], updates, queue:s.record.queue, queuePaused:s.queuePaused }
   }
   function inspectForView(s, definition) {
     if (s.inspecting || s.switchingAccount || !s.record.remoteId) return
@@ -2040,9 +2072,57 @@ export function apply(ctx, config = {}) {
     s.record.messages.push(message)
     return message
   }
+  function persistQuestionStep(s, data) {
+    const message = { role: 'assistant', text: '' }
+    collectActivity(s, message)
+    const question = {
+      id: data.id,
+      message: data.message || '',
+      mode: data.mode || 'form',
+      ...(data.url ? { url: data.url } : {}),
+      ...(data.requestedSchema ? { requestedSchema: data.requestedSchema } : {}),
+      status: 'pending',
+    }
+    message.steps = [...(message.steps || []), { kind: 'question', question }]
+    s.record.messages.push(message)
+    s.afterActivity = true
+    publishMessage(s, message, true)
+    save(s, s.record, true)
+  }
+  function updateQuestionStep(s, id, patch) {
+    for (let i = s.record.messages.length - 1; i >= 0; i--) {
+      const msg = s.record.messages[i]
+      if (!Array.isArray(msg?.steps)) continue
+      const idx = msg.steps.findIndex(step => step?.kind === 'question' && step.question?.id === id)
+      if (idx < 0) continue
+      const steps = msg.steps.slice()
+      steps[idx] = { ...steps[idx], question: { ...steps[idx].question, ...patch } }
+      const updated = { ...msg, steps }
+      s.record.messages[i] = updated
+      publishMessage(s, updated)
+      save(s, s.record, true)
+      return true
+    }
+    return false
+  }
+  function settlePendingQuestions(s, status) {
+    let changed = false
+    for (let i = 0; i < s.record.messages.length; i++) {
+      const msg = s.record.messages[i]
+      if (!Array.isArray(msg?.steps) || !msg.steps.some(st => st?.kind === 'question' && st.question?.status === 'pending')) continue
+      const steps = msg.steps.map(st => st?.kind === 'question' && st.question?.status === 'pending'
+        ? { ...st, question: { ...st.question, status } }
+        : st)
+      const updated = { ...msg, steps }
+      s.record.messages[i] = updated
+      publishMessage(s, updated)
+      changed = true
+    }
+    return changed
+  }
   function syncTurnWait(s) {
     if (s.startedAt == null) return
-    const waiting = s.permissions.size > 0 || (s.pendingTools?.size ?? 0) > 0
+    const waiting = s.permissions.size > 0 || s.elicitations.size > 0 || (s.pendingTools?.size ?? 0) > 0
     if (waiting && s.waitStartedAt == null) {
       s.waitStartedAt = performance.now()
     } else if (!waiting && s.waitStartedAt != null) {
@@ -2072,6 +2152,7 @@ export function apply(ctx, config = {}) {
       if (s.steering) await s.steering.promise.catch(()=>{})
       s.pendingTools?.clear()
       s.permissions.clear()
+      s.elicitations.clear()
       syncTurnWait(s)
       const turnMs = performance.now() - s.startedAt
       const genMs = Math.max(1, turnMs - (s.waitMs || 0))
@@ -2088,6 +2169,8 @@ export function apply(ctx, config = {}) {
       s.busy = false
       s.turn = null
       s.permissions.clear()
+      s.elicitations.clear()
+      settlePendingQuestions(s, result?.stopReason === 'cancelled' ? 'cancelled' : 'interrupted')
       finishActivity(s)
       if (!s.clients.size && !isChildSession(s.record)) s.unreadDone = true
       s.record.remoteId = a.id
@@ -3315,9 +3398,9 @@ export function apply(ctx, config = {}) {
     if (req.method !== 'POST') throw reject(405, 'Use POST')
     const data = await body(req)
     requirePresent(id,s.record)
-    if (!['cancel','approve'].includes(action)) requireWritable(s)
+    if (!['cancel','approve','elicit'].includes(action)) requireWritable(s)
     else if (s.record.resumable===false) throw reject(409,'Read-only subagent transcript')
-    if (!['cancel','approve','configure','prompt','queue','parallel'].includes(action)) throw reject(404, 'Unknown action')
+    if (!['cancel','approve','elicit','configure','prompt','queue','parallel'].includes(action)) throw reject(404, 'Unknown action')
     if (action === 'configure' && (s.busy || s.forking || s.cancelling)) throw reject(409, 'Session is busy')
     if (action === 'parallel') {
       if (s.record.imported) await open(s)
@@ -3330,8 +3413,26 @@ export function apply(ctx, config = {}) {
       await s.adapter.approve(data.id, data.option)
       s.permissions.delete(data.id)
       syncTurnWait(s)
-      if(s.record.requestId && !s.permissions.size) taskState(s,'running')
+      if(s.record.requestId && !s.permissions.size && !s.elicitations.size) taskState(s,'running')
       broadcast(s,'permission_resolved',{id:data.id})
+      broadcastGlobalStatus()
+    } else if (action === 'elicit') {
+      const elicitId = textField(data.id, 'id')
+      if (!s.elicitations.has(elicitId) || typeof s.adapter?.elicit !== 'function') throw reject(409, 'Elicitation request expired')
+      const elicitAction = textField(data.action, 'action')
+      if (!['accept', 'decline', 'cancel'].includes(elicitAction)) throw reject(400, 'Invalid elicitation action')
+      if (elicitAction === 'accept' && (data.content === undefined || typeof data.content !== 'object' || data.content === null || Array.isArray(data.content))) {
+        throw reject(400, 'Invalid elicitation content')
+      }
+      await s.adapter.elicit(elicitId, { action: elicitAction, ...(elicitAction === 'accept' ? { content: data.content } : {}) })
+      s.elicitations.delete(elicitId)
+      updateQuestionStep(s, elicitId, {
+        status: elicitAction === 'accept' ? 'answered' : elicitAction === 'decline' ? 'declined' : 'cancelled',
+        ...(elicitAction === 'accept' ? { answer: data.content } : {}),
+      })
+      syncTurnWait(s)
+      if (s.record.requestId && !s.permissions.size && !s.elicitations.size) taskState(s, 'running')
+      broadcast(s, 'elicitation_resolved', { id: elicitId })
       broadcastGlobalStatus()
     } else if (action === 'cancel') {
       await cancelTurn(s)

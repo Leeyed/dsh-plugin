@@ -343,15 +343,21 @@ export function applyEvent(session, { type, data }) {
       return { ...session, agents: data }
     case 'permission': {
       const id = permissionId(data)
-      const permissions = session.permissions.filter(item => permissionId(item) !== id)
+      const permissions = (session.permissions ?? []).filter(item => permissionId(item) !== id)
       return { ...session, permissions: [...permissions, data] }
     }
     case 'permission_resolved':
-      return { ...session, permissions: session.permissions.filter(item => permissionId(item) !== data.id) }
+      return { ...session, permissions: (session.permissions ?? []).filter(item => permissionId(item) !== data.id) }
+    case 'elicitation': {
+      const elicitations = (session.elicitations ?? []).filter(item => item.id !== data.id)
+      return { ...session, elicitations: [...elicitations, data] }
+    }
+    case 'elicitation_resolved':
+      return { ...session, elicitations: (session.elicitations ?? []).filter(item => item.id !== data.id) }
     case 'done':
-      return { ...session, busy: false, runStartedAt: undefined, permissions: [], stopReason: data.stopReason }
+      return { ...session, busy: false, runStartedAt: undefined, permissions: [], elicitations: [], stopReason: data.stopReason }
     case 'error':
-      return { ...session, busy: false, runStartedAt: undefined, permissions: [], error: data.message }
+      return { ...session, busy: false, runStartedAt: undefined, permissions: [], elicitations: [], error: data.message }
     case 'message': {
       const { index, message, clearActivity } = data
       if (!Number.isInteger(index) || index < 0 || index > session.messages.length) return session
@@ -471,6 +477,148 @@ export function projectActivity(updates) {
     .map(step => step.kind === 'thought' ? { kind: 'thought', text: step.text.trim() } : step)
     .filter(step => (step.kind !== 'thought' || step.text) && (step.kind !== 'plan' || step.entries.length))
   return { thought, plan, commands, usage, tools: [...tools.values()], steps: cleanSteps }
+}
+
+function schemaChoices(schema) {
+  const list = Array.isArray(schema?.oneOf) ? schema.oneOf
+    : Array.isArray(schema?.anyOf) ? schema.anyOf
+    : Array.isArray(schema?.enum) ? schema.enum.map(value => ({ const: value, title: String(value) }))
+    : []
+  return list
+    .filter(item => item && Object.hasOwn(item, 'const') && item.const !== undefined)
+    .map(item => ({
+      value: String(item.const),
+      label: String(item.title ?? item.const),
+      ...(typeof item.description === 'string' && item.description ? { description: item.description } : {}),
+      ...(typeof item.preview === 'string' && item.preview ? { preview: item.preview } : {}),
+    }))
+}
+
+export function elicitationQuestions(requestedSchema) {
+  const properties = requestedSchema?.properties && typeof requestedSchema.properties === 'object' && !Array.isArray(requestedSchema.properties)
+    ? requestedSchema.properties : {}
+  const required = new Set(Array.isArray(requestedSchema?.required) ? requestedSchema.required : [])
+  const consumed = new Set()
+  const fields = []
+  for (const [key, prop] of Object.entries(properties)) {
+    if (consumed.has(key) || !prop || typeof prop !== 'object') continue
+    const otherKey = `${key}_other`
+    const otherProp = Object.hasOwn(properties, otherKey) && properties[otherKey] && typeof properties[otherKey] === 'object'
+      && properties[otherKey].type === 'string' && !schemaChoices(properties[otherKey]).length
+      ? properties[otherKey]
+      : null
+    if (otherProp) consumed.add(otherKey)
+    const itemChoices = prop.type === 'array' ? schemaChoices(prop.items) : []
+    const singleChoices = prop.type !== 'array' ? schemaChoices(prop) : []
+    const kind = prop.type === 'array' && itemChoices.length ? 'multi'
+      : singleChoices.length ? 'single'
+      : prop.type === 'boolean' ? 'boolean'
+      : prop.type === 'number' || prop.type === 'integer' ? 'number'
+      : 'text'
+    const choices = kind === 'multi' ? itemChoices : singleChoices
+    const title = String(prop.title || prop.description || key)
+    const description = prop.title && prop.description && prop.description !== prop.title ? String(prop.description) : ''
+    const header = typeof prop.header === 'string' && prop.header ? prop.header : ''
+    fields.push({
+      key,
+      ...(header ? { header } : {}),
+      ...(otherProp ? {
+        otherKey,
+        otherTitle: String(otherProp.title || ''),
+        otherDescription: String(otherProp.description || ''),
+      } : {}),
+      kind,
+      title,
+      description,
+      required: required.has(key),
+      choices,
+      integer: prop.type === 'integer',
+      ...(prop.format === 'password' ? { secret: true } : {}),
+      ...(Object.hasOwn(prop, 'default') ? { defaultValue: prop.default } : {}),
+    })
+  }
+  return fields
+}
+
+export function buildElicitationContent(questions, values = {}) {
+  const content = {}
+  let valid = true
+  for (const q of questions) {
+    const raw = values[q.key]
+    if (q.kind === 'multi') {
+      const selected = Array.isArray(raw) ? raw.filter(item => typeof item === 'string' && item.length > 0) : []
+      if (selected.length) content[q.key] = selected
+    } else if (q.kind === 'single') {
+      if (typeof raw === 'string' && raw.length > 0) content[q.key] = raw
+    } else if (q.kind === 'boolean') {
+      if (typeof raw === 'boolean') content[q.key] = raw
+    } else if (q.kind === 'number') {
+      if (raw !== '' && raw !== undefined && raw !== null) {
+        const num = Number(raw)
+        if (Number.isFinite(num) && (!q.integer || Number.isInteger(num))) content[q.key] = num
+      }
+    } else if (typeof raw === 'string' && raw.trim().length > 0) {
+      content[q.key] = raw.trim()
+    }
+    const otherRaw = q.otherKey ? values[q.otherKey] : undefined
+    if (q.otherKey && typeof otherRaw === 'string' && otherRaw.trim().length > 0) {
+      content[q.otherKey] = otherRaw.trim()
+    }
+    if (q.required) {
+      const hasPrimary = q.kind === 'multi' ? Array.isArray(content[q.key]) && content[q.key].length > 0 : Object.hasOwn(content, q.key)
+      const hasOther = q.otherKey ? Object.hasOwn(content, q.otherKey) : false
+      if (!hasPrimary && !hasOther) valid = false
+    }
+  }
+  return { content, valid }
+}
+
+export function canUseNativeQuestionComposer(questions) {
+  return Array.isArray(questions) && questions.length > 0 &&
+    questions.every(q => !q.secret && !q.choices?.some(choice => choice.preview) &&
+      (q.kind === 'single' || q.kind === 'multi' || q.kind === 'text'))
+}
+
+export function toNativeQuestionItems(questions) {
+  return questions.map(q => ({
+    id: q.key,
+    question: q.title,
+    ...(q.header ? { header: q.header } : {}),
+    ...(q.description ? { detail: q.description } : {}),
+    ...(q.kind === 'multi' ? { multiSelect: true } : {}),
+    ...(q.choices.length ? {
+      options: q.choices.map(choice => ({
+        label: choice.label,
+        ...(choice.description ? { description: choice.description } : {}),
+      })),
+    } : {}),
+  }))
+}
+
+export function fromNativeQuestionAnswer(questions, answer) {
+  const content = {}
+  const entries = Array.isArray(answer?.answers) ? answer.answers : []
+  for (const entry of entries) {
+    const q = questions.find(item => item.key === entry?.id)
+    if (!q) continue
+    const selectedLabels = Array.isArray(entry.selected) ? entry.selected : []
+    const mapped = selectedLabels
+      .map(label => q.choices.find(choice => choice.label === label)?.value ?? label)
+      .filter(value => typeof value === 'string' && value.length > 0)
+    if (q.kind === 'multi') {
+      if (mapped.length) content[q.key] = mapped
+    } else if (q.kind === 'single') {
+      if (mapped.length) content[q.key] = mapped[0]
+    }
+    const custom = typeof entry.custom === 'string' ? entry.custom.trim() : ''
+    if (custom) {
+      if (q.otherKey) content[q.otherKey] = custom
+      else if (q.kind === 'text') content[q.key] = custom
+      else if (q.kind === 'multi') content[q.key] = [...(content[q.key] ?? []), custom]
+      else content[q.key] = custom
+    }
+  }
+  return content
 }
 
 export function createDirectStatusStore() {

@@ -60,9 +60,17 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
     finish();
     return;
   }
+  if (id === 'elicitation-rpc') {
+    assert.deepEqual(result, cancelled
+      ? { action: 'cancel' }
+      : { action: 'accept', content: { q1: 'opt1', q2: ['a', 'b'], q2_other: 'custom' } });
+    finish();
+    return;
+  }
   switch (method) {
     case 'initialize':
       assert.equal(params.protocolVersion, 1);
+      assert.deepEqual(params.clientCapabilities, { elicitation: { form: {} } });
       send({ id, result: {
         protocolVersion: 1,
         agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: true },
@@ -186,6 +194,24 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'command', rawOutput: { delta: 'second\n' } });
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'command', status: 'completed',
           content: [{ type: 'content', content: { type: 'text', text: 'Command exited with code 0.\n\nfirst\nsecond\n' } }] });
+      }
+      if (promptText === 'elicitation' || promptText === 'elicitation cancel') {
+        send({ id: 'elicitation-rpc', method: 'elicitation/create', params: {
+          sessionId,
+          mode: 'form',
+          message: 'The agent has 2 questions.',
+          requestedSchema: {
+            type: 'object',
+            properties: {
+              q1: { type: 'string', title: 'Scope', oneOf: [{ const: 'opt1', title: 'Option 1' }, { const: 'opt2', title: 'Option 2' }] },
+              q1_other: { type: 'string', title: 'Other', description: 'Optional free-form answer to: Scope' },
+              q2: { type: 'array', title: 'Modes', items: { anyOf: [{ const: 'a', title: 'A' }, { const: 'b', title: 'B' }] } },
+              q2_other: { type: 'string', title: 'Other', description: 'Optional free-form answer to: Modes' },
+            },
+            required: ['q1'],
+          },
+        } });
+        break;
       }
       if (!['permission', 'permission with delayed initial echo'].includes(promptText)) {
         finish();
@@ -515,5 +541,36 @@ test('cancels outstanding approvals and keeps the ACP session usable', { timeout
   session.cancel();
   assert.equal((await turn).stopReason, 'cancelled');
   assert.throws(() => session.approve('tool-1', 'allow-once'), /permission request has expired/);
+  assert.equal((await session.prompt('stream')).stopReason, 'end_turn');
+});
+
+test('streams elicitation/create requests and delivers structured answers', { timeout: 5_000 }, async t => {
+  const elicitation = Promise.withResolvers();
+  const session = await startAgy({ cwd, signal: t.signal, emit(type, params) {
+    if (type === 'elicitation') elicitation.resolve(params);
+  } });
+  t.after(() => session.close());
+  const turn = session.prompt('elicitation');
+  const params = await Promise.race([elicitation.promise, turn.then(() => assert.fail('Expected an elicitation request'))]);
+  assert.equal(params.sessionId, session.id);
+  assert.equal(params.mode, 'form');
+  assert.equal(params.message, 'The agent has 2 questions.');
+  assert.throws(() => session.elicit(params.id, { action: 'invalid' }), /Unknown AGY elicitation action/);
+  session.elicit(params.id, { action: 'accept', content: { q1: 'opt1', q2: ['a', 'b'], q2_other: 'custom' } });
+  assert.equal((await turn).stopReason, 'end_turn');
+  assert.throws(() => session.elicit(params.id, { action: 'decline' }), /elicitation request has expired/);
+});
+
+test('cancels outstanding elicitations and keeps the ACP session usable', { timeout: 5_000 }, async t => {
+  const elicitation = Promise.withResolvers();
+  const session = await startAgy({ cwd, signal: t.signal, emit(type, params) {
+    if (type === 'elicitation') elicitation.resolve(params);
+  } });
+  t.after(() => session.close());
+  const turn = session.prompt('elicitation cancel');
+  const params = await Promise.race([elicitation.promise, turn.then(() => assert.fail('Expected an elicitation request'))]);
+  session.cancel();
+  assert.equal((await turn).stopReason, 'cancelled');
+  assert.throws(() => session.elicit(params.id, { action: 'accept', content: {} }), /elicitation request has expired/);
   assert.equal((await session.prompt('stream')).stopReason, 'end_turn');
 });
