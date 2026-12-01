@@ -227,6 +227,33 @@ lines.on('line', line => {
     if (text === 'permission') {
       return send({ id: 'permission', method: 'item/commandExecution/requestApproval', params: { threadId, turnId, command: 'echo safe', cwd: process.cwd() } })
     }
+    if (text === 'user-input') {
+      return send({ id: 'user-input', method: 'item/tool/requestUserInput', params: {
+        threadId, turnId, itemId: 'ask-1', isBlocking: true, autoResolutionMs: null,
+        questions: [
+          { id: 'scope', header: 'Scope', question: 'Which scope?', isOther: true, isSecret: false,
+            options: [{ label: 'Core', description: 'Main module' }, { label: 'UI', description: 'Frontend only' }] },
+          { id: 'note', header: 'Note', question: 'Any notes?', isOther: false, isSecret: false, options: null },
+        ],
+      } })
+    }
+    if (text === 'mcp-elicit') {
+      return send({ id: 'mcp-elicit', method: 'mcpServer/elicitation/request', params: {
+        threadId, turnId, serverName: 'github', mode: 'form', _meta: null, message: 'Provide token label',
+        requestedSchema: { type: 'object', properties: { label: { type: 'string', title: 'Label' } }, required: ['label'] },
+      } })
+    }
+    if (text === 'resolved-elicit') {
+      send({ id: 'resolved-elicit', method: 'item/tool/requestUserInput', params: {
+        threadId, turnId, itemId: 'ask-2', isBlocking: true, autoResolutionMs: null,
+        questions: [{ id: 'q', header: 'Q', question: 'Pick?', isOther: false, isSecret: false, options: null }],
+      } })
+      return setTimeout(() => {
+        send({ method: 'serverRequest/resolved', params: { threadId, requestId: 'resolved-elicit' } })
+        note('item/agentMessage/delta', { itemId: 'message', delta: 'resolved-by-server' })
+        complete('completed')
+      }, 40)
+    }
     if (text === 'persistent-only') {
       return send({ id: 'persistent-only', method: 'item/commandExecution/requestApproval', params: { threadId, turnId, command: 'echo safe', availableDecisions: ['acceptForSession', 'decline'] } })
     }
@@ -299,6 +326,9 @@ lines.on('line', line => {
     complete('interrupted')
   } else if (id === 'permission' || id === 'persistent-only' || id === 'owned-worker' || id === 'outside-worker') {
     note('item/agentMessage/delta', { itemId: 'message', delta: result.decision })
+    complete('completed')
+  } else if (id === 'user-input' || id === 'mcp-elicit') {
+    note('item/agentMessage/delta', { itemId: 'message', delta: JSON.stringify(result) })
     complete('completed')
   }
 })
@@ -417,6 +447,38 @@ lines.on('line', line => {
         subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: 'tool-1', input: { command: 'echo safe' },
       } })
     }
+    if (text === 'ask-user') {
+      return send({ type: 'control_request', request_id: 'ask-user', request: {
+        subtype: 'can_use_tool', tool_name: 'AskUserQuestion', tool_use_id: 'tool-ask',
+        input: {
+          questions: [
+            { question: 'Choose mode?', header: 'Mode', multiSelect: false,
+              options: [
+                { label: 'Fast', description: 'Quick', preview: 'mode=fast' },
+                { label: 'Safe', description: 'Careful', preview: 'mode=safe' },
+              ] },
+            { question: 'Features?', header: 'Features', multiSelect: true,
+              options: [{ label: 'Lint', description: 'Run linter' }, { label: 'Tests', description: 'Run suite' }] },
+          ],
+        },
+      } })
+    }
+    if (text === 'mcp-elicit') {
+      return send({ type: 'control_request', request_id: 'mcp-elicit', request: {
+        subtype: 'elicitation', mcp_server_name: 'oauth', mode: 'url', url: 'https://example.test/auth',
+        elicitation_id: 'url-1', message: 'Authorize in browser',
+      } })
+    }
+    if (text === 'cancel-elicit') {
+      send({ type: 'control_request', request_id: 'cancel-elicit', request: {
+        subtype: 'can_use_tool', tool_name: 'AskUserQuestion', tool_use_id: 'tool-cancel',
+        input: { questions: [{ question: 'Pick one?', header: 'One', multiSelect: false, options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }] }] },
+      } })
+      return setTimeout(() => {
+        send({ type: 'control_cancel_request', request_id: 'cancel-elicit' })
+        event('result', { subtype: 'success', result: 'cancelled-by-claude' })
+      }, 40)
+    }
     if (text === 'ordered progress') {
       const stream = eventData => event('stream_event', { event: eventData })
       const first = { type: 'text', text: 'Checking.' }
@@ -443,6 +505,8 @@ lines.on('line', line => {
       assert.equal(response.response.toolUseID, 'tool-1')
     }
     event('result', { subtype: 'success', result: response.response.behavior })
+  } else if (type === 'control_response' && (response.request_id === 'ask-user' || response.request_id === 'mcp-elicit')) {
+    event('result', { subtype: 'success', result: JSON.stringify(response.response) })
   }
 })
 `
@@ -463,10 +527,12 @@ after(() => {
 function collect() {
   const chunks = []
   const permissions = []
+  const elicitations = []
   const events = []
   const emit = (type, data) => {
     events.push([type, data])
-    if (type === 'permission') permissions.shift().resolve(data)
+    if (type === 'permission') permissions.shift()?.resolve(data)
+    else if (type === 'elicitation') elicitations.shift()?.resolve(data)
     else if (data.update?.content?.type === 'text') chunks.push(data.update)
   }
   return {
@@ -475,6 +541,11 @@ function collect() {
     nextPermission() {
       const result = Promise.withResolvers()
       permissions.push(result)
+      return result.promise
+    },
+    nextElicitation() {
+      const result = Promise.withResolvers()
+      elicitations.push(result)
       return result.promise
     },
     text: () => chunks.splice(0).map(chunk => chunk.content.text).join(''),
@@ -964,3 +1035,83 @@ for (const engine of ['codex', 'claude']) {
     }
   })
 }
+
+test('Codex handles requestUserInput, MCP elicitation, and serverRequest/resolved', { timeout: 7000 }, async t => {
+  const output = collect()
+  const session = await startOther({ engine: 'codex', cwd, emit: output.emit, signal: t.signal })
+  t.after(() => session.close())
+
+  const req1 = output.nextElicitation()
+  const turn1 = session.prompt('user-input')
+  const el1 = await req1
+  assert.equal(el1.mode, 'form')
+  assert.equal(el1.requestedSchema.properties.scope.header, 'Scope')
+  assert.equal(el1.requestedSchema.properties.scope_other.type, 'string')
+  session.elicit(el1.id, { action: 'accept', content: { scope_other: 'Custom area', note: 'Keep fast' } })
+  assert.deepEqual(await turn1, finished)
+  assert.deepEqual(JSON.parse(output.text()), {
+    answers: { scope: { answers: ['Custom area'] }, note: { answers: ['Keep fast'] } },
+  })
+  assert.throws(() => session.elicit(el1.id, { action: 'accept', content: {} }), /expired/)
+
+  const req2 = output.nextElicitation()
+  const turn2 = session.prompt('mcp-elicit')
+  const el2 = await req2
+  assert.equal(el2.serverName, 'github')
+  session.elicit(el2.id, { action: 'accept', content: { label: 'ci-bot' } })
+  assert.deepEqual(await turn2, finished)
+  assert.deepEqual(JSON.parse(output.text()), { action: 'accept', content: { label: 'ci-bot' }, _meta: null })
+
+  const req3 = output.nextElicitation()
+  const turn3 = session.prompt('resolved-elicit')
+  const el3 = await req3
+  assert.deepEqual(await turn3, finished)
+  assert.equal(output.text(), 'resolved-by-server')
+  assert.ok(output.events.some(([type, data]) => type === 'elicitation_resolved' && data.id === el3.id))
+  assert.throws(() => session.elicit(el3.id, { action: 'decline' }), /expired/)
+})
+
+test('Claude handles AskUserQuestion, control elicitation, and control_cancel_request', { timeout: 7000 }, async t => {
+  const output = collect()
+  const session = await startOther({ engine: 'claude', cwd, emit: output.emit, signal: t.signal })
+  t.after(() => session.close())
+
+  const req1 = output.nextElicitation()
+  const turn1 = session.prompt('ask-user')
+  const el1 = await req1
+  assert.equal(el1.mode, 'form')
+  assert.equal(el1.requestedSchema.properties.q1.header, 'Mode')
+  assert.equal(el1.requestedSchema.properties.q1.oneOf[1].preview, 'mode=safe')
+  assert.equal(el1.requestedSchema.properties.q2.type, 'array')
+  session.elicit(el1.id, { action: 'accept', content: { q1: 'Safe', q2: ['Lint', 'Tests'], q2_other: 'Docs' } })
+  assert.deepEqual(await turn1, finished)
+  const decision = JSON.parse(output.text())
+  assert.equal(decision.behavior, 'allow')
+  assert.equal(decision.toolUseID, 'tool-ask')
+  assert.deepEqual(decision.updatedInput.answers, {
+    'Choose mode?': 'Safe',
+    'Features?': 'Lint, Tests, Docs',
+  })
+  assert.deepEqual(decision.updatedInput.annotations, {
+    'Choose mode?': { preview: 'mode=safe' },
+    'Features?': { notes: 'Docs' },
+  })
+
+  const req2 = output.nextElicitation()
+  const turn2 = session.prompt('mcp-elicit')
+  const el2 = await req2
+  assert.equal(el2.mode, 'url')
+  assert.equal(el2.url, 'https://example.test/auth')
+  assert.equal(el2.serverName, 'oauth')
+  session.elicit(el2.id, { action: 'accept', content: {} })
+  assert.deepEqual(await turn2, finished)
+  assert.deepEqual(JSON.parse(output.text()), { action: 'accept', content: {} })
+
+  const req3 = output.nextElicitation()
+  const turn3 = session.prompt('cancel-elicit')
+  const el3 = await req3
+  assert.deepEqual(await turn3, finished)
+  assert.equal(output.text(), 'cancelled-by-claude')
+  assert.ok(output.events.some(([type, data]) => type === 'elicitation_resolved' && data.id === el3.id))
+  assert.throws(() => session.elicit(el3.id, { action: 'decline' }), /expired/)
+})

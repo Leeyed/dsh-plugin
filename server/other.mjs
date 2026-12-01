@@ -6,6 +6,7 @@ import { claudeContextSize, claudeInput, claudeRequestContext } from './claude-u
 import { claudeAccountUsage, claudeContextSummary } from './claude-native.mjs'
 import { codexCommands, parseCodexCommand } from './codex-commands.mjs'
 import { codexRateLimits, codexRequestContext } from './codex-usage.mjs'
+import { claudeAskUserDecision, claudeAskUserRequest, claudeControlElicitationRequest, codexMcpElicitationRequest, codexUserInputRequest, codexUserInputResponse } from './elicitation.mjs'
 import { codexSessionTokens } from './persisted-metrics.mjs'
 import { appendExecutionText, claudeCommandResult, claudeToolActivity, codexCommandActivity, codexExecution, codexFileActivity, completeExecution } from './tool-activity.mjs'
 
@@ -377,41 +378,80 @@ export async function inspectCodexThread({ remoteId, cwd, model: persistedModel,
   })
 }
 
-function approvalPrompt(emit) {
+function pendingRegistry(fallback, onForget) {
   const pending = new Map()
   return {
-    ask(nativeId, toolCall, respond) {
-      if (pending.has(nativeId)) return
-      const toolCallId = randomUUID()
-      const options = [
-        { optionId: ALLOW, name: 'Allow once', kind: 'allow_once' },
-        { optionId: REJECT, name: 'Reject', kind: 'reject_once' },
-      ]
-      pending.set(nativeId, { toolCallId, respond })
-      emit('permission', { toolCall: { ...toolCall, toolCallId }, options })
+    add(nativeId, id, respond) {
+      if (pending.has(nativeId)) return false
+      pending.set(nativeId, { id, respond })
+      return true
     },
-    answer(id, option) {
+    resolve(match, value, missingMessage) {
       for (const [nativeId, request] of pending) {
-        if (request.toolCallId !== id) continue
-        if (option !== REJECT && option !== ALLOW) throw new Error('Invalid permission decision')
+        if (request.id !== match) continue
         pending.delete(nativeId)
-        request.respond(option === ALLOW)
+        request.respond(value)
         return
       }
-      throw new Error('Permission request has expired')
+      throw new Error(missingMessage)
     },
-    forget(id) { pending.delete(id) },
+    forget(nativeId) {
+      const request = pending.get(nativeId)
+      if (!request) return
+      pending.delete(nativeId)
+      onForget?.(request)
+    },
     clear() {
       const requests = [...pending.values()]
       pending.clear()
       for (const { respond } of requests) {
-        try { respond(false) } catch { /* The transport can already be closed. */ }
+        try { respond(fallback) } catch { /* The transport can already be closed. */ }
       }
     },
   }
 }
 
-function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingAccount, update, publish, approvals, getTurn, emit }) {
+function approvalPrompt(emit) {
+  const registry = pendingRegistry(false)
+  return {
+    ask(nativeId, toolCall, respond) {
+      const toolCallId = randomUUID()
+      if (!registry.add(nativeId, toolCallId, respond)) return
+      const options = [
+        { optionId: ALLOW, name: 'Allow once', kind: 'allow_once' },
+        { optionId: REJECT, name: 'Reject', kind: 'reject_once' },
+      ]
+      emit('permission', { toolCall: { ...toolCall, toolCallId }, options })
+    },
+    answer(id, option) {
+      if (option !== REJECT && option !== ALLOW) throw new Error('Invalid permission decision')
+      registry.resolve(id, option === ALLOW, 'Permission request has expired')
+    },
+    forget: registry.forget,
+    clear: registry.clear,
+  }
+}
+
+const ELICITATION_ACTIONS = new Set(['accept', 'decline', 'cancel'])
+
+function elicitationPrompt(emit) {
+  const registry = pendingRegistry({ action: 'cancel' }, request => emit('elicitation_resolved', { id: request.id }))
+  return {
+    ask(nativeId, payload, respond) {
+      const id = randomUUID()
+      if (!registry.add(nativeId, id, respond)) return
+      emit('elicitation', { ...payload, id })
+    },
+    answer(id, response) {
+      if (!ELICITATION_ACTIONS.has(response?.action)) throw new Error('Unknown elicitation action')
+      registry.resolve(id, response, 'Elicitation request has expired')
+    },
+    forget: registry.forget,
+    clear: registry.clear,
+  }
+}
+
+function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingAccount, update, publish, approvals, elicitations, getTurn, emit }) {
   let catalog = new Map()
   const subagents = new Map()
   const runningCommands = new Map()
@@ -528,9 +568,25 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
     } else if (method === 'item/permissions/requestApproval') {
       respond({ permissions: {}, scope: 'turn' })
     } else if (method === 'item/tool/requestUserInput') {
-      respond({ answers: {} })
+      const valid = Boolean(turn && !turn.cancelled && !turn.finished && getTurn() === turn &&
+        params.threadId === threadId && params.turnId === turn.id && Array.isArray(params.questions) && params.questions.length)
+      if (!valid) {
+        respond({ answers: {} })
+        return
+      }
+      elicitations.ask(id, codexUserInputRequest(params), response => respond(codexUserInputResponse(params, response)))
     } else if (method === 'mcpServer/elicitation/request') {
-      respond({ action: 'decline', content: null, _meta: null })
+      const valid = Boolean(turn && !turn.cancelled && !turn.finished && getTurn() === turn &&
+        params.threadId === threadId && (!params.turnId || params.turnId === turn.id))
+      if (!valid) {
+        respond({ action: 'decline', content: null, _meta: null })
+        return
+      }
+      elicitations.ask(id, codexMcpElicitationRequest(params), response => respond({
+        action: response?.action ?? 'decline',
+        content: response?.action === 'accept' ? (response.content ?? {}) : null,
+        _meta: null,
+      }))
     } else {
       wire.send({ id, error: { code: -32601, message: 'Unsupported app-server request' } })
     }
@@ -554,6 +610,7 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
     }
     if (method === 'serverRequest/resolved') {
       approvals.forget(params.requestId)
+      elicitations.forget(params.requestId)
       return
     }
     if (method === 'skills/changed') {
@@ -922,7 +979,7 @@ export async function requestClaudeControl({ cwd, remoteId, signal, method, para
   }
 }
 
-function claudeAdapter(wire, { id, update, publish, approvals, getTurn, emit }) {
+function claudeAdapter(wire, { id, update, publish, approvals, elicitations, getTurn, emit }) {
   const models = new Map()
   const tasks = new Map()
   const taskByTool = new Map()
@@ -1051,6 +1108,7 @@ function claudeAdapter(wire, { id, update, publish, approvals, getTurn, emit }) 
     const turn = getTurn()
     if (message.type === 'control_cancel_request') {
       approvals.forget(message.request_id)
+      elicitations.forget(message.request_id)
       return
     }
     if (message.type === 'control_request') {
@@ -1059,6 +1117,15 @@ function claudeAdapter(wire, { id, update, publish, approvals, getTurn, emit }) 
         type: 'control_response', response: { subtype: 'success', request_id, response: result },
       })
       if (request?.subtype === 'can_use_tool') {
+        if (request.tool_name === 'AskUserQuestion') {
+          if (!turn || turn.cancelled || turn.finished) {
+            response({ behavior: 'deny', message: 'Permission denied', toolUseID: request.tool_use_id })
+            return
+          }
+          elicitations.ask(request_id, claudeAskUserRequest(request.input),
+            resp => response(claudeAskUserDecision(request.input, request.tool_use_id, resp)))
+          return
+        }
         const decision = allowed => response(allowed
           ? { behavior: 'allow', updatedInput: request.input, toolUseID: request.tool_use_id }
           : { behavior: 'deny', message: 'Permission denied', toolUseID: request.tool_use_id })
@@ -1069,6 +1136,15 @@ function claudeAdapter(wire, { id, update, publish, approvals, getTurn, emit }) 
         const rawInput = { tool: request.tool_name, input: request.input, reason: request.decision_reason }
         const title = request.input?.command ?? request.input?.file_path ?? request.title ?? request.tool_name
         approvals.ask(request_id, { title, rawInput }, decision)
+      } else if (request?.subtype === 'elicitation') {
+        if (!turn || turn.cancelled || turn.finished) {
+          response({ action: 'decline' })
+          return
+        }
+        elicitations.ask(request_id, claudeControlElicitationRequest(request), resp => response({
+          action: resp?.action ?? 'decline',
+          ...(resp?.action === 'accept' ? { content: resp.content ?? {} } : {}),
+        }))
       } else {
         wire.send({ type: 'control_response', response: { subtype: 'error', request_id, error: 'Unsupported Claude control request' } })
       }
@@ -1311,6 +1387,7 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
   let configuring = false
   let active
   const approvals = approvalPrompt(emit)
+  const elicitations = elicitationPrompt(emit)
   const wire = connect(engine, args, { cwd, env }, message => driver.onMessage(message), error => {
     closed = true
     signal?.removeEventListener('abort', close)
@@ -1318,7 +1395,7 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
     else active?.result.reject(error)
   })
   const context = {
-    cwd, resumeId, forkFrom, modelProvider, switchingAccount, approvals, emit, id: claudeId, getTurn: () => active,
+    cwd, resumeId, forkFrom, modelProvider, switchingAccount, approvals, elicitations, emit, id: claudeId, getTurn: () => active,
     publish(update) { emit('update', { update }) },
     update(sessionUpdate, text, fields) {
       if (typeof text === 'string' && text) {
@@ -1331,6 +1408,7 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
   function close() {
     if (active) active.cancelled = true
     approvals.clear()
+    elicitations.clear()
     return wire.close()
   }
   signal?.addEventListener('abort', close, { once: true })
@@ -1389,6 +1467,7 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
           clearTimeout(turn.startTimer)
           clearTimeout(turn.cancelTimer)
           approvals.clear()
+          elicitations.clear()
           active = undefined
         }
       },
@@ -1405,11 +1484,13 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
         }
       },
       approve(id, option) { approvals.answer(id, option) },
+      elicit(id, response) { elicitations.answer(id, response) },
       async cancel() {
         const turn = active
         if (!turn || turn.cancelled || turn.finished) return
         turn.cancelled = true
         approvals.clear()
+        elicitations.clear()
         turn.cancelTimer = setTimeout(() => { void close() }, 5_000)
         await interrupt(turn)
       },

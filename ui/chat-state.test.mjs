@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  accountChoiceLabel, composerAccount, applyEvent, attachmentIssue, attachmentKind, hasDraggedFiles, configGroups, createEngineCatalog, createSession, deleteSession, engineLabel, fileUriReference, inlineFileReference,
-  listEngines, markdownFileReference, normalizeMarkdownFileUrls, previewAttachment, previewFile, projectActivity, promptDelivery, stageCommand,
+  accountChoiceLabel, composerAccount, applyEvent, attachmentIssue, attachmentKind, buildElicitationContent, canUseNativeQuestionComposer, hasDraggedFiles, configGroups, createEngineCatalog, createSession, deleteSession, elicitationQuestions, engineLabel, fileUriReference, fromNativeQuestionAnswer, inlineFileReference,
+  listEngines, markdownFileReference, normalizeMarkdownFileUrls, previewAttachment, previewFile, projectActivity, promptDelivery, stageCommand, toNativeQuestionItems,
 } from './chat-state.mjs'
 
 const update = (sessionUpdate, fields) => ({ update: { sessionUpdate, ...fields } })
@@ -252,4 +252,109 @@ test('independent CLI updates overlap while duplicate and all-engine operations 
   all.reject(new Error('offline'))
   await assert.rejects(check, /offline/)
   assert.equal(catalog.getSnapshot().operations.size, 0)
+})
+
+test('elicitations from snapshots and live events track and clear on completion', () => {
+  const first = { id: 'el-1', message: 'One question', requestedSchema: { type: 'object', properties: {} } }
+  const second = { id: 'el-2', message: 'Two questions', requestedSchema: { type: 'object', properties: {} } }
+  const session = applyEvent(null, snapshot({ elicitations: [first], busy: true }))
+  const pending = applyEvent(session, { type: 'elicitation', data: second })
+  const resolved = applyEvent(pending, { type: 'elicitation_resolved', data: { id: 'el-1' } })
+  assert.deepEqual(resolved.elicitations, [second])
+  assert.deepEqual(applyEvent(resolved, { type: 'done', data: { stopReason: 'end_turn' } }).elicitations, [])
+})
+
+test('elicitationQuestions groups paired _other fields and buildElicitationContent validates answers', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      q1: { type: 'string', title: 'Scope', oneOf: [{ const: 'a', title: 'Alpha' }, { const: 'b', title: 'Beta' }] },
+      q1_other: { type: 'string', title: 'Other', description: 'Optional free-form answer to: Scope' },
+      q2: { type: 'array', title: 'Extras', items: { anyOf: [{ const: 'x', title: 'X' }, { const: 'y', title: 'Y' }] } },
+      q2_other: { type: 'string', title: 'Other', description: 'Optional free-form answer to: Extras' },
+      q3: { type: 'string', title: 'Notes' },
+    },
+    required: ['q1'],
+  }
+  const questions = elicitationQuestions(schema)
+  assert.equal(questions.length, 3)
+  assert.equal(questions[0].otherKey, 'q1_other')
+  assert.equal(questions[1].kind, 'multi')
+  assert.equal(questions[2].kind, 'text')
+  assert.equal(buildElicitationContent(questions, {}).valid, false)
+  assert.deepEqual(buildElicitationContent(questions, { q1_other: '  custom scope  ' }), {
+    content: { q1_other: 'custom scope' },
+    valid: true,
+  })
+  assert.deepEqual(buildElicitationContent(questions, { q1: 'a', q2: ['x', 'y'], q3: '  ready  ' }), {
+    content: { q1: 'a', q2: ['x', 'y'], q3: 'ready' },
+    valid: true,
+  })
+  assert.equal(canUseNativeQuestionComposer(questions), true)
+  const nativeItems = toNativeQuestionItems(questions)
+  assert.deepEqual(nativeItems, [
+    { id: 'q1', question: 'Scope', options: [{ label: 'Alpha' }, { label: 'Beta' }] },
+    { id: 'q2', question: 'Extras', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
+    { id: 'q3', question: 'Notes' },
+  ])
+  assert.deepEqual(fromNativeQuestionAnswer(questions, {
+    answers: [
+      { id: 'q1', selected: ['Beta'] },
+      { id: 'q2', selected: ['X'], custom: '  custom extra  ' },
+      { id: 'q3', selected: [], custom: '  done  ' },
+    ],
+  }), {
+    q1: 'b',
+    q2: ['x'],
+    q2_other: 'custom extra',
+    q3: 'done',
+  })
+  const described = elicitationQuestions({
+    type: 'object',
+    properties: {
+      mode: {
+        type: 'string',
+        header: 'Mode',
+        title: 'Choose mode',
+        oneOf: [{ const: 'Fast', title: 'Fast', description: 'Quick pass' }],
+      },
+    },
+  })
+  assert.deepEqual(toNativeQuestionItems(described), [
+    { id: 'mode', header: 'Mode', question: 'Choose mode', options: [{ label: 'Fast', description: 'Quick pass' }] },
+  ])
+  const freeText = elicitationQuestions({
+    type: 'object',
+    properties: {
+      goal: { type: 'string', title: 'Describe your goal', description: 'Optional context' },
+    },
+    required: ['goal'],
+  })
+  assert.equal(freeText[0].kind, 'text')
+  assert.equal(canUseNativeQuestionComposer(freeText), true)
+  assert.deepEqual(toNativeQuestionItems(freeText), [
+    { id: 'goal', question: 'Describe your goal', detail: 'Optional context' },
+  ])
+  assert.deepEqual(fromNativeQuestionAnswer(freeText, {
+    answers: [{ id: 'goal', selected: [], custom: '  ship v2  ' }],
+  }), { goal: 'ship v2' })
+  const previewSchema = elicitationQuestions({
+    type: 'object',
+    properties: {
+      layout: {
+        type: 'string',
+        title: 'Choose layout',
+        description: 'Pick a panel layout',
+        oneOf: [
+          { const: 'Split', title: 'Split', description: 'Two columns', preview: '```\nA | B\n```' },
+          { const: 'Stack', title: 'Stack', preview: 'A\n---\nB' },
+        ],
+      },
+      token: { type: 'string', title: 'Secret token', format: 'password' },
+    },
+  })
+  assert.equal(canUseNativeQuestionComposer(previewSchema), false)
+  assert.equal(canUseNativeQuestionComposer([previewSchema[0]]), false)
+  const previewNative = toNativeQuestionItems([previewSchema[0]])
+  assert.equal(previewNative[0].detail, 'Pick a panel layout')
 })

@@ -13,6 +13,7 @@ import { MergedWorkspaceBrowser } from './MergedWorkspaceBrowser.jsx'
 import { sessionStatusCopy } from './SessionStatus.jsx'
 import statusStyles from './session-status.css'
 import { createQueueDockSource } from './MessageQueue.jsx'
+import { createQuestionComposerSource } from './NativeQuestion.jsx'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
 import { workspaceEntryMenu } from './workspace-entry-menu.mjs'
 import { DirectChat } from './DirectChat.jsx'
@@ -48,6 +49,7 @@ export function apply(ctx) {
   const statusStore = createDirectStatusStore()
   const engineSource = createEngineCatalog()
   const queueDock = createQueueDockSource(ctx)
+  const questionComposer = createQuestionComposerSource(ctx)
   const navigation = createNavigation(history.refresh)
   const archiveListeners = new Set()
   let archiveSnapshot = null
@@ -156,7 +158,7 @@ export function apply(ctx) {
 
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: panelId, locale: panelId,
-    inject: () => ({ ...sessionPetProps(), navigation, startNative, workspaceSource, diffController, renderRightbar, queueDock,
+    inject: () => ({ ...sessionPetProps(), navigation, startNative, workspaceSource, diffController, renderRightbar, queueDock, questionComposer,
       performanceSettings: ctx.get('configForms')?.get('ui-chat'),
       submissionSettings: ctx.get('configForms')?.get('ui-conversation') }),
   }, DirectChat))

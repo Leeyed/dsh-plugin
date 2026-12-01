@@ -81,6 +81,7 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
   await writeFile(join(dir,'server','agy.mjs'), `
     export async function startAgy({resumeId,replayHistory,emit}){
       let finish
+      let pendingElicit
       if(replayHistory && resumeId==='unindexed-agy')emit('history',{messages:[{role:'assistant',text:'replayed answer'}]})
       const options=resumeId==='indexed-agy'?[
         {id:'model',category:'model',type:'select',currentValue:'flash',options:[{name:'Gemini',options:[{value:'flash',name:'Flash'},{value:'pro',name:'Pro'}]}]},
@@ -95,7 +96,14 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
             option.currentValue=value
           }
           return options
-        },close(){}, cancel(){finish?.({stopReason:'cancelled'})},
+        },
+        elicit(id,response){
+          if(!pendingElicit || pendingElicit.id!==id) throw Error('AGY elicitation request has expired')
+          const resolve=pendingElicit.resolve
+          pendingElicit=undefined
+          resolve(response)
+        },
+        close(){}, cancel(){pendingElicit=undefined; finish?.({stopReason:'cancelled'})},
         prompt(text){
           emit('usage',{inputTokens:80,outputTokens:18,cacheReadTokens:0,sessionTokens:{total:980,input:800,output:180,privateField:'omit'}})
           emit('agent',{id:'native-worker',name:'Worker',status:'completed'})
@@ -136,6 +144,16 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
             update('tool_call',{toolCallId:'third',title:'Save',status:'in_progress'})
             update('tool_call_update',{toolCallId:'third',status:'completed'})
             return Promise.resolve({stopReason:'end_turn'})
+          }
+          if (text==='elicit') {
+            emit('elicitation',{id:'el-1',sessionId:resumeId||'remote-session',mode:'form',message:'Confirm choices',
+              requestedSchema:{type:'object',properties:{q1:{type:'string',title:'Scope',oneOf:[{const:'a',title:'A'}]}}}})
+            return new Promise(resolve=>{
+              pendingElicit={id:'el-1',resolve:response=>{
+                emit('update',{update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify(response)}}})
+                resolve({stopReason:'end_turn'})
+              }}
+            })
           }
           emit('update',{update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:(resumeId?'resumed ':'new ')+text}}})
           if(text==='two') emit('update',{update:{sessionUpdate:'session_info_update',title:'Native live title'}})
@@ -582,5 +600,62 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     registry.renameImplementation(undefined)
     assert.equal((await admin.call('POST',path+'/rename',{title:'Should not be used',mode:'local'})).status,409)
     assert.equal((await admin.call('GET',path)).data.title,'Native updated title')
+  })
+
+  await t.test('elicitations set attention status and resolve via POST /elicit', async t => {
+    const host=mount()
+    t.after(()=>host.dispose())
+    const s=await host.call('POST','',{engine:'agy',cwd:dir})
+    const sid='/'+s.data.id
+    const events=await host.call('GET',sid+'/events')
+    t.after(()=>events.emit('close'))
+    const statusStream=await host.call('GET','/api/direct-chat/status')
+    t.after(()=>statusStream.emit('close'))
+    assert.equal((await host.call('POST',sid+'/prompt',{text:'elicit'})).status,202)
+    await new Promise(resolve=>setTimeout(resolve,20))
+    const snap=(await host.call('GET',sid)).data
+    assert.equal(snap.elicitations.length,1)
+    assert.equal(snap.elicitations[0].id,'el-1')
+    assert.equal(snap.messages.at(-1).steps?.[0]?.kind,'question')
+    assert.equal(snap.messages.at(-1).steps?.[0]?.question?.status,'pending')
+    assert.equal(snap.messages.at(-1).steps?.[0]?.question?.requestedSchema?.properties?.q1?.oneOf?.[0]?.title,'A')
+    const latestStatus=JSON.parse(statusStream.chunks.filter(c=>c.startsWith('data: ')).at(-1).slice(6))
+    const statusItem=latestStatus.sessions.find(item=>item.id===s.data.id)
+    assert.equal(statusItem.state,'attention')
+    assert.deepEqual(statusItem.elicitations,[{
+      id:'el-1',
+      message:'Confirm choices',
+      mode:'form',
+      requestedSchema:{type:'object',properties:{q1:{type:'string',title:'Scope',oneOf:[{const:'a',title:'A'}]}}},
+      questionCount:1,
+    }])
+    assert.equal((await host.call('POST',sid+'/elicit',{id:'el-1',action:'invalid'})).status,400)
+    assert.equal((await host.call('POST',sid+'/elicit',{id:'el-1',action:'accept',content:{q1:'a'}})).status,200)
+    await new Promise(resolve=>setTimeout(resolve,20))
+    const done=(await host.call('GET',sid)).data
+    assert.equal(done.busy,false)
+    assert.deepEqual(done.elicitations,[])
+    const questionStep = done.messages.flatMap(m => m.steps || []).find(st => st?.kind === 'question')
+    assert.equal(questionStep?.question?.status,'answered')
+    assert.deepEqual(questionStep?.question?.answer,{q1:'a'})
+    assert.equal(done.messages.at(-1).text,'{"action":"accept","content":{"q1":"a"}}')
+    assert.ok(events.chunks.some(c=>c.includes('"type":"elicitation_resolved"')))
+  })
+
+  await t.test('pending elicitations persist as interrupted questions across host restart', async t => {
+    const first=mount()
+    const s=await first.call('POST','',{engine:'agy',cwd:dir})
+    const sid='/'+s.data.id
+    assert.equal((await first.call('POST',sid+'/prompt',{text:'elicit'})).status,202)
+    await new Promise(resolve=>setTimeout(resolve,20))
+    first.dispose()
+
+    const restarted=mount()
+    t.after(()=>restarted.dispose())
+    const restored=(await restarted.call('GET',sid)).data
+    assert.deepEqual(restored.elicitations,[])
+    const questionStep=restored.messages.flatMap(m=>m.steps || []).find(st=>st?.kind==='question')
+    assert.equal(questionStep?.question?.status,'interrupted')
+    assert.equal(questionStep?.question?.requestedSchema?.properties?.q1?.oneOf?.[0]?.title,'A')
   })
 })
