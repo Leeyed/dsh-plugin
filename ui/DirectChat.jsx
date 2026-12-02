@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Button, focusWithoutRing, IconSlidersTwoOutlineRegular, IconBranchOutlineRegular, IconCheckOutlineRegular,
+  Button, DiffBlock, focusWithoutRing, IconSlidersTwoOutlineRegular, IconBranchOutlineRegular, IconCheckOutlineRegular,
   IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular,
   IconCloseFillRegular, IconCloseOutlineRegular, IconCompactOutlineRegular, IconDataOutlineRegular,
   IconDownloadOutlineRegular, IconGoalOutlineRegular, IconPaperPlaneOutlineRegular, IconPlanOutlineRegular,
@@ -20,7 +20,7 @@ import { TodoPanel } from '@deepseek-ai/dsh-client-ui-conversation/src/client/sk
 import {
   accountChoiceLabel, applyEvent, attachmentIssue, buildElicitationContent, composerAccount, configGroups, createSession, elicitationQuestions, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
   hasDraggedFiles, markdownFileReference, normalizeMarkdownFileUrls, openEvents, permissionId,
-  projectActivity, promptDelivery, resolvePreviewChoice, sessionAction,
+  projectActivity, pendingSteerText, promptDelivery, resolvePreviewChoice, sessionAction,
 } from './chat-state.mjs'
 import { createWorktreePrompt } from './worktree-prompt.mjs'
 import { WorktreeToggle } from './WorktreeToggle.jsx'
@@ -34,10 +34,14 @@ import { MessageQueue, pendingQueueSubmission } from './MessageQueue.jsx'
 import { NativeQuestion } from './NativeQuestion.jsx'
 import { DirectPlanReview } from './PlanReview.jsx'
 import { elicitationPlanReview, planReviewContent } from './plan-review.mjs'
+import { AgyArtifactCards, AgyPendingReviewCard } from './AgyReview.jsx'
+import {
+  buildAgyFeedbackText, buildAgyProceedText, pendingAgyReviewArtifacts, placeAgyReviewArtifacts,
+} from './agy-review.mjs'
 import { SessionStatus } from './SessionStatus.jsx'
 import { SessionPet } from './SessionPet.jsx'
 import { RunningJobsAction } from './RunningJobs.jsx'
-import { TranscriptActivity, toolIcons } from './TranscriptActivity.jsx'
+import { TranscriptActivity, diffBlockLabels, toolIcons } from './TranscriptActivity.jsx'
 import { WorkspaceDiff } from './WorkspaceDiff.jsx'
 import { appendReviewQuote } from './workspace-diff-view.mjs'
 import { questionReply } from './codex-transcript.mjs'
@@ -210,7 +214,7 @@ export function DirectChat({ navigation, startNative, renderFactorySlot, useCont
       <div ref={setColumn} className={conversationLayout.body}>
         <div className={conversationLayout.scrollBody}>
           <SessionPane key={target.key ?? target.id ?? target.engine} target={target} navigation={navigation} startNative={startNative} performanceSettings={performanceSettings} submissionSettings={submissionSettings}
-            engine={engine} engines={engines} engineStatus={engineStatus} engineSource={engineSource} reloadEngines={engineSource.refresh} diffController={diffController}
+            engine={engine} engines={engines} engineStatus={engineStatus} engineSource={engineSource} reloadEngines={engineSource.refresh} diffController={diffController} canAutoOpenPlan={canShowSplit}
             queueDock={queueDock} questionComposer={questionComposer} onAgentSummary={setAgentSummary} onRuntimeSummary={setRuntimeSummary} onSession={setMetadata}
             renderFactorySlot={renderFactorySlot} workspaceSource={workspaceSource} t={t} />
         </div>
@@ -320,7 +324,7 @@ function NativePreviewMessage({ message, t }) {
   </article>
 }
 
-function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSummary, target, navigation, startNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, t }) {
+function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSummary, target, navigation, startNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, canAutoOpenPlan = false, t }) {
   const blank = !target.id
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const cwd = target.cwd ?? ''
@@ -364,6 +368,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const [invalidEvent, setInvalidEvent] = useState(false)
   const [pendingAction, setPending] = useState(null)
   const pending = sending ? 'prompt' : pendingAction
+  const [steerEcho, setSteerEcho] = useState(null)
   const [queueEcho, setQueueEcho] = useState(null)
   const [deliveryMenuOpen, setDeliveryMenuOpen] = useState(false)
   const subscribeSubmission = useCallback(listener => submissionSettings.subscribe(listener), [submissionSettings])
@@ -390,6 +395,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const fileInput = useRef(null)
   const reviewInput = useRef(null)
   const focusReviewInput = useRef(false)
+  const agyReviewRef = useRef({ approve: async () => false, sendFeedback: async () => false })
+  const [dismissedReviews, setDismissedReviews] = useState({})
   const nextAttachment = useRef(Math.max(-1,...attachments.map(item => item.id)) + 1)
   const diffId = blank && !cwd ? undefined : id
   const diffCwd = diffId ? session?.cwd || (blank ? cwd : undefined) : undefined
@@ -406,10 +413,6 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     input.current?.focus({ preventScroll: true })
     input.current?.setSelectionRange(draft.length, draft.length)
   }, [draft])
-  useLayoutEffect(() => diffController?.bindTarget(diffId && diffCwd ? {
-    id: diffId, cwd: diffCwd, addReviewToInput: format => reviewInput.current(format),
-  } : null),
-    [diffController, diffId, diffCwd])
 
   useEffect(() => {
     if (!blank || !cwd) {
@@ -528,13 +531,27 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     setPending(action)
     setError('')
     try {
-      await sessionAction(id, action, typeof data === 'function' ? await data() : data)
+      const payload = typeof data === 'function' ? await data() : data
+      if (session?.engine === 'agy') {
+        if (action === 'prompt' && payload?.delivery === 'steer') {
+          setSteerEcho({ id, text: payload.text, start: session.messages.length })
+        } else if (action === 'queue' && ['steer', 'steer-all'].includes(payload?.action)) {
+          const ids = payload.action === 'steer' ? [payload.id] : session.queue.map(item => item.id)
+          setSteerEcho({ id, ids })
+        }
+      }
+      const result = await sessionAction(id, action, payload)
+      if (result && result.id === id && Array.isArray(result.messages)) {
+        setFeed(previous => previous?.id && previous.id !== id ? previous
+          : applyEvent(previous?.id === id ? previous : null, { type: 'snapshot', data: result }))
+      }
       return true
     } catch (error) {
       const translated = error.code ? t(error.code) : ''
       onError(translated && translated !== error.code ? translated : error.message || t('request.failed'))
       return false
     } finally {
+      setSteerEcho(null)
       setPending(null)
     }
   }
@@ -559,12 +576,49 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const currentCapabilities = engineInfo?.capabilities
   const readOnly = capabilities.readOnly === true
   const needsEngine = blank && !engine
+  const agyArtifacts = session?.engine === 'agy' ? (session?.reviewArtifacts ?? noAgents) : noAgents
+  const canActAgyReview = ready && !busy && !pending && !readOnly
+  const sendAgyReviewPrompt = async text => {
+    if (!text || !ready || busy || pending || readOnly) throw new Error(t('request.failed'))
+    let failure = ''
+    const ok = await perform('prompt', { text }, message => { failure = message })
+    if (!ok) throw new Error(failure || t('request.failed'))
+    follow.setFollowing(true)
+    navigation.refreshHistory?.()
+    return true
+  }
+  const approveAgyArtifact = artifact => sendAgyReviewPrompt(buildAgyProceedText(artifact, t))
+  const feedbackAgyArtifact = (artifact, note) => sendAgyReviewPrompt(buildAgyFeedbackText(artifact, note, t))
+  const dismissAgyArtifact = artifact => {
+    if (!id || !artifact?.path) return
+    setDismissedReviews(current => ({
+      ...current,
+      [id]: { ...current[id], [artifact.path]: artifact.updatedAt },
+    }))
+    void sessionAction(id, 'dismiss-review', { dismissedAt: artifact.updatedAt }).catch(() => {})
+  }
+  agyReviewRef.current = { approve: approveAgyArtifact, sendFeedback: feedbackAgyArtifact }
+  const agyReviewControl = useMemo(() => ({
+    canAct: canActAgyReview,
+    busy,
+    readOnly,
+    approve: artifact => agyReviewRef.current.approve(artifact),
+    sendFeedback: (artifact, note) => agyReviewRef.current.sendFeedback(artifact, note),
+  }), [canActAgyReview, busy, readOnly])
+  useLayoutEffect(() => diffController?.bindTarget(diffId && diffCwd ? {
+    id: diffId,
+    cwd: diffCwd,
+    addReviewToInput: format => reviewInput.current(format),
+    ...(session?.engine === 'agy' ? { reviewArtifacts: agyArtifacts, reviewControl: agyReviewControl } : {}),
+  } : null),
+    [diffController, diffId, diffCwd, session?.engine, agyArtifacts, agyReviewControl])
   const commandKey = stagedCommand && `cmd.${stagedCommand}`
   const commandTitle = commandKey && t(commandKey)
   const stagedTitle = commandTitle === commandKey ? null : commandTitle
   const hasDraft = Boolean(draft.trim()) || attachments.length > 0 || Boolean(stagedCommand)
   const canSendPrompt = ready && !pending && hasDraft
-  const canSteer = busy && capabilities.steer === true
+  const steeringActive = Boolean(session?.steering) || Boolean(steerEcho && steerEcho.id === id)
+  const canSteer = busy && capabilities.steer === true && !steeringActive
   const canSteerDraft = canSteer && !stagedCommand && !attachments.length && !draft.trimStart().startsWith('/')
   const queue = session?.queue ?? noAgents
   const canSteerQueue = ready && !pending && !hasDraft && canSteer && queue.length > 0
@@ -767,12 +821,29 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     entries: pickerEntries, addItems, sessionId: id, disabled: readOnly || needsEngine || pending === 'prompt', t })
   const agents = session?.agents ?? noAgents
   const allMessages = session?.messages ?? noAgents
+  const activeSteerEcho = steerEcho ?? (session?.steering ? { id, ...session.steering } : null)
+  const waitingText = pendingSteerText(activeSteerEcho, session)
   const inputHistory = useMemo(() => sessionInputHistory(allMessages), [allMessages])
   const historyIndexRef = useRef(null)
   useEffect(() => { historyIndexRef.current = null }, [id, target.key])
   const visibleCount = visibleWindow.id === id ? visibleWindow.count : INITIAL_VISIBLE_MESSAGES
   const hiddenMessageCount = Math.max(0, allMessages.length - visibleCount)
   const visibleMessages = hiddenMessageCount > 0 ? allMessages.slice(hiddenMessageCount) : allMessages
+  const agyPlacement = useMemo(() => placeAgyReviewArtifacts(allMessages, agyArtifacts), [allMessages, agyArtifacts])
+  const agyFallbackArtifacts = useMemo(() => {
+    const hidden = []
+    for (const [messageIndex, items] of agyPlacement.byMessage.entries()) {
+      if (messageIndex < hiddenMessageCount) hidden.push(...items)
+    }
+    return [...hidden, ...agyPlacement.unplaced]
+  }, [agyPlacement, hiddenMessageCount])
+  const hasElicitations = !readOnly && (session?.elicitations?.length ?? 0) > 0
+  const agyPendingArtifacts = useMemo(() => pendingAgyReviewArtifacts(agyArtifacts, {
+    busy,
+    readOnly,
+    hasElicitations,
+    dismissed: id ? dismissedReviews[id] : undefined,
+  }), [agyArtifacts, busy, readOnly, hasElicitations, id, dismissedReviews])
   const turnItems = useMemo(() => transcriptTurnItems(allMessages, hiddenMessageCount), [allMessages, hiddenMessageCount])
 
   const jumpToTurn = useCallback(item => {
@@ -926,6 +997,9 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   expandedTools={activeExpandedTools} toggleExecution={toggleExecution} t={t} />}
                 <AssistantMessage message={message} labels={markdownLabels} fileMentions={fileMentions}
                   streaming={busy && isLastAssistant && !hasLiveActivity} />
+                {diffController && agyPlacement.byMessage.get(i)?.length > 0 && (
+                  <AgyArtifactCards artifacts={agyPlacement.byMessage.get(i)} onOpen={file => openFile(file.path)} t={t} />
+                )}
               </> : <>
                 <UserMessage text={message.text} structuredReply={Boolean(currentCapabilities?.structuredUserReply)} />
                 {message.attachments?.length > 0 && <Attachments items={message.attachments} t={t}
@@ -933,10 +1007,17 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               </>}
             </article>
           })}
+          {waitingText && <article className="dchat-message" data-role="user" aria-label={t('you')}>
+            <UserMessage text={waitingText} />
+            <span className="dchat-status" role="status"><StateDot state="ongoing" />{t('send.awaitingAgy')}</span>
+          </article>}
           {hasLiveActivity && <TranscriptActivity activity={activity} openFile={openFile} markdown={reasoningMarkdown} streaming={busy}
             expandedTools={activeExpandedTools} toggleExecution={toggleExecution} t={t} />}
           {busy && (TextShimmer ? <RunningStatus startTime={runStartedAt} paused={false} t={t} />
             : <span className="dchat-status" role="status">{t('chat.deepDiving')}</span>)}
+          {!busy && diffController && agyFallbackArtifacts.length > 0 && (
+            <AgyArtifactCards artifacts={agyFallbackArtifacts} onOpen={file => openFile(file.path)} t={t} />
+          )}
           {session?.stopReason === 'cancelled' && <span className="dchat-status" role="status">{t('cancelled')}</span>}
         </div></MarkdownDelegateProvider>
       </div>
@@ -1042,8 +1123,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           id: elicitation.id, action, ...(content !== undefined ? { content } : {}),
         })
         const plan = elicitationPlanReview(elicitation)
-        if (plan) return <DirectPlanReview key={elicitation.id} source={questionComposer} requestKey={elicitation.id}
+        if (plan) return <DirectPlanReview key={elicitation.id} source={questionComposer} sessionId={id} requestKey={elicitation.id}
           plan={plan} preview={planPreview} t={t} disabled={!ready || Boolean(pending)}
+          openSidebar={diffController && diffId && diffCwd ? () => diffController.openPlan(id, {
+            key: elicitation.id, title: plan.title || t('planReview.title'), markdown: plan.markdown,
+          }) : undefined}
+          autoOpen={Boolean(canAutoOpenPlan && diffId && diffCwd)}
           submit={(value, feedback) => submitElicitation('accept', planReviewContent(plan, value, feedback))} />
         const renderFallback = () => <div className="dchat-approvals">
           <ElicitationCard request={elicitation} t={t}
@@ -1059,10 +1144,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           fallbackT={t}
           fallback={renderFallback} />
       })}
-      {diffController && session?.reviewArtifacts?.length > 0 && <details className="dchat-agy-documents" open={session.reviewArtifacts.length === 1}>
-        <summary>{t('agy.reviewDocuments')}</summary>
-        {session.reviewArtifacts.map(file => <button type="button" key={file.path} onClick={() => openFile(file.path)}>{file.name}</button>)}
-      </details>}
+      {agyPendingArtifacts.length > 0 && <AgyPendingReviewCard
+        artifacts={agyPendingArtifacts}
+        sessionId={id}
+        onOpen={diffController ? file => openFile(file.path) : undefined}
+        autoOpen={Boolean(canAutoOpenPlan && diffId && diffCwd)}
+        onApprove={approveAgyArtifact}
+        onSubmitFeedback={feedbackAgyArtifact}
+        onDismiss={dismissAgyArtifact}
+        disabled={!ready || Boolean(pending)}
+        t={t} />}
       {session?.busy && session?.retry?.detail && <p role="status" className="dchat-retry">
         {session.retry.attempt && session.retry.maxAttempts
           ? t('session.retryingCount', { attempt: session.retry.attempt, max: session.retry.maxAttempts, detail: session.retry.detail })
@@ -1096,6 +1187,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           if (!ok) throw new Error('Queue action was not applied')
         }}
         fallback={<QueuedMessages queue={queue} canSteer={canSteer} disabled={!ready || Boolean(pending)}
+          activeSteerIds={session?.steering?.ids}
           change={(action, queuedId) => perform('queue', { action, id: queuedId })} t={t} />} />}
       {!needsEngine && !readOnly && (() => {
         const hasElicitations = (session?.elicitations?.length ?? 0) > 0
@@ -1310,7 +1402,8 @@ function McpStatusDialog({ id, close, t }) {
   </Modal>
 }
 
-function QueuedMessages({ queue, paused, busy, canSteer, disabled, change, t }) {
+function QueuedMessages({ queue, paused, busy, canSteer, disabled, activeSteerIds, change, t }) {
+  const lockedIds = activeSteerIds?.length ? new Set(activeSteerIds) : null
   return <section className="dchat-queue" aria-label={t('queue.title')}>
     <div className="dchat-queue-heading">
       <span>{t('queue.count', { count: queue.length })}</span>
@@ -1320,11 +1413,12 @@ function QueuedMessages({ queue, paused, busy, canSteer, disabled, change, t }) 
       {queue.map(item => {
         const text = [item.text, ...(item.attachments ?? []).map(file => file.name)].filter(Boolean).join(' · ')
         const steerable = canSteer && !item.attachments?.length && item.text?.trim() && !item.text.trimStart().startsWith('/')
+        const sending = lockedIds?.has(item.id)
         return <li key={item.id}>
           <span className="dchat-queue-text" title={text}>{text}</span>
           {steerable && <Button size="sm" disabled={disabled} title={t('send.steer')} aria-label={t('send.steer')}
             onClick={() => void change('steer', item.id)}><IconSendOutlineRegular size={14} /></Button>}
-          <Button size="sm" disabled={disabled} title={t('queue.remove')} aria-label={t('queue.remove')}
+          <Button size="sm" disabled={disabled || sending} title={t('queue.remove')} aria-label={t('queue.remove')}
             onClick={() => void change('remove', item.id)}><IconCloseOutlineRegular size={14} /></Button>
         </li>
       })}
@@ -1909,7 +2003,7 @@ function ToolLocations({ tool, openFile, t }) {
   }
   if (Array.isArray(tool.rawInput?.paths)) tool.rawInput.paths.forEach(path => add(path))
   for (const candidate of [
-    tool.rawInput?.input?.file_path, tool.rawInput?.file_path, tool.rawInput?.path,
+    tool.rawInput?.input?.file_path, tool.rawInput?.input?.notebook_path, tool.rawInput?.file_path, tool.rawInput?.path,
     tool.rawInput?.TargetFile, tool.rawInput?.AbsolutePath, tool.rawInput?.Path, tool.rawInput?.uri,
   ]) add(candidate)
   if (locations.size === 0) return null
@@ -1924,15 +2018,21 @@ function ToolLocations({ tool, openFile, t }) {
 
 function PermissionCard({ request, select, disabled, openFile, t }) {
   const { toolCall, options } = request
+  const diffLabels = useMemo(() => diffBlockLabels(t), [t])
+  const diffs = Array.isArray(toolCall.diffs) && toolCall.diffs.length ? toolCall.diffs : null
   const text = toolCall.content?.flatMap(item => {
     if (item.type === 'content' && item.content.type === 'text') return [item.content.text]
     return []
   }).join('\n')
-  const detail = text || (toolCall.rawInput != null ? JSON.stringify(toolCall.rawInput, null, 2) : '')
+  const reason = typeof toolCall.rawInput?.reason === 'string' && toolCall.rawInput.reason.trim()
+    ? toolCall.rawInput.reason.trim() : ''
+  const detail = !diffs ? (text || (toolCall.rawInput != null ? JSON.stringify(toolCall.rawInput, null, 2) : '')) : ''
   return <section className="dchat-approval" aria-label={t('permission.title')}>
     <h3>{t('permission.title')}</h3>
     <p>{toolCall.title || t('permission.tool')}</p>
     <ToolLocations tool={toolCall} openFile={openFile} t={t} />
+    {reason && <p className="dchat-approval-reason">{reason}</p>}
+    {diffs && <DiffBlock diffs={diffs} maxLines={12} labels={diffLabels} className="dchat-flow-diff" />}
     {detail && <pre>{detail}</pre>}
     <div className="dchat-approval-actions">
       {options.map(option => <Button key={option.optionId} size="sm" variant="outline" disabled={disabled}

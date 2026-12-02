@@ -313,6 +313,17 @@ export function configGroups(option) {
   return groups
 }
 
+export function pendingSteerText(echo, session) {
+  if (!echo || echo.id !== session?.id) return ''
+  if (echo.ids) {
+    const next = session.queue.find(item => echo.ids.includes(item.id))
+    return next?.text || next?.attachments?.map(file => file.name).join(', ') || ''
+  }
+  const confirmed = session.messages.slice(echo.start).some(message =>
+    message.role === 'user' && message.text === echo.text && !message.queueItemId)
+  return confirmed ? '' : echo.text
+}
+
 export function promptDelivery(busy, canSteer, preferred, alternate = false, hasQueue = false) {
   if (!busy) return hasQueue ? 'queue' : undefined
   if (!canSteer) return 'queue'

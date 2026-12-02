@@ -321,3 +321,99 @@
   width: calc(var(--document-zoom-width) * var(--dchat-document-zoom));
   --document-zoom-scale: var(--dchat-document-zoom);
 }
+
+.dchat-agy-sidebar-review {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-input-major, var(--dsw-alias-bg-module-platform));
+}
+
+.dchat-agy-sidebar-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.dchat-agy-sidebar-review-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 500;
+}
+
+.dchat-agy-sidebar-quote {
+  padding: 2px 6px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dchat-agy-sidebar-quote:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-agy-sidebar-quote:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dchat-agy-sidebar-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  max-height: 130px;
+  padding: 7px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 10px);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.dchat-agy-sidebar-input:focus {
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary, var(--dsw-alias-border-l1));
+}
+
+.dchat-agy-sidebar-review-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dchat-agy-sidebar-note {
+  flex: 1 1 120px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.dchat-agy-sidebar-note[role='alert'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dchat-agy-sidebar-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}

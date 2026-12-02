@@ -16,7 +16,7 @@ import {
   codexPlanConfirmationRequest, codexUserInputRequest, codexUserInputResponse,
 } from './elicitation.mjs'
 import { codexSessionTokens } from './persisted-metrics.mjs'
-import { appendExecutionText, claudeCommandResult, claudeToolActivity, codexCommandActivity, codexExecution, codexFileActivity, completeExecution } from './tool-activity.mjs'
+import { appendExecutionText, claudeCommandResult, claudeToolActivity, claudeToolResult, claudeToolTitle, codexCommandActivity, codexExecution, codexFileActivity, completeExecution } from './tool-activity.mjs'
 
 const MODELS = 'model'
 const EFFORT = 'reasoning_effort'
@@ -1364,9 +1364,10 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
           decision(false)
           return
         }
+        const activity = claudeToolActivity(request.tool_name, request.input)
         const rawInput = { tool: request.tool_name, input: request.input, reason: request.decision_reason }
-        const title = request.input?.command ?? request.input?.file_path ?? request.title ?? request.tool_name
-        approvals.ask(request_id, { title, rawInput }, decision)
+        const title = request.input?.command ?? request.input?.file_path ?? request.input?.notebook_path ?? request.title ?? request.tool_name
+        approvals.ask(request_id, { title, ...activity, rawInput }, decision)
       } else if (request?.subtype === 'elicitation') {
         if (!turn || turn.cancelled || turn.finished) {
           response({ action: 'decline' })
@@ -1441,22 +1442,56 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
     if (turn.cancelled) return
     if (message.type === 'stream_event') {
       const event = message.event
-      if (event?.type === 'message_start') turn.streamed.clear()
+      if (event?.type === 'message_start') {
+        turn.streamed.clear()
+        turn.streamingBlocks?.clear()
+        turn.streamedText = ''
+        turn.streamedThinking = ''
+      }
       const block = event?.content_block
-      if (event?.type === 'content_block_start' && block?.type === 'tool_use' && block.id && !turn.items.has(block.id)) {
-        turn.items.set(block.id, block)
-        publish({
-          sessionUpdate: 'tool_call', toolCallId: block.id, title: block.name, status: 'in_progress',
-          ...claudeToolActivity(block.name, block.input),
-        })
+      if (event?.type === 'content_block_start' && block?.type === 'tool_use' && block.id) {
+        if (event.index !== undefined) {
+          (turn.streamingBlocks ??= new Map()).set(event.index, { block: { ...block }, json: '' })
+        }
+        if (!turn.items.has(block.id)) {
+          turn.items.set(block.id, block)
+          publish({
+            sessionUpdate: 'tool_call', toolCallId: block.id, title: claudeToolTitle(block.name, block.input), status: 'in_progress',
+            ...claudeToolActivity(block.name, block.input),
+          })
+        }
+      }
+      if (event?.type === 'content_block_delta' && event.delta?.type === 'input_json_delta' && typeof event.delta.partial_json === 'string') {
+        const streaming = turn.streamingBlocks?.get(event.index)
+        if (streaming && streaming.json.length < 256 * 1024) streaming.json += event.delta.partial_json
+      }
+      if (event?.type === 'content_block_stop' && turn.streamingBlocks?.has(event.index)) {
+        const streaming = turn.streamingBlocks.get(event.index)
+        turn.streamingBlocks.delete(event.index)
+        if (streaming?.json) {
+          try {
+            const parsed = JSON.parse(streaming.json)
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const updated = { ...streaming.block, input: parsed }
+              turn.items.set(updated.id, updated)
+              publish({
+                sessionUpdate: 'tool_call_update', toolCallId: updated.id,
+                title: claudeToolTitle(updated.name, parsed),
+                ...claudeToolActivity(updated.name, parsed),
+              })
+            }
+          } catch { /* Incomplete partial JSON will still resolve on the assistant frame. */ }
+        }
       }
       if (event?.delta?.type === 'text_delta' && event.delta.text) {
         turn.streamed.add(event.index ?? 'text')
+        turn.streamedText = (turn.streamedText ?? '') + event.delta.text
         turn.hasText = true
         update('agent_message_chunk', event.delta.text)
       }
       if (event?.delta?.type === 'thinking_delta' && event.delta.thinking) {
         turn.streamed.add(event.index ?? 'thinking')
+        turn.streamedThinking = (turn.streamedThinking ?? '') + event.delta.thinking
         update('agent_thought_chunk', event.delta.thinking)
       }
     } else if (message.type === 'assistant' && message.error) {
@@ -1469,19 +1504,26 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
         turn.contextRequest = message.message
       }
       for (const [index, block] of (message.message?.content ?? []).entries()) {
-        if (turn.streamed.has(index) || turn.streamed.has(block.type)) continue
+        if (block.type !== 'tool_use' && (turn.streamed.has(index) || turn.streamed.has(block.type))) continue
         if (block.type === 'text' && block.text) {
+          if (turn.streamedText && turn.streamedText.includes(block.text)) continue
           turn.hasText = true
           update('agent_message_chunk', block.text)
         }
-        if (block.type === 'thinking') update('agent_thought_chunk', block.thinking)
+        if (block.type === 'thinking' && block.thinking) {
+          if (turn.streamedThinking && turn.streamedThinking.includes(block.thinking)) continue
+          update('agent_thought_chunk', block.thinking)
+        }
         if (block.type === 'tool_use' && block.id) {
-          const started = turn.items.has(block.id)
-          turn.items.set(block.id, block)
+          const previous = turn.items.get(block.id)
+          const started = Boolean(previous)
+          const input = block.input && Object.keys(block.input).length ? block.input : (previous?.input ?? block.input)
+          const merged = { ...block, input }
+          turn.items.set(block.id, merged)
           publish({
             sessionUpdate: started ? 'tool_call_update' : 'tool_call',
-            toolCallId: block.id, title: block.name, ...(started ? {} : { status: 'in_progress' }),
-            ...claudeToolActivity(block.name, block.input),
+            toolCallId: block.id, title: claudeToolTitle(merged.name, input), ...(started ? {} : { status: 'in_progress' }),
+            ...claudeToolActivity(merged.name, input),
           })
           if (block.name === 'TodoWrite' && Array.isArray(block.input?.todos)) {
             publish({
@@ -1506,12 +1548,16 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
           turn.planFile = tool.input.file_path
         }
         if (claudeAgentTools.has(tool.name)) onAgentToolResult(block, message.tool_use_result, tool)
-        const execution = completeExecution(claudeToolActivity(tool.name, tool.input).execution,
-          claudeCommandResult(tool.name, block, result))
+        const activity = claudeToolActivity(tool.name, tool.input)
+        const execution = activity.kind === 'execute'
+          ? completeExecution(activity.execution, claudeCommandResult(tool.name, block, result))
+          : undefined
+        const details = activity.kind === 'execute' ? {} : claudeToolResult(tool.name, tool.input, block, result)
         publish({
           sessionUpdate: 'tool_call_update', toolCallId: block.tool_use_id,
           status: block.is_error ? 'failed' : 'completed',
           ...(execution ? { execution } : {}),
+          ...details,
         })
       }
     }

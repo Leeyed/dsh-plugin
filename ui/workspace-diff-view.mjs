@@ -24,6 +24,24 @@ export function createWorkspaceDiffController() {
       if (!id || target?.id !== id || typeof requested?.path !== 'string' || !requested.path) return
       publish({ ...snapshot, view: 'files', open: true, file: { id, cwd: target.cwd, requested } })
     },
+    openPlan(id, plan) {
+      const target = snapshot.target
+      if (!id || target?.id !== id || typeof plan?.markdown !== 'string' || !plan.markdown.trim()) return
+      publish({
+        ...snapshot,
+        view: 'plan',
+        open: true,
+        file: {
+          id,
+          cwd: target.cwd,
+          requested: {
+            planKey: String(plan.key || 'plan'),
+            title: typeof plan.title === 'string' ? plan.title : '',
+            markdown: plan.markdown,
+          },
+        },
+      })
+    },
     close() { if (snapshot.open) publish({ ...snapshot, open: false }) },
     addReviewToInput(target, format) {
       return target === snapshot.target && target?.addReviewToInput?.(format) === true

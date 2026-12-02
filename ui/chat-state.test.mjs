@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   accountChoiceLabel, composerAccount, applyEvent, attachmentIssue, attachmentKind, buildElicitationContent, canUseNativeQuestionComposer, hasDraggedFiles, configGroups, createEngineCatalog, createSession, deleteSession, elicitationQuestions, engineLabel, fileUriReference, fromNativeQuestionAnswer, inlineFileReference,
-  listEngines, markdownFileReference, nativeApprovalDetail, nativeQuestionsToSchema, normalizeMarkdownFileUrls, previewAttachment, previewFile, projectActivity, promptDelivery, resolvePreviewChoice, schemaContentToNativeQuestionAnswer, stageCommand, toNativeQuestionItems,
+  listEngines, markdownFileReference, nativeApprovalDetail, nativeQuestionsToSchema, normalizeMarkdownFileUrls, previewAttachment, previewFile, projectActivity, pendingSteerText, promptDelivery, resolvePreviewChoice, schemaContentToNativeQuestionAnswer, stageCommand, toNativeQuestionItems,
 } from './chat-state.mjs'
 
 const update = (sessionUpdate, fields) => ({ update: { sessionUpdate, ...fields } })
@@ -450,4 +450,24 @@ test('elicitationQuestions groups paired _other fields and buildElicitationConte
   assert.equal(streaming.retry, null)
   const clearedSession = applyEvent(errSession, { type: 'snapshot', data: { id: 's1', messages: [] } })
   assert.equal(clearedSession.error, '')
+})
+
+test('pending AGY follow-up survives assistant output until a new matching user message arrives', () => {
+  const user = { role: 'user', text: 'again' }
+  const session = { id: 'a', messages: [user, { role: 'assistant', text: 'reply' }] }
+  const echo = { id: 'a', start: 1, text: 'again' }
+  assert.equal(pendingSteerText(echo, session), 'again')
+  assert.equal(pendingSteerText(echo, { ...session, id: 'b' }), '')
+  session.messages.push(user)
+  assert.equal(pendingSteerText(echo, session), '')
+})
+
+test('pending queued follow-up advances as queue items are acknowledged', () => {
+  const session = { id: 'a', queue: [{ id: '1', text: 'one' }, { id: '2', text: 'two' }] }
+  const echo = { id: 'a', ids: ['1', '2'] }
+  assert.equal(pendingSteerText(echo, session), 'one')
+  session.queue.shift()
+  assert.equal(pendingSteerText(echo, session), 'two')
+  session.queue.shift()
+  assert.equal(pendingSteerText(echo, session), '')
 })

@@ -68,6 +68,8 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
         return startAgy(args)
       },inspect:id==='codex'?async()=>{readAttempts++;return {commands:[{name:'review'}],options:[],capabilities:{image:true}}}:undefined,
         composerVersion:id==='agy'?agy.composerVersion:undefined,
+        reviewArtifacts:id==='agy'?agy.reviewArtifacts:undefined,
+        lastUserInputAt:id==='agy'?agy.lastUserInputAt:undefined,
         resolvePrompt:id==='codex'?({text,attachmentCount,adapter})=>{
           let cmd; try{cmd=parseCodexCommand(text,attachmentCount)}catch(e){throw Object.assign(Error(e.message),{status:400})}
           if(cmd?.name==='goal'&&adapter&&!adapter.capabilities?.goal) throw Object.assign(Error('Codex goals are disabled for this conversation'),{status:409})
@@ -704,5 +706,54 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     assert.equal(recovering.error,undefined)
     const record=JSON.parse(await readFile(join(dir,'direct-chat',s.data.id+'.json'),'utf8'))
     assert.equal(record.lastError,undefined)
+  })
+
+  await t.test('AGY review artifacts report metadata, clear pending on dismiss-review, and stay accessible', async t => {
+    const oldHome=process.env.HOME
+    process.env.HOME=dir
+    t.after(()=>{
+      if (oldHome===undefined) delete process.env.HOME
+      else process.env.HOME=oldHome
+    })
+    const remoteId='11111111-2222-4333-8444-555555555555'
+    const brain=join(dir,'.gemini','antigravity-cli','brain',remoteId)
+    await mkdir(brain,{recursive:true})
+    await writeFile(join(brain,'implementation_plan.md'),'# Plan Title\n\n1. Step one.')
+    await writeFile(join(brain,'implementation_plan.md.metadata.json'),JSON.stringify({
+      userFacing:true,
+      requestFeedback:true,
+      summary:'Short plan summary',
+      artifactType:'ARTIFACT_TYPE_IMPLEMENTATION_PLAN',
+    }))
+    const host=mount()
+    t.after(()=>host.dispose())
+    const created=await host.call('POST','',{engine:'agy',cwd:dir})
+    const sid='/'+created.data.id
+    const stored=JSON.parse(await readFile(join(dir,'direct-chat',created.data.id+'.json'),'utf8'))
+    stored.remoteId=remoteId
+    stored.messages=[{role:'assistant',text:'Please review the plan.'}]
+    await writeFile(join(dir,'direct-chat',created.data.id+'.json'),JSON.stringify(stored))
+    host.dispose()
+
+    const reloaded=mount()
+    t.after(()=>reloaded.dispose())
+    const statusStream=await reloaded.call('GET','/api/direct-chat/status')
+    t.after(()=>statusStream.emit('close'))
+    const latestStatus=()=>JSON.parse(statusStream.chunks.filter(c=>c.startsWith('data: ')).at(-1).slice(6)).sessions
+    const initialAttention=latestStatus().find(item=>item.id===created.data.id)
+    assert.equal(initialAttention?.state,'attention')
+    assert.deepEqual(initialAttention?.elicitations,[{id:`review:${join(brain,'implementation_plan.md')}`,kind:'plan-review'}])
+    const snap=(await reloaded.call('GET',sid)).data
+    assert.equal(snap.reviewArtifacts.length,1)
+    assert.equal(snap.reviewArtifacts[0].title,'Plan Title')
+    assert.equal(snap.reviewArtifacts[0].summary,'Short plan summary')
+    assert.equal(snap.reviewArtifacts[0].artifactType,'ARTIFACT_TYPE_IMPLEMENTATION_PLAN')
+    assert.equal(snap.reviewArtifacts[0].pending,true)
+
+    assert.equal((await reloaded.call('POST',sid+'/dismiss-review',{dismissedAt:snap.reviewArtifacts[0].updatedAt})).status,200)
+    assert.equal(latestStatus().find(item=>item.id===created.data.id),undefined)
+    const afterDismiss=(await reloaded.call('GET',sid)).data
+    assert.equal(afterDismiss.reviewArtifacts.length,1)
+    assert.equal(afterDismiss.reviewArtifacts[0].pending,false)
   })
 })
