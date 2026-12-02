@@ -356,9 +356,7 @@ export function WorkspaceDiffPane({
       default: return <><FileTypeIcon path={details.requested?.path || ''} size={14} />{title}</>
     }
   }
-  const renderTab = tab => {
-    const details = detailsFor(tab.id)
-    const paneId = findTabPane(dockLayout, tab.id).id
+  const renderTabBody = (tab, details, paneId) => {
     switch (tab.kind) {
       case GUIDE_KIND:
         return <GuideBody useTabInfo={() => ({ tab: { actions: {
@@ -399,6 +397,11 @@ export function WorkspaceDiffPane({
       default:
         return null
     }
+  }
+  const renderTab = tab => {
+    const details = detailsFor(tab.id)
+    const paneId = findTabPane(dockLayout, tab.id).id
+    return <div className={panelStyles.tabBody} data-sidebar-right-tab={tab.id}>{renderTabBody(tab, details, paneId)}</div>
   }
 
   return <aside ref={panelRef} id="dchat-workspace-diff" className={panelStyles.panel + ' dchat-diff-pane'}

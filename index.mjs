@@ -1945,7 +1945,8 @@ export function apply(ctx, config = {}) {
     return { id, engine, title, cwd, messages, nativeConflict:Boolean(s.nativeConflict), options:visibleOptions, account:sessionAccount(s), canFork:canFork(s.record) && !isArchived(s.record), historyNotice:s.record.historyNotice, createdAt:s.record.createdAt, updatedAt:s.record.updatedAt, archived:isArchived(s.record), metrics:s.record.metrics || {}, agents:agentList(s), parentId:s.record.parentId,
       ...(engine === 'agy' ? {reviewArtifacts:s.reviewArtifacts ??= reviewArtifacts(s.record)} : {}),
       ...(engine === 'agy' && s.steering?.echo ? {steering:s.steering.echo} : {}),
-      ...(s.record.lastError ? { error: s.record.lastError } : {}),
+      ...(s.openError ? { error: s.openError, ...(s.openErrorCode ? { errorCode: s.openErrorCode } : {}) }
+        : s.record.lastError ? { error: s.record.lastError } : {}),
       ...(s.busy && s.retryNotice ? { retry: s.retryNotice } : {}),
       capabilities:{...(view?.capabilities ?? s.record.capabilitiesMedia),readOnly:s.record.resumable===false || isArchived(s.record),parallel:s.record.resumable!==false && !s.record.parentId && messages.length>0,steer:typeof s.adapter?.steer === 'function'},
       busy: s.busy, runStartedAt: s.busy ? (s.turnStartedAt ?? undefined) : undefined, permissions: [...s.permissions.values()], elicitations: [...s.elicitations.values()], updates, queue:s.record.queue, queuePaused:s.queuePaused }
@@ -2070,6 +2071,8 @@ export function apply(ctx, config = {}) {
     requireWritable(s)
     if (s.adapter) return s.adapter
     if (!s.opening) {
+      s.openError = undefined
+      s.openErrorCode = undefined
       s.opening = (async () => {
         const r = s.record
         const definition = engines.get(r.engine)
@@ -2085,6 +2088,8 @@ export function apply(ctx, config = {}) {
         s.adapter = adapter
         s.adapterLaunch=launch
         s.view = undefined
+        s.openError = undefined
+        s.openErrorCode = undefined
         save(s)
         return adapter
       })().finally(() => { s.opening = null })
@@ -3570,7 +3575,14 @@ export function apply(ctx, config = {}) {
         open(s).then(()=>{
           broadcast(s,'snapshot',snapshot(s))
           scheduleRelease(s)
-        }).catch(error=>broadcast(s,'error',{message:error.message}))
+        }).catch(error=>{
+          // Keep the reason on the live session so a reconnect shows it instead
+          // of looping on “Connecting…” with no explanation.
+          s.openError=typeof error?.message==='string'&&error.message?error.message:'Request failed'
+          s.openErrorCode=typeof error?.code==='string'?error.code:undefined
+          broadcast(s,'snapshot',snapshot(s))
+          broadcast(s,'error',{message:s.openError,...(s.openErrorCode?{code:s.openErrorCode}:{})})
+        })
       }
       const timer = setInterval(() => res.write(': heartbeat\n\n'), 20000)
       if (!s.indexTimer) s.indexTimer=setInterval(()=>{
@@ -3691,7 +3703,9 @@ export function apply(ctx, config = {}) {
     const unregister = ctx.webServer.register({kind:'prefix',path:'/api/direct-chat',handler:(req,res) =>
       handle(req,res).catch(err => {
         if (!res.headersSent) {
-          const exposeCode = typeof err.code === 'string' && /^[a-z][a-z0-9_]*$/.test(err.code) && err.status >= 400 && err.status < 500
+          const localizedCode = err.code === 'agy_unreachable' || err.code === 'agy_cli_missing'
+          const exposeCode = typeof err.code === 'string' && /^[a-z][a-z0-9_]*$/.test(err.code) &&
+            ((err.status >= 400 && err.status < 500) || localizedCode)
           json(res, err.status || 500, { error: err.message, message: err.message, ...(exposeCode ? { code: err.code } : {}) })
         } else res.end()
       })

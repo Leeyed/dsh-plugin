@@ -694,7 +694,16 @@ function applyEvent(session, { type, data }) {
     case "done":
       return { ...session, busy: false, runStartedAt: void 0, retry: null, permissions: [], elicitations: [], stopReason: data.stopReason };
     case "error":
-      return { ...session, busy: false, runStartedAt: void 0, retry: null, permissions: [], elicitations: [], error: data.message };
+      return {
+        ...session,
+        busy: false,
+        runStartedAt: void 0,
+        retry: null,
+        permissions: [],
+        elicitations: [],
+        error: data.message,
+        errorCode: typeof data.code === "string" ? data.code : void 0
+      };
     case "message": {
       const { index: index2, message, clearActivity } = data;
       if (!Number.isInteger(index2) || index2 < 0 || index2 > session.messages.length) return session;
@@ -10064,9 +10073,7 @@ function WorkspaceDiffPane({
         ] });
     }
   };
-  const renderTab = (tab) => {
-    const details = detailsFor(tab.id);
-    const paneId2 = (0, import_dsh_client_ui_dockkit4.findTabPane)(dockLayout, tab.id).id;
+  const renderTabBody = (tab, details, paneId2) => {
     switch (tab.kind) {
       case GUIDE_KIND:
         return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
@@ -10143,6 +10150,11 @@ function WorkspaceDiffPane({
       default:
         return null;
     }
+  };
+  const renderTab = (tab) => {
+    const details = detailsFor(tab.id);
+    const paneId2 = (0, import_dsh_client_ui_dockkit4.findTabPane)(dockLayout, tab.id).id;
+    return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: SidebarRight_default.tabBody, "data-sidebar-right-tab": tab.id, children: renderTabBody(tab, details, paneId2) });
   };
   return /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
     "aside",
@@ -22101,6 +22113,12 @@ function NativeHistoryPreview({ id, close, t }) {
     }
   );
 }
+function localizeError(t, value, code) {
+  if (typeof value !== "string" || !value) return "";
+  const key = typeof code === "string" && code ? code : value;
+  const translated = t(key);
+  return translated === key ? value : translated;
+}
 function NativePreviewMessage({ message, t }) {
   const { text, role, thought, tools } = message;
   return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("article", { className: "dchat-native-preview-message", "aria-label": t(role === "user" ? "you" : "nativeSync.assistant"), children: [
@@ -22553,6 +22571,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const reasoningMarkdown = (0, import_react49.useMemo)(() => ({ labels: markdownLabels, fileMentions }), [markdownLabels, fileMentions]);
   const planPreview = { ...reasoningMarkdown, openFile: openMarkdownFile, openExternalLink: openMarkdownExternalLink };
   const connectionError = preparation?.error || (connection === "disconnected" ? t("disconnected") : "");
+  const sessionError = localizeError(t, session?.error, session?.errorCode);
+  const openFailure = session?.errorCode ? sessionError : "";
   const configOptions = (0, import_react49.useMemo)(
     () => Array.isArray(session?.options) ? session.options.filter((item) => item?.type === "select" && configGroups(item).length > 0) : [],
     [session?.options]
@@ -23071,9 +23091,9 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         }
       ),
       session?.busy && session?.retry?.detail && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { role: "status", className: "dchat-retry", children: session.retry.attempt && session.retry.maxAttempts ? t("session.retryingCount", { attempt: session.retry.attempt, max: session.retry.maxAttempts, detail: session.retry.detail }) : t("session.retrying", { detail: session.retry.detail }) }),
-      (error || sendError || session?.error || invalidEvent) && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { role: "alert", className: "dchat-error", children: error || sendError || session?.error || t("stream.invalid") }),
-      connectionError && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-connection dchat-error", role: "alert", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: connectionError }),
+      (error || sendError || sessionError && !openFailure || invalidEvent) && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { role: "alert", className: "dchat-error", children: error || sendError || sessionError || t("stream.invalid") }),
+      (connectionError || openFailure) && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-connection dchat-error", role: "alert", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: connectionError || openFailure }),
         /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: () => {
           if (id) setConnectAttempt((value) => value + 1);
           else setPrepareAttempt((value) => value + 1);
@@ -26135,6 +26155,8 @@ var en4 = {
   "queue_sending": "This message is being sent and cannot be changed.",
   "queue_no_longer_pending": "This message is no longer queued.",
   "request.failed": "Request failed",
+  agy_unreachable: "Cannot reach Antigravity. Check your network or proxy settings, then reconnect.",
+  agy_cli_missing: "The Antigravity CLI (agy) was not found. Install it or add it to PATH.",
   "session.retrying": "Retrying \xB7 {detail}",
   "session.retryingCount": "Retrying ({attempt}/{max}) \xB7 {detail}",
   "stream.invalid": "Invalid conversation event",
@@ -26559,6 +26581,8 @@ var zh4 = {
   "queue_sending": "\u8FD9\u6761\u6D88\u606F\u6B63\u5728\u53D1\u9001\uFF0C\u6682\u65F6\u65E0\u6CD5\u4FEE\u6539\u3002",
   "queue_no_longer_pending": "\u8FD9\u6761\u6D88\u606F\u5DF2\u4E0D\u5728\u961F\u5217\u4E2D\u3002",
   "request.failed": "\u8BF7\u6C42\u5931\u8D25",
+  agy_unreachable: "\u65E0\u6CD5\u8FDE\u63A5 Antigravity\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u6216\u4EE3\u7406\u8BBE\u7F6E\u540E\u91CD\u65B0\u8FDE\u63A5\u3002",
+  agy_cli_missing: "\u672A\u627E\u5230 Antigravity CLI (agy)\u3002\u8BF7\u5B89\u88C5\u5B83\u6216\u5C06\u5176\u52A0\u5165 PATH\u3002",
   "session.retrying": "\u6B63\u5728\u91CD\u8BD5 \xB7 {detail}",
   "session.retryingCount": "\u6B63\u5728\u91CD\u8BD5 ({attempt}/{max}) \xB7 {detail}",
   "stream.invalid": "\u6536\u5230\u65E0\u6548\u7684\u4F1A\u8BDD\u4E8B\u4EF6",

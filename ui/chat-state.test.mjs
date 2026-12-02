@@ -40,6 +40,17 @@ test('a reconnect replaces partial output before appending later chunks', () => 
   assert.equal(finished.busy, false)
 })
 
+test('connection failures keep their localizable code until a snapshot clears it', () => {
+  const base = applyEvent(null, snapshot({ messages: [] }))
+  const failed = applyEvent(base, { type: 'error', data: { message: 'Cannot reach Antigravity.', code: 'agy_unreachable' } })
+  assert.equal(failed.errorCode, 'agy_unreachable')
+  const restored = applyEvent(failed, snapshot({ messages: [], error: 'Cannot reach Antigravity.', errorCode: 'agy_unreachable' }))
+  assert.equal(restored.errorCode, 'agy_unreachable')
+  const recovered = applyEvent(restored, snapshot({ messages: [] }))
+  assert.equal(recovered.errorCode, undefined)
+  assert.equal(applyEvent(restored, { type: 'error', data: { message: 'Other failure' } }).errorCode, undefined)
+})
+
 test('permissions from a snapshot and live events resolve by tool call ID', () => {
   const first = { toolCall: { toolCallId: 'a' } }
   const second = { toolCall: { toolCallId: 'b' }, options: [{ optionId: 'allow' }] }

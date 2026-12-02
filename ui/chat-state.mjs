@@ -370,7 +370,8 @@ export function applyEvent(session, { type, data }) {
     case 'done':
       return { ...session, busy: false, runStartedAt: undefined, retry: null, permissions: [], elicitations: [], stopReason: data.stopReason }
     case 'error':
-      return { ...session, busy: false, runStartedAt: undefined, retry: null, permissions: [], elicitations: [], error: data.message }
+      return { ...session, busy: false, runStartedAt: undefined, retry: null, permissions: [], elicitations: [],
+        error: data.message, errorCode: typeof data.code === 'string' ? data.code : undefined }
     case 'message': {
       const { index, message, clearActivity } = data
       if (!Number.isInteger(index) || index < 0 || index > session.messages.length) return session

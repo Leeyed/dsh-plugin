@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const { createReadStream, existsSync, writeSync } = require('node:fs');
 const { createInterface } = require('node:readline');
 assert.deepEqual(process.argv.slice(2), ['acp']);
+if (process.env.DSH_TEST_AGY_EXIT) process.exit(Number(process.env.DSH_TEST_AGY_EXIT) || 1);
 
 let sessionId;
 let promptId;
@@ -71,6 +72,10 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
     case 'initialize':
       assert.equal(params.protocolVersion, 1);
       assert.deepEqual(params.clientCapabilities, { elicitation: { form: {} } });
+      if (process.env.DSH_TEST_AGY_RPC_ERROR) {
+        send({ id, error: { code: -32603, message: process.env.DSH_TEST_AGY_RPC_ERROR } });
+        break;
+      }
       send({ id, result: {
         protocolVersion: 1,
         agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: true },
@@ -277,6 +282,25 @@ test('new sessions use Flash Low and publish dependent options in configuration 
   assert.deepEqual(session.options, finalOptions);
   assert.equal(result.stopReason, 'end_turn');
   assert.ok(updates.some(params => params.update.sessionUpdate === 'config_option_update'));
+});
+
+test('startup reports an unreachable CLI when AGY exits before the handshake', { timeout: 5_000 }, async t => {
+  process.env.DSH_TEST_AGY_EXIT = '1';
+  t.after(() => { delete process.env.DSH_TEST_AGY_EXIT; });
+  await assert.rejects(startAgy({ cwd, signal: t.signal, emit() {} }), error => {
+    assert.equal(error.code, 'agy_unreachable');
+    assert.match(error.message, /network or proxy/);
+    return true;
+  });
+});
+
+test('startup maps a network failure reported by AGY ACP to an unreachable CLI', { timeout: 5_000 }, async t => {
+  process.env.DSH_TEST_AGY_RPC_ERROR = 'fetch failed: getaddrinfo ENOTFOUND';
+  t.after(() => { delete process.env.DSH_TEST_AGY_RPC_ERROR; });
+  await assert.rejects(startAgy({ cwd, signal: t.signal, emit() {} }), error => {
+    assert.equal(error.code, 'agy_unreachable');
+    return true;
+  });
 });
 
 test('new sessions preserve the permission mode returned by AGY ACP', { timeout: 5_000 }, async t => {

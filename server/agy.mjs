@@ -11,6 +11,40 @@ const forkUnavailable = () => Object.assign(new Error('Antigravity ACP does not 
   status: 409, code: 'AGY_FORK_UNAVAILABLE',
 });
 
+// ACP runs as a local process, but every handshake needs Google's services. When
+// the network or proxy is down the CLI either stalls or exits during startup, so
+// surface an actionable error instead of a raw transport failure.
+const connectivityCodes = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
+  'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'EPIPE',
+]);
+const connectivityMessage = /\b(?:enotfound|eai_again|econnrefused|econnreset|etimedout|enetunreach|ehostunreach|enetdown|fetch failed|network|proxy|socket hang up|connect(?:ion)? (?:timed out|refused|reset)|dns|getaddrinfo|tls handshake|certificate)\b/i;
+
+const unreachable = cause => Object.assign(
+  new Error('Cannot reach Antigravity. Check your network or proxy settings, then reconnect.'),
+  { status: 503, code: 'agy_unreachable', cause },
+);
+const cliMissing = cause => Object.assign(
+  new Error('The Antigravity CLI (agy) was not found. Install it or add it to PATH.'),
+  { status: 503, code: 'agy_cli_missing', cause },
+);
+
+function isConnectivityFailure(error) {
+  if (!error) return false;
+  if (connectivityCodes.has(error.code)) return true;
+  return connectivityMessage.test(typeof error.message === 'string' ? error.message : '');
+}
+
+function startupFailure(error) {
+  if (error?.code === 'agy_unreachable' || error?.code === 'agy_cli_missing') return error;
+  if (error?.code === 'ENOENT') return cliMissing(error);
+  if (error?.agyTimeout || isConnectivityFailure(error)) return unreachable(error);
+  // The ACP process exiting during startup is usually a failed network/auth
+  // preflight; keep genuine protocol errors untouched.
+  if (/^AGY ACP exited\b/.test(error?.message ?? '')) return unreachable(error);
+  return error;
+}
+
 function unwrapUserPrompt(text) {
   if (typeof text !== 'string') return '';
   const match = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(text);
@@ -196,7 +230,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     return new Promise((resolve, reject) => {
       const timer = timeout && setTimeout(() => {
         pending.delete(id);
-        reject(new Error(`AGY ACP timed out during ${method}`));
+        reject(Object.assign(new Error(`AGY ACP timed out during ${method}`), { agyTimeout: true, method }));
       }, timeout).unref();
       pending.set(id, { resolve, reject, timer });
       send({ id, method, params });
@@ -606,6 +640,6 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     return { id: sessionId, get options() { return options; }, capabilities, prompt, steer, configure, approve, elicit, cancel, close };
   } catch (error) {
     await close().catch(() => {});
-    throw error;
+    throw startupFailure(error);
   }
 }

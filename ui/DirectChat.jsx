@@ -305,6 +305,13 @@ function NativeHistoryPreview({ id, close, t }) {
   </Modal>
 }
 
+function localizeError(t, value, code) {
+  if (typeof value !== 'string' || !value) return ''
+  const key = typeof code === 'string' && code ? code : value
+  const translated = t(key)
+  return translated === key ? value : translated
+}
+
 function NativePreviewMessage({ message, t }) {
   const { text, role, thought, tools } = message
   return <article className="dchat-native-preview-message" aria-label={t(role === 'user' ? 'you' : 'nativeSync.assistant')}>
@@ -749,6 +756,10 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const reasoningMarkdown = useMemo(() => ({ labels: markdownLabels, fileMentions }), [markdownLabels, fileMentions])
   const planPreview = { ...reasoningMarkdown, openFile: openMarkdownFile, openExternalLink: openMarkdownExternalLink }
   const connectionError = preparation?.error || (connection === 'disconnected' ? t('disconnected') : '')
+  const sessionError = localizeError(t, session?.error, session?.errorCode)
+  // A failed open keeps the event stream alive, so surface it with the same
+  // reconnect affordance as a dropped stream.
+  const openFailure = session?.errorCode ? sessionError : ''
   const configOptions = useMemo(() =>
     Array.isArray(session?.options) ? session.options.filter(item => item?.type === 'select' && configGroups(item).length > 0) : [],
   [session?.options])
@@ -1159,11 +1170,11 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           ? t('session.retryingCount', { attempt: session.retry.attempt, max: session.retry.maxAttempts, detail: session.retry.detail })
           : t('session.retrying', { detail: session.retry.detail })}
       </p>}
-      {(error || sendError || session?.error || invalidEvent) && <p role="alert" className="dchat-error">
-        {error || sendError || session?.error || t('stream.invalid')}
+      {(error || sendError || (sessionError && !openFailure) || invalidEvent) && <p role="alert" className="dchat-error">
+        {error || sendError || sessionError || t('stream.invalid')}
       </p>}
-      {connectionError && <div className="dchat-connection dchat-error" role="alert">
-        <span>{connectionError}</span>
+      {(connectionError || openFailure) && <div className="dchat-connection dchat-error" role="alert">
+        <span>{connectionError || openFailure}</span>
         <Button size="sm" onClick={() => {
           if (id) setConnectAttempt(value => value + 1)
           else setPrepareAttempt(value => value + 1)
