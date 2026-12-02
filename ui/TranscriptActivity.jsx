@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  DisclosureRow, IconApiOutlineRegular, IconBrowseOutlineRegular, IconChecklistOutlineRegular,
+  DiffBlock, DisclosureRow, IconApiOutlineRegular, IconBrowseOutlineRegular, IconChecklistOutlineRegular,
   IconEditOutlineRegular, IconFolderOpenRegular, IconGlobeOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular, IconThinkOutlineRegular,
-  IconTrashOutlineRegular, MarkdownText, Tag, TerminalBlock,
+  IconTrashOutlineRegular, languageForPath, MarkdownText, ReadBlock, SearchBlock, Tag, TerminalBlock, diffTotals,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { elicitationQuestions, fileUriReference, normalizeMarkdownFileUrls } from './chat-state.mjs'
 
@@ -17,11 +17,55 @@ export const toolIcons = {
   execute: IconApiOutlineRegular,
 }
 
+export function codeToolbarLabels(t) {
+  return { codeLabel: t('codeBlock.title'), wrapLabel: t('codeBlock.wrap'), unwrapLabel: t('codeBlock.unwrap') }
+}
+
+export function diffBlockLabels(t) {
+  return {
+    ...codeToolbarLabels(t),
+    copy: t('copy'),
+    copied: t('copied'),
+    collapseAria: t('diff.collapseAria'),
+    expandAria: count => t('diff.expandAria', { count }),
+    collapse: t('collapse'),
+    expand: count => t('diff.expandRest', { count }),
+  }
+}
+
+export function readBlockLabels(t) {
+  return {
+    ...codeToolbarLabels(t),
+    window: (shown, total) => t('read.window', { shown, total }),
+    copy: t('copy'),
+    copied: t('copied'),
+    collapseAria: t('read.collapseAria'),
+    expandAria: count => t('read.expandAria', { count }),
+    collapse: t('collapse'),
+    expand: count => t('read.expandRest', { count }),
+  }
+}
+
+export function searchBlockLabels(t) {
+  return {
+    pathsSummary: (shown, total, truncated) => t(truncated ? 'search.paths.truncated' : 'search.paths', { shown, total }),
+    matchesSummary: (shown, total, files, truncated) => t(truncated ? 'search.matches.truncated' : 'search.matches', { shown, total, files }),
+    copy: t('copy'),
+    copied: t('copied'),
+    noResults: t('search.noResults'),
+    collapseAria: t('search.collapseAria'),
+    expandAria: count => t('search.expandAria', { count }),
+    collapse: t('collapse'),
+    expand: count => t('search.expandRest', { count }),
+  }
+}
+
 export function describeTool(tool, t) {
   const execution = tool.execution
   const locations = Array.isArray(tool.locations) ? tool.locations : []
   const Icon = toolIcons[tool.kind] ?? IconSparkleRegular
-  const title = Object.hasOwn(toolIcons, tool.kind) ? t(`activity.${tool.kind}`) : tool.title || t('permission.tool')
+  const knownKind = Object.hasOwn(toolIcons, tool.kind)
+  const title = knownKind ? t(`activity.${tool.kind}`) : tool.title || t('permission.tool')
   const legacyCommand = !execution && tool.kind === 'execute' && !locations.length && typeof tool.title === 'string'
   const command = legacyCommand ? tool.title.trim() : execution?.command?.trim() ?? ''
   const shell = /^(?:\/[^\s]+\/)?(bash|sh|zsh|fish)\s+-[a-z]*c\s+/.exec(command)
@@ -29,9 +73,11 @@ export function describeTool(tool, t) {
   const lines = script.split('\n').map(line => line.trim()).filter(Boolean)
   const preview = lines.find(line => !/^(?:cd\s|[A-Za-z_][A-Za-z0-9_]*=)/.test(line)) || lines[0] || ''
   const detailedCommand = Boolean(command && (shell || lines.length > 1 || command.length > 88))
+  const rawTitle = typeof tool.title === 'string' ? tool.title.trim() : ''
+  const prefixedDetail = knownKind ? /^[A-Za-z_][A-Za-z0-9_]*:\s+(.+)$/.exec(rawTitle)?.[1] : undefined
   const summary = detailedCommand
     ? preview.slice(0, 84) + (preview.length > 84 || lines.length > 1 ? '…' : '')
-    : command || tool.title
+    : command || prefixedDetail || (knownKind ? '' : rawTitle)
   return { execution, locations, Icon, title, command, detailedCommand, summary }
 }
 
@@ -104,26 +150,41 @@ export function CommandDetails({ execution, exitCode, running, failed, stopped, 
 function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) {
   const [localOpen, setLocalOpen] = useState(false)
   const { execution, locations, Icon, title, command, detailedCommand, summary } = describeTool(tool, t)
-  const sharedDisclosure = execution && tool.toolCallId && toggleExecution
-  const open = sharedDisclosure ? expandedTools?.has(tool.toolCallId) ?? false : localOpen
-  const expandable = Boolean(execution || detailedCommand) || locations.length > 1
   const running = tool.status === 'in_progress' || tool.status === 'pending'
   const stopped = tool.status === 'cancelled' || tool.status === 'interrupted'
   const exitCode = !running && Number.isSafeInteger(execution?.exitCode) ? execution.exitCode : undefined
   const failed = tool.status === 'failed' || (exitCode !== undefined && exitCode !== 0)
+  const diffs = !failed && Array.isArray(tool.diffs) && tool.diffs.length ? tool.diffs : null
+  const read = !failed && tool.read ? tool.read : null
+  const search = !failed && tool.search ? tool.search : null
+  const errorText = failed && typeof tool.error === 'string' && tool.error ? tool.error : null
+  const diffStat = useMemo(() => {
+    if (!diffs) return null
+    const { added, removed } = diffTotals(diffs)
+    return `+${added} -${removed}`
+  }, [diffs])
+  const diffLabels = useMemo(() => diffBlockLabels(t), [t])
+  const readLabels = useMemo(() => readBlockLabels(t), [t])
+  const searchLabels = useMemo(() => searchBlockLabels(t), [t])
+  const sharedDisclosure = execution && tool.toolCallId && toggleExecution
+  const open = sharedDisclosure ? expandedTools?.has(tool.toolCallId) ?? false : localOpen
+  const expandable = Boolean(execution || detailedCommand || diffs || read || search || errorText) || locations.length > 1
   const status = running ? tool.status
     : stopped && execution ? 'activity.stopped'
     : failed ? 'failed'
     : execution && tool.status === 'completed' ? 'completed' : undefined
+  const firstErrorLine = errorText ? errorText.split('\n', 1)[0].trim() : ''
   return <DisclosureRow icon={<Icon size={14} />} title={title} running={running}
-    open={open && expandable} expandable={expandable} expandOnRowClick={!execution || !locations.length}
+    open={open && expandable} expandable={expandable} expandOnRowClick={!locations.length || Boolean(diffs || read || search || errorText)}
     keepContentWhenOpen onToggle={() => sharedDisclosure ? toggleExecution(tool.toolCallId) : setLocalOpen(value => !value)}
     collapsedContent={<>
       {locations.length ? <>
         <span className="dchat-flow-separator" aria-hidden="true" data-shimmer-decoration>·</span>
         <FileLocation location={locations[0]} openFile={openFile} t={t} />
+        {diffStat && <span className="dchat-flow-diff-stat">{diffStat}</span>}
       </>
-        : summary && summary !== title && <span className="dchat-flow-summary" title={summary}>{summary}</span>}
+        : (firstErrorLine ? <span className="dchat-flow-summary dchat-flow-error-summary" title={firstErrorLine}>{firstErrorLine}</span>
+          : summary && summary !== title && <span className="dchat-flow-summary" title={summary}>{summary}</span>)}
       {locations.length > 1 && <small className="dchat-flow-count">+{locations.length - 1}</small>}
       {exitCode !== undefined ? <Tag tone="neutral" className="dchat-flow-exit">
         {failed && <span className="dchat-flow-exit-dot" aria-hidden="true" />}
@@ -132,7 +193,17 @@ function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) 
     </>}>
     {open && (execution
       ? <CommandDetails execution={execution} exitCode={exitCode} running={running} failed={failed} stopped={stopped} t={t} />
-      : detailedCommand && <pre className="dchat-flow-command">{command}</pre>)}
+      : errorText
+        ? <pre className="dchat-flow-error">{errorText}</pre>
+        : diffs
+          ? <DiffBlock diffs={diffs} maxLines={9} labels={diffLabels} className="dchat-flow-diff" />
+          : read
+            ? <ReadBlock label={read.label} lines={read.lines} totalLines={read.totalLines}
+                lang={read.lang ?? (read.label ? languageForPath(read.label) : undefined)}
+                maxLines={8} labels={readLabels} className="dchat-flow-read" />
+            : search
+              ? <SearchBlock {...search} maxLines={8} labels={searchLabels} className="dchat-flow-search" />
+              : detailedCommand && <pre className="dchat-flow-command">{command}</pre>)}
     {locations.length > 1 && <ul className="dchat-flow-files">{locations.slice(1).map((location, index) =>
       <li key={index}><FileLocation location={location} openFile={openFile} t={t} /></li>)}</ul>}
   </DisclosureRow>

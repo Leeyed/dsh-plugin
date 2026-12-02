@@ -8,7 +8,7 @@ import { claudeAccountUsage, claudeCachedAccountUsage } from '../server/claude-n
 import { asMillis, lastModified, latestTimestamp, messageText, nativeUuid, transcriptFiles, transcriptLines } from '../server/native-history.mjs'
 import { recentTranscript, summedUsage, turnMetrics } from '../server/persisted-metrics.mjs'
 import { claudeContextUsed, claudeInput, claudeRequestContext } from '../server/claude-usage.mjs'
-import { claudeCommandResult, claudeToolActivity, completeExecution } from '../server/tool-activity.mjs'
+import { claudeCommandResult, claudeToolActivity, claudeToolResult, claudeToolTitle, completeExecution } from '../server/tool-activity.mjs'
 import { claudeCliAdmin, claudeExternalAuthEnvKeys } from './cli-admin.mjs'
 
 const agentIdPattern = /^[A-Za-z0-9_-]+$/
@@ -202,10 +202,14 @@ async function messages({ file, agentId }, terminalSince) {
       const results = Array.isArray(content) ? content.filter(block => block?.type === 'tool_result') : []
       for (const block of results) {
         const previous = toolsById.get(block.tool_use_id)
-        if (!previous || previous.tool.kind !== 'execute') continue
+        if (!previous) continue
         const result = results.length === 1 ? row.toolUseResult ?? row.tool_use_result : undefined
-        const execution = completeExecution(previous.tool.execution, claudeCommandResult(previous.name, block, result))
-        if (execution) previous.tool.execution = execution
+        if (previous.tool.kind === 'execute') {
+          const execution = completeExecution(previous.tool.execution, claudeCommandResult(previous.name, block, result))
+          if (execution) previous.tool.execution = execution
+        } else {
+          Object.assign(previous.tool, claudeToolResult(previous.name, previous.input, block, result))
+        }
         previous.tool.status = block.is_error ? 'failed' : 'completed'
       }
       const raw = messageText(row.message?.content)
@@ -237,14 +241,13 @@ async function messages({ file, agentId }, terminalSince) {
         } else if (block?.type === 'tool_use' && block.name) {
           flushText()
           const input = block.input ?? {}
-          const detail = input.file_path || input.path || input.command || input.pattern || ''
           const tool = {
             toolCallId: block.id || `tool-${nextToolId++}`,
-            title: detail ? `${block.name}: ${String(detail).slice(0, 80)}` : block.name,
+            title: claudeToolTitle(block.name, input),
             status: 'completed',
             ...claudeToolActivity(block.name, input),
           }
-          if (block.id) toolsById.set(block.id, { name: block.name, tool })
+          if (block.id) toolsById.set(block.id, { name: block.name, input, tool })
           pendingTools.push(tool)
           pendingSteps.push({ kind: 'tool', tool })
         } else {
@@ -337,6 +340,11 @@ export const engine = {
   label: 'Claude Code',
   composerVersion: 1,
   meta: { accentColor: '#d88167' },
+  readableRoots: ({ home = homedir(), cwd, env } = {}) => {
+    const base = cwd || home
+    const configDir = resolve(base, env?.CLAUDE_CONFIG_DIR || join(env?.HOME || home, '.claude'))
+    return [...new Set([join(configDir, 'plans'), ...(cwd ? [join(cwd, '.claude', 'plans')] : [])])]
+  },
   ...claudeCliAdmin,
   async rename({ cwd, remoteId, title, signal }) {
     if (typeof remoteId !== 'string' || !nativeUuid.test(remoteId)) throw new Error('A native Claude session ID is required')

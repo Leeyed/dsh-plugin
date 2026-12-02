@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startAgy } from '../server/agy.mjs'
-import { listAgyReviewArtifacts } from '../server/agy-artifacts.mjs'
+import { lastAgyUserInputAt, listAgyReviewArtifacts } from '../server/agy-artifacts.mjs'
 import { agyDataDirectory as dataDirectory, agyIdeDataDirectory, prepareAgySessionDirectory } from '../server/agy-session-history.mjs'
 import { agyAccountUsage } from '../server/agy-usage.mjs'
 import { agyCliAdmin } from './cli-admin.mjs'
@@ -474,6 +474,7 @@ export const engine = {
   readableRoots: ({ home = homedir() } = {}) => [...new Set([dataDirectory(home), agyIdeDataDirectory(home)])],
   start: startSession,
   reviewArtifacts: listAgyReviewArtifacts,
+  lastUserInputAt: lastAgyUserInputAt,
   forkCapability: 'negotiated',
   async fork({ sourceId, ...options }) {
     if (!nativeUuid.test(sourceId)) throw new Error('A native Antigravity session ID is required to fork')

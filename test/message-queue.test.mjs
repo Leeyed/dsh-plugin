@@ -9,7 +9,7 @@ import { setImmediate } from 'node:timers/promises'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
-async function fixture(t) {
+async function fixture(t, engineId = 'fixture') {
   const dir = await mkdtemp(join(tmpdir(),'dchat-queue-'))
   const env = process.env.DSH_HOME
   process.env.DSH_HOME = dir
@@ -22,7 +22,7 @@ async function fixture(t) {
   await writeFile(path,`
     import { randomUUID } from 'node:crypto'
     export const turns = [], steering = [], cancellations = [], validations = []
-    export const engine = { id:'fixture',label:'Fixture',resolvePrompt({text,adapter}) {
+    export const engine = { id:${JSON.stringify(engineId)},label:'Fixture',resolvePrompt({text,adapter}) {
       if (text === '/compact') return {name:'compact'}
       if (text.startsWith('/compact ')) throw Object.assign(Error('/compact does not accept arguments'),{status:400})
       if (text === 'slow edit' || (text === 'queued start' && adapter)) {
@@ -41,6 +41,7 @@ async function fixture(t) {
           return result.promise
         },
         steer(text,media,accepted) {
+          if (text === 'reject sync') return Promise.reject(Object.assign(Error('Sync rejection'),{status:409}))
           const result = Promise.withResolvers()
           steering.push({text,media,accepted,...result})
           return result.promise
@@ -107,7 +108,7 @@ async function fixture(t) {
       streams.add(stream)
       return () => JSON.parse(stream.chunks.filter(chunk=>chunk.startsWith('data:')).at(-1).slice(6)).sessions
     },async start(draft){
-      const {status,data} = await call('POST','',{engine:'fixture',cwd:dir,draft})
+      const {status,data} = await call('POST','',{engine:engineId,cwd:dir,draft})
       assert.equal(status,201)
       return session(data.id)
     }}
@@ -482,4 +483,74 @@ test('a queue startup failure still publishes and pauses when saving the error f
   assert.equal(engine.turns[0].text,'queued start')
   engine.turns[0].resolve({stopReason:'end_turn'})
   await pause()
+})
+
+test('AGY steering returns after dispatch, exposes steering state, and allows queueing new messages', async t=>{
+  const {engine,mount} = await fixture(t, 'agy')
+  const session = await mount().start()
+  await session.send('first')
+  engine.turns[0].chunk('before')
+  assert.equal((await session.send('reject sync','steer')).status,409)
+
+  const steered = await session.send('follow-up','steer')
+  assert.equal(steered.status,202)
+  assert.equal(steered.data.steering?.text,'follow-up')
+  assert.equal(engine.steering.length,1)
+  assert.equal((await session.send('second steer','steer')).status,409)
+
+  const queued = await session.send('queued during steer','queue')
+  assert.equal(queued.status,202)
+  assert.equal(queued.data.steering?.text,'follow-up')
+  assert.deepEqual(queued.data.queue.map(row=>row.text),['queued during steer'])
+
+  engine.turns[0].chunk('after')
+  engine.steering[0].resolve()
+  await pause()
+  assert.equal((await session.view()).steering,undefined)
+  assert.deepEqual((await session.view()).messages.map(row=>row.text),['first','before','follow-up','after'])
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  await pause()
+  assert.equal(engine.turns[1].text,'queued during steer')
+  engine.turns[1].resolve({stopReason:'end_turn'})
+  await pause()
+})
+
+test('AGY queued steering and post-dispatch steering errors report cleanly without blocking the composer', async t=>{
+  const {engine,mount} = await fixture(t, 'agy')
+  const session = await mount().start()
+  await session.send('first')
+  const queued = await session.send('queued item','queue')
+  const id = queued.data.queue[0].id
+  const steered = await session.queue('steer', id)
+  assert.equal(steered.status,200)
+  assert.deepEqual(steered.data.steering,{ids:[id]})
+  assert.equal((await session.send('next queued','queue')).status,202)
+
+  engine.steering[0].reject(Object.assign(Error('AGY rejected follow-up'),{status:409}))
+  await pause()
+  let view = await session.view()
+  assert.equal(view.steering,undefined)
+  assert.equal(view.error,'AGY rejected follow-up')
+  assert.deepEqual(view.queue.map(row=>row.text),['queued item','next queued'])
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  await pause()
+  assert.equal(engine.turns[1].text,'queued item')
+  engine.turns[1].resolve({stopReason:'end_turn'})
+  await pause()
+  assert.equal(engine.turns[2].text,'next queued')
+  engine.turns[2].resolve({stopReason:'end_turn'})
+  await pause()
+})
+
+test('AGY post-dispatch steering error survives turn completion when no queued turn runs next', async t=>{
+  const {engine,mount} = await fixture(t, 'agy')
+  const session = await mount().start()
+  await session.send('first')
+  assert.equal((await session.send('steered','steer')).status,202)
+  engine.steering[0].reject(Object.assign(Error('AGY rejected follow-up'),{status:409}))
+  await pause()
+  assert.equal((await session.view()).error,'AGY rejected follow-up')
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  await pause()
+  assert.equal((await session.view()).error,'AGY rejected follow-up')
 })

@@ -3,6 +3,7 @@ import {
   Button, CodeBlock, FileTypeIcon, IconChevronRightOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
   IconNowrapFillRegular, IconRefreshOutlineRegular, IconWrapFillRegular, MarkdownText, PathLabel, StateDot, Tooltip, languageForPath,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { AgySidebarReviewBar } from './AgyReview.jsx'
 import { PdfPreview, TextDocumentPreview } from './DocumentPreview.jsx'
 import { SpreadsheetPreview } from './SpreadsheetPreview.jsx'
 import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
@@ -56,7 +57,8 @@ export function WorkspaceFiles({ target, selected, controller, getTriggerProps, 
   return <>
     {selected && <PreviewErrorBoundary key={JSON.stringify([selected.path, selected.line, selected.attachmentId])}
       fallbackMessage={t('file.failed')} browseLabel={t('files.title')} onBrowse={controller.browseFiles}>
-      <FilePreview id={id} requested={selected} browse={controller.browseFiles} t={t} />
+      <FilePreview id={id} requested={selected} browse={controller.browseFiles}
+        target={target} onReviewDone={controller.closeIfOverlay} t={t} />
     </PreviewErrorBoundary>}
     <div className="dchat-files-pane" hidden={Boolean(selected)}>
       <div className="dchat-preview-toolbar">
@@ -125,12 +127,13 @@ function WorkspaceDirectory({ files, path }) {
   </>
 }
 
-function FilePreview({ id, requested, browse, t }) {
+function FilePreview({ id, requested, browse, target, onReviewDone, t }) {
   const [state, setState] = useState({ loading: true })
   const [revision, refresh] = useState(0)
   const [wrap, setWrap] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   const viewer = useRef(null)
+  const previewContentRef = useRef(null)
   const { path, line, attachmentId } = requested
   const isMarkdown = typeof path === 'string' && /\.(?:md|markdown)$/i.test(path)
   const isTextDocument = /\.(?:html?|csv|tsv)$/i.test(path)
@@ -209,6 +212,21 @@ function FilePreview({ id, requested, browse, t }) {
     footnotes: t('footnotes'),
     code: { copyLabel: t('copy'), copiedLabel: t('copied') },
   }), [t])
+  const reviewArtifact = useMemo(() => {
+    if (attachmentId) return undefined
+    const targetPath = displayPath || path
+    return target?.reviewArtifacts?.find(item => item.path === path || item.path === targetPath)
+  }, [attachmentId, displayPath, path, target?.reviewArtifacts])
+  const getSelectedText = () => {
+    const selection = typeof window !== 'undefined' ? window.getSelection() : null
+    if (!selection || selection.isCollapsed) return ''
+    const container = previewContentRef.current
+    if (container && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0)
+      if (!container.contains(range.commonAncestorContainer)) return ''
+    }
+    return selection.toString()
+  }
   return <>
     <div className="dchat-preview-toolbar">
       <PathLabel path={displayPath} className="dchat-preview-path" />
@@ -232,7 +250,7 @@ function FilePreview({ id, requested, browse, t }) {
         </Button>
       </Tooltip>
     </div>
-    <div className="dchat-preview-content" aria-busy={loading || undefined}>
+    <div ref={previewContentRef} className="dchat-preview-content" aria-busy={loading || undefined}>
       {loading && <p className="dchat-preview-status" role="status"><StateDot state="ongoing" />{t('file.loading')}</p>}
       {(error || imageFailed) && <p className="dchat-preview-status" role="alert">{t(error ?? 'file.unsupported')}</p>}
       {file && image && !imageFailed && <div className="dchat-preview-image-scroll">
@@ -263,6 +281,15 @@ function FilePreview({ id, requested, browse, t }) {
         </p>}
       </>}
     </div>
+    {file && !loading && !error && reviewArtifact && target?.reviewControl && (
+      <AgySidebarReviewBar
+        artifact={reviewArtifact}
+        reviewControl={target.reviewControl}
+        getSelectedText={getSelectedText}
+        onAfterAction={onReviewDone}
+        t={t}
+      />
+    )}
   </>
 }
 

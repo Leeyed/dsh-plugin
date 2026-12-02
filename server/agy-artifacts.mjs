@@ -1,25 +1,132 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 
 const sidecarSuffix = '.metadata.json'
 const sidecarLimit = 64 * 1024
+const titleReadLimit = 4096
+const transcriptTailLimit = 128 * 1024
 
-function requestsFeedback(path) {
+function readSafeBytes(path, limit, allowTruncate = false) {
   let fd
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     const stat = fstatSync(fd)
-    if (!stat.isFile() || !stat.size || stat.size > sidecarLimit) return false
-    if (process.platform === 'linux' && realpathSync('/proc/self/fd/' + fd) !== path) return false
-    const bytes = Buffer.alloc(stat.size)
-    const length = readSync(fd, bytes, 0, bytes.length, 0)
-    const metadata = JSON.parse(bytes.toString('utf8', 0, length))
-    return metadata?.userFacing === true && metadata.requestFeedback === true
+    if (!stat.isFile() || (!allowTruncate && stat.size > limit)) return null
+    if (process.platform === 'linux' && realpathSync('/proc/self/fd/' + fd) !== path) return null
+    const length = Math.min(stat.size, limit)
+    if (!length) return Buffer.alloc(0)
+    const bytes = Buffer.alloc(length)
+    const bytesRead = readSync(fd, bytes, 0, length, 0)
+    return bytes.subarray(0, bytesRead)
   } catch {
-    return false
+    return null
   } finally {
     if (fd !== undefined) closeSync(fd)
   }
+}
+
+function readSafeTail(path, limit) {
+  let fd
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const stat = fstatSync(fd)
+    if (!stat.isFile() || !stat.size) return null
+    if (process.platform === 'linux' && realpathSync('/proc/self/fd/' + fd) !== path) return null
+    const start = Math.max(0, stat.size - limit)
+    const length = stat.size - start
+    const bytes = Buffer.alloc(length)
+    const bytesRead = readSync(fd, bytes, 0, length, start)
+    return { text: bytes.subarray(0, bytesRead).toString('utf8'), truncated: start > 0 }
+  } catch {
+    return null
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+function cleanPlainLine(text) {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function readArtifactMetadata(path) {
+  const bytes = readSafeBytes(path, sidecarLimit)
+  if (!bytes || !bytes.length) return null
+  try {
+    const metadata = JSON.parse(bytes.toString('utf8'))
+    if (metadata?.userFacing !== true || metadata.requestFeedback !== true) return null
+    const summary = typeof metadata.summary === 'string'
+      ? metadata.summary.replace(/\s+/g, ' ').trim().slice(0, 280)
+      : ''
+    const artifactType = typeof metadata.artifactType === 'string'
+      ? metadata.artifactType.trim().slice(0, 120)
+      : ''
+    return { summary, artifactType }
+  } catch {
+    return null
+  }
+}
+
+function readArtifactTitle(path) {
+  const bytes = readSafeBytes(path, titleReadLimit, true)
+  if (!bytes || !bytes.length) return ''
+  const lines = bytes.toString('utf8').split(/\r?\n/)
+  let index = 0
+  if (lines[0]?.trim() === '---') {
+    const end = lines.indexOf('---', 1)
+    if (end > 0) index = end + 1
+  }
+  let fallback = ''
+  for (; index < lines.length; index++) {
+    const line = lines[index].trim()
+    if (!line || /^[-*_]{3,}$/.test(line)) continue
+    const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)
+    if (heading) {
+      const cleaned = cleanPlainLine(heading[1])
+      if (cleaned) return cleaned.slice(0, 120)
+    }
+    if (!fallback) fallback = cleanPlainLine(line.replace(/^>\s*/, ''))
+  }
+  return fallback.slice(0, 120)
+}
+
+function isWithin(root, target) {
+  const rel = relative(root, target)
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep)
+}
+
+/** Read the timestamp (ms) of the latest native USER_INPUT step recorded in this brain directory. */
+export function lastAgyUserInputAt(brain) {
+  try {
+    if (!lstatSync(brain, { throwIfNoEntry: false })?.isDirectory()) return 0
+    const directory = realpathSync(brain)
+    const log = join(directory, '.system_generated', 'logs', 'transcript.jsonl')
+    if (!lstatSync(log, { throwIfNoEntry: false })?.isFile()) return 0
+    const resolved = realpathSync(log)
+    if (!isWithin(directory, resolved)) return 0
+    const tail = readSafeTail(resolved, transcriptTailLimit)
+    if (!tail?.text) return 0
+    const lines = tail.text.split('\n')
+    const start = tail.truncated ? 1 : 0
+    for (let i = lines.length - 1; i >= start; i--) {
+      const line = lines[i].trim()
+      if (!line) continue
+      try {
+        const row = JSON.parse(line)
+        if (row?.type === 'USER_INPUT' && typeof row.created_at === 'string') {
+          const ts = Date.parse(row.created_at)
+          if (Number.isFinite(ts) && ts > 0) return ts
+        }
+      } catch { /* Ignore partial trailing lines. */ }
+    }
+  } catch { /* Native transcript logs are optional. */ }
+  return 0
 }
 
 /** List native Markdown artifacts that AGY marked for user feedback in this conversation. */
@@ -39,8 +146,17 @@ export function listAgyReviewArtifacts(brain) {
     const path = join(directory, name)
     try {
       const stat = lstatSync(path, { throwIfNoEntry: false })
-      if (stat?.isFile() && requestsFeedback(join(directory, entry.name))) {
-        artifacts.push({ path, name, updatedAt: stat.mtimeMs })
+      const metadata = stat?.isFile() ? readArtifactMetadata(join(directory, entry.name)) : null
+      if (metadata) {
+        const title = readArtifactTitle(path)
+        artifacts.push({
+          path,
+          name,
+          updatedAt: stat.mtimeMs,
+          ...(title ? { title } : {}),
+          ...(metadata.summary ? { summary: metadata.summary } : {}),
+          ...(metadata.artifactType ? { artifactType: metadata.artifactType } : {}),
+        })
       }
     } catch { /* A native artifact can disappear during the scan. */ }
   }

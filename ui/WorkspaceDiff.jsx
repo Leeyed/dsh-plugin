@@ -6,8 +6,9 @@ import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   Button, FileTypeIcon, GuideArtworkBrowser, GuideArtworkFiles,
   IconGlobeOutlineRegular, IconListPenOutlineRegular, IconPanelLeftOutlineRegular, IconRefreshOutlineRegular, Input,
-  PluginArtworkTerminal, StateDot, Tooltip,
+  MarkdownDelegateProvider, MarkdownText, PluginArtworkTerminal, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { fileUriReference, inlineFileReference, markdownFileReference, normalizeMarkdownFileUrls } from './chat-state.mjs'
 import { GUIDE_KIND, pageAddress } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/contract/seed.ts'
 import { dockLabels } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/labels.ts'
 import { en as rightbarEn, zh as rightbarZh } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/locales.ts'
@@ -125,6 +126,7 @@ function workspaceTabTitle(kind, t, requested) {
     case GUIDE_KIND: return t('tab.guide.title')
     case 'files': return t('files.title')
     case 'changes': return t('diff.title')
+    case 'plan': return requested?.title || t('planReview.title')
     case 'terminal': return t('guide.terminalTabTitle')
     case 'browser': return t('guide.browserTitle')
     default: return requested?.path.split(/[/\\\\]/).at(-1) || t('files.preview')
@@ -151,6 +153,7 @@ export function WorkspaceDiffPane({
   const autoFullscreen = !fallback && (!canShow || viewportWidth < 768)
   const fullscreen = !fallback && (expanded || autoFullscreen)
   const requestedFile = view === 'files' && target?.id === file?.id ? file?.requested : null
+  const requestedPlan = view === 'plan' && target?.id === file?.id ? file?.requested : null
   const sessionKey = workspaceSessionKey(target)
   const surface = bySession[sessionKey]
   const dockLayout = surface?.layout
@@ -181,7 +184,13 @@ export function WorkspaceDiffPane({
     const active = current.tabs[dockPane.activeTabId]
     const replace = replaceTab ?? (active?.kind === GUIDE_KIND ? active.id : undefined)
     let contentId = kind
-    if (requested) contentId = requested.attachmentId ? 'attachment:' + requested.attachmentId : 'file:' + requested.path
+    if (requested) {
+      contentId = requested.planKey
+        ? 'plan:' + requested.planKey
+        : requested.attachmentId
+          ? 'attachment:' + requested.attachmentId
+          : 'file:' + requested.path
+    }
     if (kind === 'terminal') {
       contentId = 'terminal:' + (globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2))
     }
@@ -211,17 +220,19 @@ export function WorkspaceDiffPane({
   useLayoutEffect(() => {
     if (!shown) return
     const previous = previousView.current
-    previousView.current = { sessionKey, view, requestedFile }
+    previousView.current = { sessionKey, view, requestedFile, requestedPlan }
     const tabs = readSurface()?.layout.tabs
     const hadTabs = tabs !== undefined && Object.keys(tabs).length > 0
     actions.setExpanded(sessionKey, true)
-    if (requestedFile) {
+    if (requestedPlan) {
+      if (!hadTabs || previous.requestedPlan !== requestedPlan) openTab('plan', { requested: requestedPlan })
+    } else if (requestedFile) {
       if (!hadTabs || previous.requestedFile !== requestedFile) openTab('file', { requested: requestedFile })
     } else if ((view === 'changes' || view === 'files') && (!hadTabs ||
-      (previous.sessionKey === sessionKey && (previous.view !== view || previous.requestedFile)))) {
+      (previous.sessionKey === sessionKey && (previous.view !== view || previous.requestedFile || previous.requestedPlan)))) {
       openTab(view)
     }
-  }, [shown, view, requestedFile, sessionKey, readSurface, actions, openTab])
+  }, [shown, view, requestedFile, requestedPlan, sessionKey, readSurface, actions, openTab])
 
   useLayoutEffect(() => {
     if (shown && layout) layout.openRightbar(Boolean(canShow) && !autoFullscreen, fullscreen)
@@ -339,6 +350,7 @@ export function WorkspaceDiffPane({
       case GUIDE_KIND: return <GuideTitle useTabInfo={() => ({ tab: { title } })} />
       case 'files': return <><FileTypeIcon kind="folder" size={14} />{title}</>
       case 'changes': return <><IconListPenOutlineRegular size={14} />{title}</>
+      case 'plan': return <><FileTypeIcon kind="markdown" size={14} />{title}</>
       case 'terminal': return <><TerminalIcon />{title}</>
       case 'browser': return <><IconGlobeOutlineRegular size={14} />{title}</>
       default: return <><FileTypeIcon path={details.requested?.path || ''} size={14} />{title}</>
@@ -369,7 +381,9 @@ export function WorkspaceDiffPane({
           }} />
       case 'file':
         return details.requested && <WorkspaceFiles target={target} selected={details.requested}
-          controller={{ ...controller, browseFiles: () => openTab('files', { paneId }) }} t={t} />
+          controller={{ ...controller, browseFiles: () => openTab('files', { paneId }), closeIfOverlay: () => { if (fullscreen || fallback) close() } }} t={t} />
+      case 'plan':
+        return details.requested && <PlanSidebarPreview plan={details.requested} target={target} controller={controller} t={t} />
       case 'changes':
         return <ForgeChanges target={target} controller={controller} t={forgeT} onQuote={format => {
           if (!controller.addReviewToInput(target, format)) return false
@@ -682,6 +696,44 @@ function RightbarBrowser({ tab, t, onNavigate }) {
     <div className="dchat-preview-content">
       <iframe key={`${activeUrl}:${revision}`} src={activeUrl} title={activeUrl} className="dchat-browser-frame"
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups" />
+    </div>
+  </div>
+}
+
+function PlanSidebarPreview({ plan, target, controller, t }) {
+  const labels = useMemo(() => ({
+    footnotes: t('footnotes'),
+    code: { copyLabel: t('copy'), copiedLabel: t('copied') },
+  }), [t])
+  const openFile = useCallback((path, { line } = {}) => {
+    if (target?.id && typeof path === 'string' && path) controller.openFile(target.id, { path, line })
+  }, [controller, target?.id])
+  const openMarkdownFile = useCallback((path, { line } = {}) => {
+    const location = markdownFileReference(path, line)
+    openFile(location.path, location)
+  }, [openFile])
+  const openMarkdownExternalLink = useCallback(href => {
+    const file = fileUriReference(href)
+    if (file) {
+      openFile(file.path, { line: file.line })
+      return
+    }
+    window.open(href, '_blank', 'noopener,noreferrer')
+  }, [openFile])
+  const fileMentions = useMemo(() => ({
+    resolve(value) {
+      const file = inlineFileReference(value)
+      if (!file) return
+      return { open: () => openFile(file.path, { line: file.line }), label: t('file.open', { path: value }), title: value }
+    },
+  }), [openFile, t])
+  return <div className="dchat-files-pane">
+    <div className="dchat-preview-content">
+      <div className="dchat-preview-markdown">
+        <MarkdownDelegateProvider openFile={openMarkdownFile} openExternalLink={openMarkdownExternalLink}>
+          <MarkdownText text={normalizeMarkdownFileUrls(plan.markdown)} labels={labels} fileMentions={fileMentions} />
+        </MarkdownDelegateProvider>
+      </div>
     </div>
   </div>
 }

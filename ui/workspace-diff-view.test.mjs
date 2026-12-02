@@ -89,3 +89,20 @@ test('tab menu bulk actions stay in the captured pane and ignore moved or closed
   assert.equal(workspaceTabMenuGroup(surface, 'right', 'selected'), null)
   assert.equal(workspaceTabMenuGroup(surface, 'left', 'closed'), null)
 })
+
+test('plan previews open the right sidebar for the bound session and ignore blank or mismatched requests', () => {
+  const panel = createWorkspaceDiffController()
+  const target = { id: 'session-1', cwd: '/repo' }
+  panel.bindTarget(target)
+  panel.openPlan('other', { key: 'plan-1', title: 'Plan', markdown: '# Step 1' })
+  assert.equal(panel.getSnapshot().open, false)
+  panel.openPlan(target.id, { key: 'plan-1', title: 'Plan', markdown: '   ' })
+  assert.equal(panel.getSnapshot().open, false)
+  panel.openPlan(target.id, { key: 'plan-1', title: 'Rollout Plan', markdown: '# Step 1\n\n- Go' })
+  assert.equal(panel.getSnapshot().open, true)
+  assert.equal(panel.getSnapshot().view, 'plan')
+  assert.deepEqual(panel.getSnapshot().file, {
+    ...target,
+    requested: { planKey: 'plan-1', title: 'Rollout Plan', markdown: '# Step 1\n\n- Go' },
+  })
+})

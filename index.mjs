@@ -40,7 +40,7 @@ import { createWorkspaceWorktree, gitBranchInfo } from './server/workspace-workt
 import { imageType, listWorkspaceDirectory, openMediaFile, sendDocument, sendDownload, sendMedia, previewFile } from './server/workspace-file.mjs'
 import { compareNativeHistory, compareNativeTail, formatFilePrompt } from './server/native-merge.mjs'
 import { nativeCatalog, nativeId, nativeUuid } from './server/native-history.mjs'
-import { commandExecution, completeExecution, toolLocations } from './server/tool-activity.mjs'
+import { commandExecution, completeExecution, toolDiffs, toolErrorText, toolLocations, toolRead, toolSearch } from './server/tool-activity.mjs'
 
 export const name = 'direct-chat'
 export const inject = { webServer: true, connection: true }
@@ -471,6 +471,10 @@ export function apply(ctx, config = {}) {
     if (!tool || typeof tool !== 'object') return tool
     const locations = toolLocations(tool.locations)
     const execution = commandExecution(tool.execution)
+    const diffs = toolDiffs(tool.diffs)
+    const read = toolRead(tool.read)
+    const search = toolSearch(tool.search)
+    const error = toolErrorText(tool.error)
     return {
       ...(tool.sessionUpdate ? { sessionUpdate: tool.sessionUpdate } : {}),
       toolCallId: tool.toolCallId,
@@ -479,6 +483,10 @@ export function apply(ctx, config = {}) {
       ...(tool.status !== undefined ? { status: tool.status } : {}),
       ...(locations.length ? { locations } : {}),
       ...(execution ? { execution } : {}),
+      ...(diffs ? { diffs } : {}),
+      ...(read ? { read } : {}),
+      ...(search ? { search } : {}),
+      ...(error ? { error } : {}),
     }
   }
   const compactMessages = messages => messages.map(message => {
@@ -662,12 +670,20 @@ export function apply(ctx, config = {}) {
   }
   const statusClients = new Set()
   const isChildSession = r => Boolean(r?.parentId || r?.nativeParent || r?.isChild)
+  function pendingReviewArtifactsForStatus(s) {
+    const r = s.record
+    if (r.engine !== 'agy' || r.resumable === false || isArchived(r) || s.unreadError) return []
+    if (s.busy || s.opening || hasPendingTools(s)) return []
+    const artifacts = s.reviewArtifacts ??= reviewArtifacts(r)
+    return artifacts.filter(item => item?.pending === true)
+  }
   function sessionStatusSnapshot() {
     const items = []
     for (const s of sessions.values()) {
       const r = s.record
       if (isChildSession(r)) continue
-      const hasAttention = s.permissions.size > 0 || s.elicitations.size > 0
+      const pendingReviews = pendingReviewArtifactsForStatus(s)
+      const hasAttention = s.permissions.size > 0 || s.elicitations.size > 0 || pendingReviews.length > 0
       const state = hasAttention
         ? 'attention'
         : (s.busy || s.opening || hasPendingTools(s))
@@ -678,6 +694,22 @@ export function apply(ctx, config = {}) {
               ? 'done'
               : null
       if (!state) continue
+      const statusElicitations = [
+        ...[...s.elicitations.values()].map(req => req.kind === 'plan-review' ? {
+          id: req.id, kind: req.kind,
+        } : {
+          id: req.id,
+          message: req.message || '',
+          mode: req.mode || 'form',
+          ...(req.url ? { url: req.url } : {}),
+          ...(req.requestedSchema ? { requestedSchema: req.requestedSchema } : {}),
+          questionCount: Object.keys(req.requestedSchema?.properties ?? {}).filter(key => !key.endsWith('_other')).length,
+        }),
+        ...pendingReviews.map(item => ({
+          id: `review:${item.path}`,
+          kind: 'plan-review',
+        })),
+      ]
       items.push({
         id: r.id,
         title: displayTitle(r),
@@ -694,18 +726,7 @@ export function apply(ctx, config = {}) {
             options: Array.isArray(req.options) ? req.options.map(o => ({ optionId: o.optionId, name: o.name, kind: o.kind })) : [],
           })),
         } : {}),
-        ...(s.elicitations.size > 0 ? {
-          elicitations: [...s.elicitations.values()].map(req => req.kind === 'plan-review' ? {
-            id: req.id, kind: req.kind,
-          } : {
-            id: req.id,
-            message: req.message || '',
-            mode: req.mode || 'form',
-            ...(req.url ? { url: req.url } : {}),
-            ...(req.requestedSchema ? { requestedSchema: req.requestedSchema } : {}),
-            questionCount: Object.keys(req.requestedSchema?.properties ?? {}).filter(key => !key.endsWith('_other')).length,
-          }),
-        } : {}),
+        ...(statusElicitations.length > 0 ? { elicitations: statusElicitations } : {}),
       })
     }
     return items.sort((a, b) => b.updatedAt - a.updatedAt)
@@ -900,8 +921,21 @@ export function apply(ctx, config = {}) {
     try {
       const home = accountLaunch(record, provider, agyHistoryProfileId(record)).env?.HOME
       for (const root of new Set([agyDataDirectory(home), agyIdeDataDirectory(home)])) {
-        const artifacts = provider.reviewArtifacts(join(root, 'brain', record.remoteId))
-        if (artifacts.length) return artifacts
+        const brain = join(root, 'brain', record.remoteId)
+        const artifacts = provider.reviewArtifacts(brain)
+        if (artifacts.length) {
+          const nativeUserAt = provider.lastUserInputAt?.(brain) || 0
+          const cutoff = Math.max(
+            Number(record.lastUserPromptAt) || 0,
+            Number(record.agyReviewDismissedAt) || 0,
+            nativeUserAt,
+          )
+          const lastRole = record.messages?.at(-1)?.role
+          return artifacts.map(item => ({
+            ...item,
+            pending: lastRole !== 'user' && item.updatedAt > cutoff,
+          }))
+        }
       }
     } catch { /* The account or its native history may have been removed. */ }
     return []
@@ -1672,20 +1706,35 @@ export function apply(ctx, config = {}) {
   async function refreshNativeMetadata(s) {
     const {remoteId,parentId}=s.record
     if (!remoteId || (parentId && !isAgyChildTranscript(s.record))) return
+    let artifactsChanged = false
     if (s.record.engine === 'agy') {
       const documents = reviewArtifacts(s.record)
       if (JSON.stringify(documents) !== JSON.stringify(s.reviewArtifacts)) {
         s.reviewArtifacts = documents
-        broadcast(s,'snapshot',snapshot(s))
+        artifactsChanged = true
       }
     }
     const entry=await nativeEntryFor(s.record)
-    if (!entry || s.record.remoteId!==remoteId) return
+    if (!entry || s.record.remoteId!==remoteId) {
+      if (artifactsChanged) {
+        broadcast(s,'snapshot',snapshot(s))
+        broadcastGlobalStatus()
+      }
+      return
+    }
     const wasArchived=isArchived(s.record)
     syncArchived(s.record,entry)
     const synced=await syncImportedFromEntry(s,entry)
+    if (synced && s.record.engine === 'agy') {
+      const documents = reviewArtifacts(s.record)
+      if (JSON.stringify(documents) !== JSON.stringify(s.reviewArtifacts)) {
+        s.reviewArtifacts = documents
+        artifactsChanged = true
+      }
+    }
     const titleChanged=entry.nativeTitle ? setNativeTitle(s,entry.nativeTitle,false) : false
-    if(synced || wasArchived!==isArchived(s.record) || titleChanged) broadcast(s,'snapshot',snapshot(s))
+    if(artifactsChanged || synced || wasArchived!==isArchived(s.record) || titleChanged) broadcast(s,'snapshot',snapshot(s))
+    if(artifactsChanged || wasArchived!==isArchived(s.record)) broadcastGlobalStatus()
   }
   function emit(s, type, data) {
     if (type === 'history' && s.record.imported && Array.isArray(data?.messages)) {
@@ -1895,6 +1944,7 @@ export function apply(ctx, config = {}) {
     const visibleOptions = waitingForAgyCatalog ? (options ?? []).filter(option => !['model','thought_level'].includes(option.category ?? option.id)) : view?.options ?? options
     return { id, engine, title, cwd, messages, nativeConflict:Boolean(s.nativeConflict), options:visibleOptions, account:sessionAccount(s), canFork:canFork(s.record) && !isArchived(s.record), historyNotice:s.record.historyNotice, createdAt:s.record.createdAt, updatedAt:s.record.updatedAt, archived:isArchived(s.record), metrics:s.record.metrics || {}, agents:agentList(s), parentId:s.record.parentId,
       ...(engine === 'agy' ? {reviewArtifacts:s.reviewArtifacts ??= reviewArtifacts(s.record)} : {}),
+      ...(engine === 'agy' && s.steering?.echo ? {steering:s.steering.echo} : {}),
       ...(s.record.lastError ? { error: s.record.lastError } : {}),
       ...(s.busy && s.retryNotice ? { retry: s.retryNotice } : {}),
       capabilities:{...(view?.capabilities ?? s.record.capabilitiesMedia),readOnly:s.record.resumable===false || isArchived(s.record),parallel:s.record.resumable!==false && !s.record.parentId && messages.length>0,steer:typeof s.adapter?.steer === 'function'},
@@ -2073,11 +2123,13 @@ export function apply(ctx, config = {}) {
   }
   function saveUserMessage(s,message,item,steering = false,position = s.record.messages.length) {
     const record = s.record
+    const now = Date.now()
     const next = {
       ...record,
       messages: [...record.messages.slice(0,position),item ? {...message,queueItemId:item.id} : message,...record.messages.slice(position)],
       title: record.messages.length ? record.title : (message.text.trim() || message.attachments?.[0]?.name || record.engine).slice(0,80),
-      updatedAt: Date.now(),
+      updatedAt: now,
+      lastUserPromptAt: now,
       metrics: record.metrics || {},
       lastError: steering ? record.lastError : undefined,
       ...(item ? {queue:record.queue.filter(row=>row!==item)} : {}),
@@ -2093,6 +2145,7 @@ export function apply(ctx, config = {}) {
     save(s,next,true)
     Object.assign(record,next)
     s.importViewOnly = false
+    if (record.engine === 'agy') s.reviewArtifacts = reviewArtifacts(record)
     if (item) discardQueueFiles(s,item)
     if (!record.queue.length) s.queuePaused = false
   }
@@ -2223,7 +2276,9 @@ export function apply(ctx, config = {}) {
       s.record.remoteId = a.id
       s.record.options = a.options
       if (type === 'error') s.record.lastError = typeof result?.message === 'string' && result.message ? result.message : 'Request failed'
+      else if (turn.steerError) s.record.lastError = turn.steerError
       else delete s.record.lastError
+      if (s.record.engine === 'agy') s.reviewArtifacts = reviewArtifacts(s.record)
       save(s)
       if (type === 'error') {
         s.queuePaused = Boolean(s.record.queue.length)
@@ -2394,8 +2449,11 @@ export function apply(ctx, config = {}) {
       throw reject(409,'Current turn does not accept steering')
     }
     if (s.steering) throw reject(409,'Steering is in progress')
-    const pending = {items:new Set(entries.map(entry=>entry.item).filter(Boolean))}
+    const dispatched = Promise.withResolvers()
+    dispatched.promise.catch(()=>{})
+    const pending = {items:new Set(entries.map(entry=>entry.item).filter(Boolean)),dispatched:dispatched.promise}
     s.steering = pending
+    let didDispatch = false
     pending.promise = Promise.resolve().then(async()=>{
       for (const {text,files,item} of entries) {
         const attachments = item ? attachmentsFor(queuedFiles(s,item),a.capabilities) : files
@@ -2417,11 +2475,40 @@ export function apply(ctx, config = {}) {
         const commit = position => {
           if (recorded) return
           recorded = true
+          if (pending.echo) {
+            if (item && Array.isArray(pending.echo.ids)) {
+              const remaining = pending.echo.ids.filter(id => id !== item.id)
+              pending.echo = remaining.length ? { ids: remaining } : null
+            } else {
+              pending.echo = null
+            }
+          }
           saveUserMessage(s,prepared.message,item,true,position)
           broadcast(s,'snapshot',snapshot(s))
         }
         try {
-          await a.steer(prepared.prompt,prepared.media,() => commit(boundary()))
+          let attempt
+          try {
+            attempt = Promise.resolve(a.steer(prepared.prompt,prepared.media,() => commit(boundary())))
+          } catch (error) {
+            attempt = Promise.reject(error)
+          }
+          if (!didDispatch) {
+            didDispatch = true
+            if (s.record.engine === 'agy') {
+              pending.echo = item
+                ? { ids: entries.map(entry => entry.item.id) }
+                : {
+                    text: prepared.message.text || (prepared.message.attachments ?? []).map(file => file.name).join(', '),
+                    start: dispatch ?? s.record.messages.length,
+                  }
+              // Allow synchronous pre-dispatch rejections inside a.steer() to reject the HTTP request directly.
+              await Promise.race([attempt, Promise.resolve()])
+              broadcast(s,'snapshot',snapshot(s))
+            }
+            dispatched.resolve()
+          }
+          await attempt
         } catch (error) {
           if (recorded) continue
           prepared.discard()
@@ -2430,14 +2517,29 @@ export function apply(ctx, config = {}) {
         }
         if (!recorded) commit(dispatch ?? boundary())
       }
+      dispatched.resolve()
     }).catch(error=>{
+      dispatched.reject(error)
       if (pauseOnFailure && s.record.queue.some(item=>pending.items.has(item))) s.queuePaused = true
+      if (didDispatch && s.record.engine === 'agy' && !pending.cancelled && !s.cancelling) {
+        const message = typeof error?.message === 'string' && error.message ? error.message : 'Request failed'
+        turn.steerError = message
+        s.record.lastError = message
+        try { save(s) } catch {}
+      }
       throw error
     }).finally(()=>{
       s.steering = null
       broadcast(s,'snapshot',snapshot(s))
     })
-    return pending.promise
+    return pending
+  }
+  async function runSteer(s,entries,pauseOnFailure = false) {
+    const pending = steer(s,entries,pauseOnFailure)
+    if (s.record.engine !== 'agy') return await pending.promise
+    // AGY ACP holds a second session/prompt until turn completion; return after dispatch so new prompts can still queue.
+    pending.promise.catch(()=>{})
+    return await pending.dispatched
   }
   async function cancelTurn(s) {
     if (s.starting) {
@@ -3161,7 +3263,13 @@ export function apply(ctx, config = {}) {
       const scope = stored ? { privateRoot: mediaRoot, privateDirectory: stored.directory } : {
         allowedRoots: artifact?.allowedRoots ?? (record.engine === 'agy' && record.profileId && record.profileId !== 'default'
           ? [join(agyDataDirectory(join(store,'profiles','agy',record.profileId)),'brain')]
-          : engines.get(record.engine)?.readableRoots?.({ home: homedir(), cwd })),
+          : (() => {
+              const provider = engines.get(record.engine)
+              if (!provider?.readableRoots) return undefined
+              let env
+              try { env = accountLaunch(record, provider).env } catch {}
+              return provider.readableRoots({ home: homedir(), cwd, ...(env ? { env } : {}) })
+            })()),
         privateRoot: mediaRoot,
         privateDirectory: mediaDirectory(record.id),
       }
@@ -3411,6 +3519,19 @@ export function apply(ctx, config = {}) {
         return json(res, 200, { ok: true })
       }
     }
+    if (action==='dismiss-review' && req.method==='POST') {
+      const payload = await body(req)
+      requirePresent(id, s.record)
+      const requestedAt = Number(payload?.dismissedAt)
+      const nextAt = Number.isFinite(requestedAt) && requestedAt > 0 ? requestedAt : Date.now()
+      s.record.agyReviewDismissedAt = Math.max(Number(s.record.agyReviewDismissedAt) || 0, nextAt)
+      s.unreadDone = false
+      if (s.record.engine === 'agy') s.reviewArtifacts = reviewArtifacts(s.record)
+      if (!s.importViewOnly) save(s)
+      broadcast(s, 'snapshot', snapshot(s))
+      broadcastGlobalStatus()
+      return json(res, 200, { ok: true })
+    }
     if(action==='fork' && req.method==='POST') {
       await body(req)
       requirePresent(id,s.record)
@@ -3534,7 +3655,7 @@ export function apply(ctx, config = {}) {
       }
       if (data.action === 'steer-all') {
         const entries = s.record.queue.map(item=>({text:item.text,item}))
-        if (entries.length) await steer(s,entries,true)
+        if (entries.length) await runSteer(s,entries,true)
       } else {
         if (!['remove','edit','steer'].includes(data.action)) throw reject(400,'Unknown queue action')
         const item = pendingQueueItem(s,data.id)
@@ -3545,7 +3666,7 @@ export function apply(ctx, config = {}) {
         } else if (data.action === 'edit') {
           await editQueueItem(s,item,textField(data.text,'text'))
         } else {
-          await steer(s,[{text:item.text,item}])
+          await runSteer(s,[{text:item.text,item}])
         }
       }
     } else {
@@ -3559,7 +3680,7 @@ export function apply(ctx, config = {}) {
           throw reject(400,'clientRequestId must be a UUID')
         }
         await enqueue(s,text,files,clientRequestId)
-      } else if (delivery==='steer') await steer(s,[{text,files}])
+      } else if (delivery==='steer') await runSteer(s,[{text,files}])
       else await startPrompt(s,text,files)
       if (delivery!==undefined) return json(res,202,snapshot(s))
       return json(res,202,{accepted:true})

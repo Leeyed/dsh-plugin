@@ -199,9 +199,103 @@ export function toolLocations(locations) {
   return result
 }
 
-function activity(kind, locations = []) {
+const maxDiffHunks = 12
+const maxDiffSideChars = 8 * 1024
+const maxReadLines = 200
+const maxReadLineChars = 500
+const maxSearchPaths = 100
+const maxSearchMatches = 100
+const maxToolErrorChars = 2048
+
+export function toolDiffs(diffs) {
+  if (!Array.isArray(diffs) || !diffs.length) return undefined
+  const result = []
+  for (const hunk of diffs) {
+    if (result.length >= maxDiffHunks) break
+    const path = hunk?.path
+    if (typeof path !== 'string' || !path.trim() || path.includes('\0')) continue
+    if (hunk.oldText !== null && hunk.oldText !== undefined && typeof hunk.oldText !== 'string') continue
+    if (typeof hunk.newText !== 'string') continue
+    result.push({
+      path,
+      oldText: hunk.oldText == null ? null : textPrefix(hunk.oldText, maxDiffSideChars),
+      newText: textPrefix(hunk.newText, maxDiffSideChars),
+    })
+  }
+  return result.length ? result : undefined
+}
+
+export function toolRead(read) {
+  if (!read || typeof read !== 'object' || Array.isArray(read)) return undefined
+  if (!Array.isArray(read.lines) || !Number.isSafeInteger(read.totalLines) || read.totalLines < 0) return undefined
+  const label = typeof read.label === 'string' && read.label.trim() ? textPrefix(read.label.trim(), 512) : undefined
+  const lang = typeof read.lang === 'string' && read.lang.trim() ? textPrefix(read.lang.trim(), 48) : undefined
+  const lines = []
+  for (const row of read.lines) {
+    if (lines.length >= maxReadLines) break
+    if (!Number.isSafeInteger(row?.number) || row.number < 1 || typeof row?.text !== 'string') continue
+    lines.push({ number: row.number, text: textPrefix(row.text, maxReadLineChars) })
+  }
+  const totalLines = Math.max(read.totalLines, lines.at(-1)?.number ?? 0)
+  return {
+    ...(label ? { label } : {}),
+    lines,
+    totalLines,
+    ...(lang ? { lang } : {}),
+  }
+}
+
+export function toolSearch(search) {
+  if (!search || typeof search !== 'object' || Array.isArray(search)) return undefined
+  if (search.kind === 'paths' && Array.isArray(search.paths)) {
+    const paths = []
+    for (const item of search.paths) {
+      if (paths.length >= maxSearchPaths) break
+      if (typeof item === 'string' && item && !item.includes('\0')) paths.push(textPrefix(item, 512))
+    }
+    const truncated = Boolean(search.truncated) || search.paths.length > paths.length
+    const total = Number.isSafeInteger(search.total) && search.total >= paths.length ? search.total : search.paths.length
+    return { kind: 'paths', paths, total, truncated }
+  }
+  if (search.kind === 'matches' && Array.isArray(search.files)) {
+    const files = []
+    let kept = 0
+    let hitCap = false
+    for (const group of search.files) {
+      if (kept >= maxSearchMatches) {
+        hitCap = true
+        break
+      }
+      if (typeof group?.path !== 'string' || !group.path || !Array.isArray(group.matches)) continue
+      const matches = []
+      for (const match of group.matches) {
+        if (kept >= maxSearchMatches) {
+          hitCap = true
+          break
+        }
+        if (!Number.isSafeInteger(match?.lineNumber) || match.lineNumber < 1 || typeof match?.line !== 'string') continue
+        matches.push({ lineNumber: match.lineNumber, line: textPrefix(match.line, maxReadLineChars) })
+        kept++
+      }
+      if (matches.length) files.push({ path: textPrefix(group.path, 512), matches })
+    }
+    const rawTotal = search.files.reduce((sum, group) => sum + (Array.isArray(group?.matches) ? group.matches.length : 0), 0)
+    const truncated = Boolean(search.truncated) || hitCap
+    const total = Number.isSafeInteger(search.total) && search.total >= kept ? search.total : Math.max(kept, rawTotal)
+    return { kind: 'matches', files, total, truncated }
+  }
+  return undefined
+}
+
+export function toolErrorText(error) {
+  if (typeof error !== 'string') return undefined
+  const cleaned = error.replace(/<\/?tool_use_error>/gi, '').trim()
+  return cleaned ? textPrefix(cleaned, maxToolErrorChars) : undefined
+}
+
+function activity(kind, locations = [], extra = undefined) {
   const paths = toolLocations(locations)
-  return { kind, ...(paths.length ? { locations: paths } : {}) }
+  return { kind, ...(paths.length ? { locations: paths } : {}), ...extra }
 }
 
 const agyKinds = new Map(Object.entries({
@@ -232,16 +326,189 @@ const claudeKinds = new Map(Object.entries({
   WebSearch: 'search', WebFetch: 'fetch', EnterPlanMode: 'switch_mode', ExitPlanMode: 'switch_mode',
 }))
 
+export function claudeToolTitle(name, input) {
+  const detail = input?.file_path || input?.notebook_path || input?.filePath || input?.path || input?.command ||
+    input?.pattern || input?.url || input?.query || input?.description || input?.subagent_type || ''
+  return detail ? `${name}: ${String(detail).replace(/\s+/g, ' ').trim().slice(0, 80)}` : (name || 'Tool')
+}
+
+export function claudeToolDiffs(name, input) {
+  if (!input || typeof input !== 'object') return undefined
+  const path = input.file_path ?? input.filePath ?? input.path
+  if (name === 'Write' && typeof path === 'string' && typeof input.content === 'string') {
+    return toolDiffs([{ path, oldText: null, newText: input.content }])
+  }
+  if (name === 'Edit' && typeof path === 'string' &&
+      typeof input.old_string === 'string' && typeof input.new_string === 'string') {
+    return toolDiffs([{ path, oldText: input.old_string || null, newText: input.new_string }])
+  }
+  if (name === 'MultiEdit' && typeof path === 'string' && Array.isArray(input.edits)) {
+    return toolDiffs(input.edits.map(edit => ({
+      path,
+      oldText: typeof edit?.old_string === 'string' ? (edit.old_string || null) : undefined,
+      newText: edit?.new_string,
+    })))
+  }
+  if (name === 'NotebookEdit' && typeof input.notebook_path === 'string' && typeof input.new_source === 'string') {
+    return toolDiffs([{ path: input.notebook_path, oldText: null, newText: input.new_source }])
+  }
+  return undefined
+}
+
 export function claudeToolActivity(name, input) {
   const kind = claudeKinds.get(name) ?? 'other'
-  if (kind === 'read') return activity(kind, [{ path: input?.file_path, line: input?.offset }])
-  if (kind === 'edit' || kind === 'write') return activity(kind, [{ path: input?.file_path ?? input?.notebook_path }])
-  if (name === 'Grep') return activity(kind, [{ path: input?.path }])
+  const filePath = input?.file_path ?? input?.filePath
+  if (kind === 'read') return activity(kind, [{ path: filePath ?? input?.path, line: input?.offset }])
+  if (kind === 'edit' || kind === 'write') {
+    const diffs = claudeToolDiffs(name, input)
+    return activity(kind, [{ path: filePath ?? input?.notebook_path ?? input?.path }], diffs ? { diffs } : undefined)
+  }
+  if (name === 'Grep' || name === 'Glob') return activity(kind, [{ path: input?.path }])
   if (claudeShellTools.has(name)) {
     const execution = commandExecution({ command: input?.command })
     return { kind, ...(execution ? { execution } : {}) }
   }
   return { kind }
+}
+
+function stripClaudeReminders(text) {
+  return text.replace(/\n?<system-reminder>[\s\S]*?<\/system-reminder>/gi, '').trimEnd()
+}
+
+function parseClaudeReadLines(text, startLine = 1) {
+  const cleaned = stripClaudeReminders(text)
+  if (!cleaned) return []
+  const rawLines = cleaned.replace(/\r\n?/g, '\n').split('\n')
+  const numbered = rawLines.map(line => /^\s*(\d+)[→\t](.*)$/.exec(line))
+  if (numbered.every(Boolean)) {
+    return numbered.map(match => ({ number: Number(match[1]), text: match[2] }))
+  }
+  const base = Number.isSafeInteger(startLine) && startLine > 0 ? startLine : 1
+  return rawLines.map((line, index) => ({ number: base + index, text: line }))
+}
+
+function parseClaudeGrepMatches(content) {
+  const groups = new Map()
+  for (const rawLine of content.replace(/\r\n?/g, '\n').split('\n')) {
+    if (!rawLine || rawLine === '--') continue
+    const match = /^(.+?):(\d+):(.*)$/.exec(rawLine)
+    if (!match) continue
+    const [, path, num, line] = match
+    const lineNumber = Number(num)
+    if (!Number.isSafeInteger(lineNumber) || lineNumber < 1) continue
+    let list = groups.get(path)
+    if (!list) {
+      list = []
+      groups.set(path, list)
+    }
+    list.push({ lineNumber, line })
+  }
+  return [...groups.entries()].map(([path, matches]) => ({ path, matches }))
+}
+
+export function claudeToolResult(name, input, block, result) {
+  const text = resultText(block?.content)
+  if (block?.is_error) {
+    const error = toolErrorText(text ?? (typeof result?.error === 'string' ? result.error : undefined))
+    return error ? { error } : {}
+  }
+  if (name === 'Read') {
+    const file = result?.file
+    const inputPath = input?.file_path ?? input?.filePath ?? input?.path
+    const path = inputPath ?? file?.filePath
+    const backfill = !inputPath && file?.filePath
+      ? toolLocations([{ path: file.filePath, line: file.startLine ?? input?.offset }]) : []
+    if (typeof file?.content === 'string') {
+      const start = Number.isSafeInteger(file.startLine) && file.startLine > 0 ? file.startLine
+        : (Number.isSafeInteger(input?.offset) && input.offset > 0 ? input.offset : 1)
+      const rawLines = file.content ? file.content.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n') : []
+      const lines = rawLines.map((line, index) => ({ number: start + index, text: line }))
+      const totalLines = Number.isSafeInteger(file.totalLines) && file.totalLines >= 0 ? file.totalLines : lines.length
+      const read = toolRead({ label: path, lines, totalLines })
+      return { ...(backfill.length ? { locations: backfill } : {}), ...(read ? { read } : {}) }
+    }
+    if (typeof text === 'string' && text.trim()) {
+      const lines = parseClaudeReadLines(text, input?.offset)
+      const read = toolRead({ label: path, lines, totalLines: Math.max(lines.at(-1)?.number ?? 0, lines.length) })
+      return { ...(backfill.length ? { locations: backfill } : {}), ...(read ? { read } : {}) }
+    }
+    return backfill.length ? { locations: backfill } : {}
+  }
+  if (name === 'Write' && result?.type === 'update' && typeof result.originalFile === 'string' &&
+      typeof (result.content ?? input?.content) === 'string' && typeof (result.filePath ?? input?.file_path) === 'string') {
+    const inputPath = input?.file_path ?? input?.filePath ?? input?.path
+    const targetPath = result.filePath ?? inputPath
+    const backfill = !inputPath && result.filePath ? toolLocations([{ path: result.filePath }]) : []
+    const diffs = toolDiffs([{
+      path: targetPath,
+      oldText: result.originalFile,
+      newText: result.content ?? input.content,
+    }])
+    return { ...(backfill.length ? { locations: backfill } : {}), ...(diffs ? { diffs } : {}) }
+  }
+  if (['Write', 'Edit', 'MultiEdit'].includes(name) && !(input?.file_path ?? input?.filePath ?? input?.path) &&
+      typeof result?.filePath === 'string' && result.filePath) {
+    const locations = toolLocations([{ path: result.filePath }])
+    return locations.length ? { locations } : {}
+  }
+  if (name === 'Glob') {
+    if (Array.isArray(result?.filenames)) {
+      const search = toolSearch({
+        kind: 'paths',
+        paths: result.filenames,
+        total: Number.isSafeInteger(result.numFiles) ? result.numFiles : result.filenames.length,
+        truncated: Boolean(result.truncated),
+      })
+      return search ? { search } : {}
+    }
+    if (typeof text === 'string') {
+      const cleaned = stripClaudeReminders(text).trim()
+      const paths = !cleaned || /^no files found$/i.test(cleaned)
+        ? []
+        : cleaned.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+      const search = toolSearch({ kind: 'paths', paths, total: paths.length, truncated: false })
+      return search ? { search } : {}
+    }
+    return {}
+  }
+  if (name === 'Grep') {
+    if (result?.mode === 'content' && typeof result.content === 'string') {
+      const files = parseClaudeGrepMatches(result.content)
+      const search = toolSearch({
+        kind: 'matches',
+        files,
+        total: Number.isSafeInteger(result.numLines) ? result.numLines : undefined,
+        truncated: Boolean(result.appliedLimit),
+      })
+      return search ? { search } : {}
+    }
+    if (Array.isArray(result?.filenames)) {
+      const search = toolSearch({
+        kind: 'paths',
+        paths: result.filenames,
+        total: Number.isSafeInteger(result.numFiles) ? result.numFiles : result.filenames.length,
+        truncated: Boolean(result.appliedLimit),
+      })
+      return search ? { search } : {}
+    }
+    if (typeof text === 'string') {
+      const cleaned = stripClaudeReminders(text).trim()
+      if (!cleaned || /^no matches found$/i.test(cleaned)) {
+        const search = toolSearch({ kind: 'paths', paths: [], total: 0, truncated: false })
+        return search ? { search } : {}
+      }
+      const files = parseClaudeGrepMatches(cleaned)
+      if (files.length) {
+        const search = toolSearch({ kind: 'matches', files, truncated: false })
+        return search ? { search } : {}
+      }
+      const paths = cleaned.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+      const search = toolSearch({ kind: 'paths', paths, total: paths.length, truncated: false })
+      return search ? { search } : {}
+    }
+    return {}
+  }
+  return {}
 }
 
 function localPath(path) {

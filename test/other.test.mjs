@@ -545,6 +545,32 @@ lines.on('line', line => {
       event('user', { message: { content: [{ type: 'tool_result', tool_use_id: tool.id }] } })
       return complete()
     }
+    if (text === 'file-tools-rich') {
+      event('stream_event', { event: { type: 'message_start' } })
+      event('stream_event', { event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } } })
+      event('stream_event', { event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Plan read.' } } })
+      event('stream_event', { event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'r1', name: 'Read', input: {} } } })
+      event('stream_event', { event: { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"file_path":"notes.md","offset":2}' } } })
+      event('stream_event', { event: { type: 'content_block_stop', index: 1 } })
+      // Per-block assistant frames place every block at index 0; thinking must not duplicate and tool_use must keep input.
+      event('assistant', { message: { content: [{ type: 'thinking', thinking: 'Plan read.' }] } })
+      event('assistant', { message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'notes.md', offset: 2 } }] } })
+      event('assistant', { message: { content: [{ type: 'tool_use', id: 'e1', name: 'Edit', input: { file_path: 'notes.md', old_string: 'old', new_string: 'new' } }] } })
+      event('assistant', { message: { content: [{ type: 'tool_use', id: 'r-fail', name: 'Read', input: { file_path: 'missing.md' } }] } })
+      event('user', { message: { content: [
+        { type: 'tool_result', tool_use_id: 'r1', content: '     2→hello\\n     3→world' },
+        { type: 'tool_result', tool_use_id: 'e1', content: 'ok' },
+        { type: 'tool_result', tool_use_id: 'r-fail', is_error: true, content: '<tool_use_error>ENOENT</tool_use_error>' },
+      ] } })
+      return complete()
+    }
+    if (text === 'edit-permission') {
+      return send({ type: 'control_request', request_id: 'permission-edit', request: {
+        subtype: 'can_use_tool', tool_name: 'Edit', tool_use_id: 'tool-edit-perm',
+        input: { file_path: 'notes.md', old_string: 'before', new_string: 'after' },
+        decision_reason: 'Editing workspace file',
+      } })
+    }
     if (['exit-plan', 'exit-plan-revise', 'exit-plan-without-write'].includes(text)) {
       const planPath = process.env.DSH_TEST_CLAUDE_PLAN_FILE || join(process.cwd(), '.claude', 'plans', 'demo.md')
       if (text !== 'exit-plan-without-write') {
@@ -568,6 +594,8 @@ lines.on('line', line => {
       assert.deepEqual(response.response.updatedInput, { command: 'echo safe' })
       assert.equal(response.response.toolUseID, 'tool-1')
     }
+    event('result', { subtype: 'success', result: response.response.behavior })
+  } else if (type === 'control_response' && response.request_id === 'permission-edit') {
     event('result', { subtype: 'success', result: response.response.behavior })
   } else if (type === 'control_response' && (response.request_id === 'ask-user' || response.request_id === 'mcp-elicit' || response.request_id === 'exit-plan')) {
     event('result', { subtype: 'success', result: JSON.stringify(response.response) })
@@ -1337,4 +1365,36 @@ test('Codex Stop during the plan mode update prevents the implementation turn', 
   writeFileSync(join(directory, 'codex-plan-release'), '')
   assert.deepEqual(await turn, { stopReason: 'cancelled' })
   assert.equal(existsSync(join(directory, 'codex-plan-implemented')), false)
+})
+
+test('Claude streams structured Read/Edit/error updates and attaches diffs on file edit permissions', { timeout: 7000 }, async t => {
+  const output = collect()
+  const session = await startOther({ engine: 'claude', cwd, emit: output.emit, signal: t.signal })
+  t.after(() => session.close())
+
+  assert.deepEqual(await session.prompt('file-tools-rich'), finished)
+  const updates = output.events.map(([, data]) => data.update).filter(Boolean)
+  assert.equal(updates.filter(u => u.sessionUpdate === 'agent_thought_chunk').map(u => u.content.text).join(''), 'Plan read.')
+  const readUpdates = updates.filter(u => u.toolCallId === 'r1')
+  assert.deepEqual(readUpdates[1]?.locations, [{ path: 'notes.md', line: 2 }])
+  const readDone = readUpdates.at(-1)
+  assert.deepEqual(readDone?.read, {
+    label: 'notes.md',
+    lines: [{ number: 2, text: 'hello' }, { number: 3, text: 'world' }],
+    totalLines: 3,
+  })
+  const editStart = updates.find(u => u.toolCallId === 'e1')
+  assert.deepEqual(editStart?.diffs, [{ path: 'notes.md', oldText: 'old', newText: 'new' }])
+  const readFail = updates.findLast(u => u.toolCallId === 'r-fail')
+  assert.equal(readFail?.status, 'failed')
+  assert.equal(readFail?.error, 'ENOENT')
+
+  const nextPerm = output.nextPermission()
+  const permTurn = session.prompt('edit-permission')
+  const perm = await nextPerm
+  assert.equal(perm.toolCall.kind, 'edit')
+  assert.deepEqual(perm.toolCall.locations, [{ path: 'notes.md' }])
+  assert.deepEqual(perm.toolCall.diffs, [{ path: 'notes.md', oldText: 'before', newText: 'after' }])
+  session.approve(perm.toolCall.toolCallId, 'allow-once')
+  assert.deepEqual(await permTurn, finished)
 })

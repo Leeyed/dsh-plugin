@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Button, extractMarkdownPlainText, MarkdownDelegateProvider, MarkdownText, Modal, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -9,8 +9,9 @@ import { planReviewQuestion } from './plan-review.mjs'
 const noopSubscribe = () => () => {}
 const noopSnapshot = () => undefined
 const planCardSnapshot = () => ({ channel: 'waterfall' })
+const openedSidebarPlans = new Set()
 
-export function DirectPlanReview({ source, requestKey, plan, disabled, submit, preview, t }) {
+export function DirectPlanReview({ source, sessionId, requestKey, plan, disabled, submit, preview, openSidebar, autoOpen = false, t }) {
   const Composer = useSyncExternalStore(source?.subscribe ?? noopSubscribe, source?.getPlanSnapshot ?? noopSnapshot, noopSnapshot)
   const [dialog, setDialog] = useState(null)
   const [feedback, setFeedback] = useState('')
@@ -62,7 +63,14 @@ export function DirectPlanReview({ source, requestKey, plan, disabled, submit, p
     }
     return commit(plan.approve.value)
   }
-  const previewButton = plan.markdown && <Button size="sm" variant="outline" onClick={() => setDialog('preview')}>
+  useEffect(() => {
+    if (!autoOpen || !openSidebar || !plan.markdown) return
+    const identity = `${sessionId || ''}:${requestKey}`
+    if (openedSidebarPlans.has(identity)) return
+    openedSidebarPlans.add(identity)
+    openSidebar()
+  }, [autoOpen, openSidebar, plan.markdown, sessionId, requestKey])
+  const previewButton = plan.markdown && <Button size="sm" variant="outline" onClick={() => openSidebar ? openSidebar() : setDialog('preview')}>
     {t('planReview.preview')}
   </Button>
   const fallback = () => {

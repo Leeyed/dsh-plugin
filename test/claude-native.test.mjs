@@ -113,3 +113,50 @@ test('Claude terminal continuation keeps repeated prompts and skips prior SDK tu
   assert.deepEqual((await engine.history.terminalMessages(entry, 1002)).map(m => m.text), ['again','new answer'])
   assert.deepEqual(await engine.history.terminalMessages(entry, 1005), [])
 })
+
+test('Claude history marks failed file tools, preserves Read/Edit/Search payloads, and exposes plans in readableRoots', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'claude-tools-history-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'session.jsonl')
+  const rows = [
+    { type: 'user', uuid: 'u1', parentUuid: null, message: { content: 'Inspect and edit' } },
+    {
+      type: 'assistant', uuid: 'a1', parentUuid: 'u1',
+      message: {
+        content: [
+          { type: 'tool_use', id: 't-read', name: 'Read', input: { file_path: 'missing.ts', offset: 1 } },
+          { type: 'tool_use', id: 't-edit', name: 'Edit', input: { file_path: 'app.ts', old_string: 'a', new_string: 'b' } },
+          { type: 'tool_use', id: 't-glob', name: 'Glob', input: { pattern: '*.ts', path: 'src' } },
+        ],
+      },
+    },
+    {
+      type: 'user', uuid: 'u2', parentUuid: 'a1',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: 't-read', is_error: true, content: '<tool_use_error>File does not exist</tool_use_error>' },
+          { type: 'tool_result', tool_use_id: 't-edit', content: 'Updated app.ts' },
+          { type: 'tool_result', tool_use_id: 't-glob', content: 'src/a.ts\nsrc/b.ts' },
+        ],
+      },
+    },
+    { type: 'assistant', uuid: 'a2', parentUuid: 'u2', message: { content: 'Done.' } },
+  ]
+  await writeFile(file, rows.map(row => JSON.stringify(row)).join('\n'))
+
+  const msgs = await engine.history.messages({ file })
+  const tools = msgs[1].tools
+  assert.equal(tools[0].status, 'failed')
+  assert.equal(tools[0].error, 'File does not exist')
+  assert.equal(tools[1].status, 'completed')
+  assert.deepEqual(tools[1].diffs, [{ path: 'app.ts', oldText: 'a', newText: 'b' }])
+  assert.equal(tools[2].status, 'completed')
+  assert.deepEqual(tools[2].locations, [{ path: 'src' }])
+  assert.deepEqual(tools[2].search, { kind: 'paths', paths: ['src/a.ts', 'src/b.ts'], total: 2, truncated: false })
+
+  const roots = engine.readableRoots({ home: dir, cwd: join(dir, 'repo'), env: { CLAUDE_CONFIG_DIR: join(dir, 'isolated-claude') } })
+  assert.deepEqual(roots, [
+    join(dir, 'isolated-claude', 'plans'),
+    join(dir, 'repo', '.claude', 'plans'),
+  ])
+})
