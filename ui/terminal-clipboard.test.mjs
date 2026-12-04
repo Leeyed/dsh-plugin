@@ -1,0 +1,68 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { handleTerminalClipboardKeyDown } from './terminal-clipboard.mjs'
+
+function shortcut(key, { selection = '', platform = 'Linux x86_64', terminalInput = true, ...modifiers } = {}) {
+  const actions = []
+  const terminal = {
+    dispatchEvent(event) {
+      assert.equal(event.type, 'copy')
+      assert.equal(event.bubbles, undefined)
+      event.clipboardData.setData('text/plain', selection)
+    },
+  }
+  const event = {
+    key,
+    ctrlKey: true,
+    target: {
+      matches: selector => selector === 'textarea.xterm-helper-textarea' && terminalInput,
+      closest: selector => selector === '.xterm' ? terminal : null,
+      ownerDocument: {
+        execCommand: command => { actions.push(command); return true },
+        defaultView: {
+          navigator: { platform },
+          DataTransfer: MapClipboard,
+          ClipboardEvent: class {
+            constructor(type, options) { Object.assign(this, { type, ...options }) }
+          },
+        },
+      },
+    },
+    stopPropagation: () => actions.push('stop'),
+    preventDefault: () => actions.push('prevent'),
+    ...modifiers,
+  }
+  handleTerminalClipboardKeyDown(event)
+  return actions
+}
+
+class MapClipboard extends Map {
+  setData(type, text) { this.set(type, text) }
+  getData(type) { return this.get(type) ?? '' }
+}
+
+test('Ctrl+C reaches the PTY unless xterm has a selection', () => {
+  assert.deepEqual(shortcut('c'), [])
+  assert.deepEqual(shortcut('c', { selection: 'selected text' }), ['stop'])
+})
+
+test('Ctrl+Shift+C copies selected text through the terminal copy event', () => {
+  assert.deepEqual(shortcut('C', { shiftKey: true, selection: 'selected text' }), ['stop', 'prevent', 'copy'])
+  assert.deepEqual(shortcut('C', { shiftKey: true }), ['stop', 'prevent'])
+})
+
+test('paste shortcuts preserve the browser default and leave other inputs alone', () => {
+  assert.deepEqual(shortcut('v'), ['stop'])
+  assert.deepEqual(shortcut('V', { shiftKey: true }), ['stop'])
+  assert.deepEqual(shortcut('v', { terminalInput: false }), [])
+  assert.deepEqual(shortcut('v', { altKey: true }), [])
+  assert.deepEqual(shortcut('v', { nativeEvent: { isComposing: true } }), [])
+})
+
+test('macOS clipboard shortcuts use Command and preserve terminal Ctrl+C and Ctrl+V', () => {
+  const platform = 'MacIntel'
+  assert.deepEqual(shortcut('c', { platform, selection: 'selected text' }), [])
+  assert.deepEqual(shortcut('v', { platform }), [])
+  assert.deepEqual(shortcut('v', { platform, ctrlKey: false, metaKey: true }), ['stop'])
+  assert.deepEqual(shortcut('c', { platform, ctrlKey: false, metaKey: true, selection: 'selected text' }), ['stop'])
+})

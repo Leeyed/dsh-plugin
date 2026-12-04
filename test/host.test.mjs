@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Readable } from 'node:stream'
 import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
+import { setTimeout as delay } from 'node:timers/promises'
 import { applyEvent, projectActivity } from '../ui/chat-state.mjs'
 
 test('authenticated sessions persist replies, serialize prompts and restore the engine session', async t => {
@@ -38,6 +40,7 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     }}}
   `)
   await copyFile(new URL('../server/account-usage-cache.mjs',import.meta.url),join(dir,'server','account-usage-cache.mjs'))
+  await copyFile(new URL('../server/terminal-retention.mjs',import.meta.url),join(dir,'server','terminal-retention.mjs'))
   await mkdir(join(dir, 'engines'))
   await copyFile(new URL('../engines/cli-admin.mjs', import.meta.url), join(dir, 'engines', 'cli-admin.mjs'))
   await copyFile(new URL('../index.mjs',import.meta.url), join(dir,'index.mjs'))
@@ -189,6 +192,60 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
   assert.deepEqual((await app.call('GET')).data.sessions,[])
   const path='/'+create.data.id
   assert.equal((await app.call('POST',path+'/terminal',{action:'unknown'})).status,400)
+  await t.test('reopening the page restores the original shell and screen', async t => {
+    const endpoint = path + '/terminal'
+    const termId = 'terminal:test'
+    const post = (action, fields = {}) => app.call('POST', endpoint, { action, termId, ...fields })
+    const attach = attachmentId => app.call('GET', endpoint + '?attach=1&termId=' + termId + '&attachmentId=' + attachmentId)
+    const frames = stream => stream.chunks.filter(chunk => chunk.startsWith('data:')).map(chunk => JSON.parse(chunk.slice(6)))
+    assert.deepEqual((await app.call('GET', endpoint + '?list=1')).data.terminals, [])
+    assert.equal(frames(await attach('missing'))[0].type, 'missing')
+    assert.equal((await post('write', { data: 'unexpected' })).status, 404)
+    const runtime = createRequire('/usr/lib/node_modules/@deepseek-ai/dsh/package.json')
+    try {
+      for (const dependency of ['node-pty', '@xterm/headless', '@xterm/addon-serialize']) runtime.resolve(dependency)
+    } catch { t.skip('DSH terminal runtime unavailable'); return }
+    assert.equal((await post('create')).status, 200)
+    t.after(() => post('close'))
+    const first = await attach('first')
+    t.after(() => first.emit('close'))
+    const command = `printf 'RESTORED_PID=%s\\n' "$$"\r`
+    const write = (attachmentId, data) => post('write', { attachmentId, data })
+    async function waitForPid(stream) {
+      for (let i = 0; i < 100; i++) {
+        const pid = frames(stream).map(frame => frame.data || '').join('').match(/RESTORED_PID=(\d+)/)?.[1]
+        if (pid) return pid
+        await delay(25)
+      }
+      assert.fail('shell did not print its PID')
+    }
+    assert.equal((await write('first', command)).status, 200)
+    const pid = await waitForPid(first)
+    const running = "sleep 0.1; printf 'OFFLINE_%s\\n' COMPLETE; touch pty-task-done\r"
+    assert.equal((await write('first', running)).status, 200)
+    first.emit('close')
+    for (let i = 0; i < 100; i++) {
+      if (await readFile(join(dir, 'pty-task-done')).then(() => true, () => false)) break
+      await delay(25)
+    }
+    assert.deepEqual((await app.call('GET', endpoint + '?list=1')).data.terminals.map(term => term.id), [termId])
+    const second = await attach('second')
+    t.after(() => second.emit('close'))
+    assert.ok(frames(second)[0].screen.includes('RESTORED_PID=' + pid))
+    assert.ok(frames(second)[0].screen.includes('OFFLINE_COMPLETE'))
+    const hold = await post('retain', { windowId: 'hidden-tab', termIds: [termId] })
+    assert.equal(hold.status, 200)
+    assert.equal((await write('second', ' ')).status, 200)
+    const third = await attach('third')
+    t.after(() => third.emit('close'))
+    assert.equal((await write('second', command)).status, 409)
+    assert.equal((await write('third', command)).status, 200)
+    assert.equal(await waitForPid(third), pid)
+    assert.equal((await post('close')).status, 200)
+    assert.deepEqual((await app.call('GET', endpoint + '?list=1')).data.terminals, [])
+    assert.equal((await post('create')).status, 410)
+    assert.equal(frames(await attach('closed'))[0].type, 'missing')
+  })
   assert.equal((await app.call('POST',path+'/prompt',{text:'one'})).status,202)
   assert.equal((await app.call('POST',path+'/prompt',{text:'duplicate'})).status,409)
   assert.equal((await app.call('POST',path+'/fork',{})).status,409)

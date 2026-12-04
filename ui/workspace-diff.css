@@ -417,3 +417,8 @@
   gap: 6px;
   margin-left: auto;
 }
+
+.dchat-files-row[aria-current='location'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-state-business-primary);
+}

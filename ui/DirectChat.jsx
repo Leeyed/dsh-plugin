@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Button, DiffBlock, focusWithoutRing, IconSlidersTwoOutlineRegular, IconBranchOutlineRegular, IconCheckOutlineRegular,
+  Button, Checkbox, DiffBlock, focusWithoutRing, IconSlidersTwoOutlineRegular, IconBranchOutlineRegular, IconCheckOutlineRegular,
   IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular,
   IconCloseFillRegular, IconCloseOutlineRegular, IconCompactOutlineRegular, IconDataOutlineRegular,
   IconDownloadOutlineRegular, IconGoalOutlineRegular, IconPaperPlaneOutlineRegular, IconPlanOutlineRegular,
   IconNewChatOutlineRegular, IconPaperclipOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSendOutlineRegular,
   IconStopFillRegular, Input, isMobileDevice, MarkdownDelegateProvider, MarkdownText,
   IconUsersOutlineRegular, Menu, MenuGroup, MenuSurface, Modal, observeStickyMenuGroups,
-  PermissionIconFullAccessRegular, rankByName, StateDot, TextShimmer, Toast, Tooltip,
+  UserMessageBubble, PermissionIconFullAccessRegular, rankByName, StateDot, TextShimmer, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { AttachmentRail } from '@deepseek-ai/dsh-client-ui-attachment/src/AttachmentRail.tsx'
 import { TurnNavigator } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/TurnNavigator.tsx'
 import { RunningStatus } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/RunningStatus.tsx'
+import { ConversationHeader } from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationHeader.tsx'
 import { ConversationWidthControls } from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationWidthControls.tsx'
+import bubbleLayout from './user-message.module.css'
 import inputLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/InputBar.module.css'
 import conversationLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css'
 import { TodoPanel } from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/TodoPanel.tsx'
@@ -23,6 +25,7 @@ import {
   projectActivity, pendingSteerText, promptDelivery, resolvePreviewChoice, sessionAction,
 } from './chat-state.mjs'
 import { createWorktreePrompt } from './worktree-prompt.mjs'
+import { avoidComposerOverlap } from './eva-composer-layout.mjs'
 import { WorktreeToggle } from './WorktreeToggle.jsx'
 import { useComposerCommands } from './ComposerCommands.jsx'
 import { commandEntries } from './composer-commands.mjs'
@@ -81,6 +84,13 @@ const RIGHTBAR_MAX_RATIO = 0.7
 const RIGHTBAR_CENTER_MIN = 360
 const RIGHTBAR_WIDTH_KEY = 'dsh-direct-chat.rightbar-width'
 
+// Earlier DSH hosts keep the user bubble private to MessageItem.
+function MessageBubble({ children }) {
+  return UserMessageBubble
+    ? <UserMessageBubble data-message-bubble="">{children}</UserMessageBubble>
+    : <div className={bubbleLayout.bubble} data-message-bubble="">{children}</div>
+}
+
 function clampRightbarWidth(width, maxWidth = 1200) {
   return Math.min(maxWidth, Math.max(RIGHTBAR_MIN, Math.round(width)))
 }
@@ -96,7 +106,8 @@ function readSavedRightbarWidth() {
 
 const noopRightbarLayout = { openRightbar() {}, closeRightbar() {} }
 
-export function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
+export function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
+  const BloomSwitcher = useSyncExternalStore(bloomSwitcher.subscribe, bloomSwitcher.getSnapshot)
   const target = useSyncExternalStore(navigation.subscribe, navigation.getSnapshot)
   const { engines, status: engineStatus } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
   const diffState = useSyncExternalStore(
@@ -172,47 +183,55 @@ export function DirectChat({ navigation, startNative, renderFactorySlot, useCont
   const engineMeta = engines.find(item => item.id === engine)?.meta
   const showSplitPane = canShowSplit && Boolean(diffState?.open)
 
+  const headerTitle = <div className="dchat-title">
+    {target.id && <>
+      {current?.parentId && <Button size="sm" className="dchat-parent" aria-label={t('parallel.parent')}
+        title={t('parallel.parent')} onClick={() => navigation.open(current.parentId)}>
+        <IconChevronLeftOutlineRegular size={16} />
+        <span>{parent.current?.id === current.parentId ? parent.current.title : t('agents.parent')}</span>
+      </Button>}
+      <h1 title={current?.title}>{current?.title || t('panel')}</h1>
+      {current && (() => {
+        const engInfo = engines.find(item => item.id === current.engine)
+        const engStatus = engInfo?.status
+        return <span className="dchat-engine-label" title={current.cwd}>
+          <EngineLogo engine={current.engine} size={14} />{engineLabel(engines, current.engine)}
+          {engStatus?.version && <span className="dchat-engine-version">v{engStatus.version}</span>}
+          {engStatus?.updateAvailable && <span className="dchat-engine-pill" data-tone="update">
+            {t('engine.updateAvailable', { version: engStatus.latestVersion })}
+          </span>}
+        </span>
+      })()}
+      <SubagentCatalog key={target.id} summary={currentAgents} openChild={id => {
+        parent.current = current
+        navigation.open(id)
+      }} t={t} />
+    </>}
+  </div>
+  const headerActions = <div className="dchat-header-actions">
+    {BloomSwitcher && <BloomSwitcher />}
+    {target.id && nativeSyncEngines.has(current?.engine ?? target.engine) && <NativeSyncAction
+      key={`native-sync-${target.id}`} id={target.id} summary={currentRuntime} refreshHistory={navigation.refreshHistory} t={t} />}
+    {target.id && <RunningJobsAction key={target.id} sessionId={target.id} summary={currentRuntime} t={t} />}
+    {diffController && <WorkspaceDiff controller={diffController} t={t} />}
+    {statusStore && <SessionPet variant="header" statusStore={statusStore} nativeSessions={nativeSessions} nativeFailures={nativeFailures}
+      useSessions={useSessions} useSessionStatus={useSessionStatus} useWorkspaces={useWorkspaces} usePanelInfo={usePanelInfo}
+      engineSource={engineSource} openDirect={openDirect || (sessionId => navigation.open(sessionId))} openNative={openNative} t={t} />}
+  </div>
+
   return <div ref={shellRef} className="dchat-shell" data-dragging-split={draggingSplit || undefined}>
-    <section className="dchat" data-blank={!target.id || undefined} data-hero-engine={!target.id ? engine : undefined}
+    <section className={conversationLayout.root + ' dchat'} data-blank={!target.id || undefined} data-hero-engine={!target.id ? engine : undefined}
       style={!target.id && engineMeta?.accentColor ? { '--dchat-hero-accent': engineMeta.accentColor } : undefined} aria-label={t('panel')}>
-      <header className="dchat-header">
-        <div className="dchat-title">
-          {target.id && <>
-            {current?.parentId && <Button size="sm" className="dchat-parent" aria-label={t('parallel.parent')}
-              title={t('parallel.parent')} onClick={() => navigation.open(current.parentId)}>
-              <IconChevronLeftOutlineRegular size={16} />
-              <span>{parent.current?.id === current.parentId ? parent.current.title : t('agents.parent')}</span>
-            </Button>}
-            <h1 title={current?.title}>{current?.title || t('panel')}</h1>
-            {current && (() => {
-              const engInfo = engines.find(item => item.id === current.engine)
-              const engStatus = engInfo?.status
-              return <span className="dchat-engine-label" title={current.cwd}>
-                <EngineLogo engine={current.engine} size={14} />{engineLabel(engines, current.engine)}
-                {engStatus?.version && <span className="dchat-engine-version">v{engStatus.version}</span>}
-                {engStatus?.updateAvailable && <span className="dchat-engine-pill" data-tone="update">
-                  {t('engine.updateAvailable', { version: engStatus.latestVersion })}
-                </span>}
-              </span>
-            })()}
-            <SubagentCatalog key={target.id} summary={currentAgents} openChild={id => {
-              parent.current = current
-              navigation.open(id)
-            }} t={t} />
-          </>}
-        </div>
-        <div className="dchat-header-actions">
-          {target.id && nativeSyncEngines.has(current?.engine ?? target.engine) && <NativeSyncAction
-            key={`native-sync-${target.id}`} id={target.id} summary={currentRuntime} refreshHistory={navigation.refreshHistory} t={t} />}
-          {target.id && <RunningJobsAction key={target.id} sessionId={target.id} summary={currentRuntime} t={t} />}
-          {diffController && <WorkspaceDiff controller={diffController} t={t} />}
-          {statusStore && <SessionPet variant="header" statusStore={statusStore} nativeSessions={nativeSessions} nativeFailures={nativeFailures}
-            useSessions={useSessions} useSessionStatus={useSessionStatus} useWorkspaces={useWorkspaces} usePanelInfo={usePanelInfo}
-            engineSource={engineSource} openDirect={openDirect || (sessionId => navigation.open(sessionId))} openNative={openNative} t={t} />}
-        </div>
-      </header>
-      <div ref={setColumn} className={conversationLayout.body}>
-        <div className={conversationLayout.scrollBody}>
+      <ConversationHeader sessionId={target.id || undefined}
+        useSession={select => select(target.id ? { blank: false } : undefined)}
+        useConversation={select => select(target.id ? current ?? target : undefined)}
+        renderSlot={name => {
+          if (name === 'conversation.header.leading') return target.id ? headerTitle : headerActions
+          if (name === 'conversation.session.header') return headerActions
+          return null
+        }} />
+      <div ref={setColumn} className={conversationLayout.body} data-conversation-region="chat" data-conversation-content="">
+        <div className={conversationLayout.scrollBody + ' dchat-scroll-body'}>
           <SessionPane key={target.key ?? target.id ?? target.engine} target={target} navigation={navigation} startNative={startNative} performanceSettings={performanceSettings} submissionSettings={submissionSettings}
             engine={engine} engines={engines} engineStatus={engineStatus} engineSource={engineSource} reloadEngines={engineSource.refresh} diffController={diffController} canAutoOpenPlan={canShowSplit}
             queueDock={queueDock} questionComposer={questionComposer} onAgentSummary={setAgentSummary} onRuntimeSummary={setRuntimeSummary} onSession={setMetadata}
@@ -380,6 +399,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const [deliveryMenuOpen, setDeliveryMenuOpen] = useState(false)
   const subscribeSubmission = useCallback(listener => submissionSettings.subscribe(listener), [submissionSettings])
   const readSubmission = useCallback(() => submissionSettings.getSnapshot()?.value?.busyEnter, [submissionSettings])
+  const nativeComposerHooks = !useSyncExternalStore(subscribeClaudeStyle, hasClaudeStyle, () => false)
   const busyEnter = useSyncExternalStore(subscribeSubmission, readSubmission, readSubmission)
   const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false)
   const optionsRowId = useId()
@@ -398,6 +418,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const [commandDialog, setCommandDialog] = useState(null)
   const transcript = useRef(null)
   const transcriptContent = useRef(null)
+  const inputRegion = useRef(null)
+  useLayoutEffect(() => avoidComposerOverlap(inputRegion.current), [])
   const input = useRef(null)
   const fileInput = useRef(null)
   const reviewInput = useRef(null)
@@ -406,7 +428,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const [dismissedReviews, setDismissedReviews] = useState({})
   const nextAttachment = useRef(Math.max(-1,...attachments.map(item => item.id)) + 1)
   const diffId = blank && !cwd ? undefined : id
-  const diffCwd = diffId ? session?.cwd || (blank ? cwd : undefined) : undefined
+  const diffCwd = diffId ? session?.cwd || (blank ? cwd : diffController?.knownCwd(diffId)) : undefined
 
   reviewInput.current = format => {
     if (!input.current || pending === 'prompt' || stagedCommand || draft.trimStart().startsWith('/')) return false
@@ -945,7 +967,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const resolvedActiveTurn = activeTurn ?? turnItems.at(-1)?.turn ?? null
 
   return <>
-    <div className="dchat-transcript-area" hidden={blank}>
+    <div className="dchat-transcript-area" hidden={blank}
+      data-has-content={!blank && Boolean(allMessages.length || waitingText || hasLiveActivity || busy) || undefined}>
       {!blank && turnItems.length >= 2 && <TurnNavigator items={turnItems} activeTurn={resolvedActiveTurn}
         busyTurn={null} onNavigate={jumpToTurn} t={t} />}
       <div className="dchat-transcript" data-conversation-scroll="" ref={transcript} tabIndex={0} aria-label={t('transcript')} onScroll={event => {
@@ -1011,16 +1034,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 {diffController && agyPlacement.byMessage.get(i)?.length > 0 && (
                   <AgyArtifactCards artifacts={agyPlacement.byMessage.get(i)} onOpen={file => openFile(file.path)} t={t} />
                 )}
-              </> : <>
+              </> : <MessageBubble>
                 <UserMessage text={message.text} structuredReply={Boolean(currentCapabilities?.structuredUserReply)} />
                 {message.attachments?.length > 0 && <Attachments items={message.attachments} t={t}
                   open={diffController && (item => diffController.openFile(id, { path: item.name, attachmentId: item.previewId }))} />}
-              </>}
+              </MessageBubble>}
             </article>
           })}
           {waitingText && <article className="dchat-message" data-role="user" aria-label={t('you')}>
-            <UserMessage text={waitingText} />
-            <span className="dchat-status" role="status"><StateDot state="ongoing" />{t('send.awaitingAgy')}</span>
+            <MessageBubble><UserMessage text={waitingText} />
+            <span className="dchat-status" role="status"><StateDot state="ongoing" />{t('send.awaitingAgy')}</span></MessageBubble>
           </article>}
           {hasLiveActivity && <TranscriptActivity activity={activity} openFile={openFile} markdown={reasoningMarkdown} streaming={busy}
             expandedTools={activeExpandedTools} toggleExecution={toggleExecution} t={t} />}
@@ -1038,7 +1061,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         <IconChevronDownOutlineRegular />
       </button>
     </div>}
-    <div className="dchat-input-region" data-centered={blank || undefined}>
+    <div ref={inputRegion} className={[conversationLayout.composerStack, !blank && conversationLayout.composerSeat, 'dchat-input-region'].filter(Boolean).join(' ')}
+      data-conversation-region="composer" data-composer-seat={blank ? undefined : ''} data-centered={blank || undefined}>
       {blank && <>
         <div className="dchat-engine-hero">
           <h1 className="dchat-engine-headline">
@@ -1202,9 +1226,10 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           change={(action, queuedId) => perform('queue', { action, id: queuedId })} t={t} />} />}
       {!needsEngine && !readOnly && (() => {
         const hasElicitations = (session?.elicitations?.length ?? 0) > 0
-        return <form className={inputLayout.card + ' dchat-composer'} tabIndex={-1} data-composer-card
+        return <form key={String(nativeComposerHooks)} tabIndex={-1}
           hidden={hasElicitations} style={hasElicitations ? { display: 'none' } : undefined}
-          onSubmit={event => { event.preventDefault(); void send() }}
+          onSubmit={event => { event.preventDefault(); void send() }}>
+        <div className={inputLayout.card + ' dchat-composer'} data-composer-card={nativeComposerHooks ? '' : undefined}
         data-files-hover={draggingFiles || undefined}
         onDragEnter={event => {
           if (!hasDraggedFiles(event.dataTransfer)) return
@@ -1257,7 +1282,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           </span>
         </div>}
         <div className="dchat-composer-input-wrap">
-          <textarea className={inputLayout.input} ref={input} value={draft} {...commandPicker.inputProps} aria-label={t('message')}
+          <textarea data-composer-input className={inputLayout.input} ref={input} value={draft} {...commandPicker.inputProps} aria-label={t('message')}
             rows={blank ? 2 : 1} readOnly={pending === 'prompt'} onBlur={event => {
             historyIndexRef.current = null
             commandPicker.inputProps.onBlur?.(event)
@@ -1316,7 +1341,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
             </button>}
           </div>
           <div id={optionsRowId} className="dchat-composer-options" data-expanded={mobileOptionsOpen || undefined}>
-            {otherOptions.map(option => <ConfigMenu key={option.id} option={option} change={changeConfig}
+            {otherOptions.map(option => <ConfigMenu nativeComposerHooks={nativeComposerHooks} key={option.id} option={option} change={changeConfig}
               open={option.category === 'mode' ? modeMenuOpen : undefined}
               onOpenChange={option.category === 'mode' ? setModeMenuOpen : undefined}
               disabled={configDisabled} t={t} />)}
@@ -1325,8 +1350,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               change={id => blank ? selectDraftProfile(engine, id) : perform('account', { profileId: id })}
               manage={() => setAccountSettingsOpen(true)} t={t} />}
           </div>
-          <div className="dchat-composer-trailing">
-            {model || effort ? <ModelConfigMenu model={model} effort={effort} commands={teamCommands}
+          <div className={inputLayout.trailing + ' dchat-composer-trailing'}>
+            {model || effort ? <ModelConfigMenu nativeComposerHooks={nativeComposerHooks} model={model} effort={effort} commands={teamCommands}
               chooseCommand={commandPicker.stageNative} change={changeConfig} triggerRef={modelTriggerRef}
               disabled={configDisabled} t={t} /> :
               !connectionError && (ready
@@ -1352,6 +1377,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               </button>
             </>}
           </div>
+        </div>
         </div>
       </form>
       })()}
@@ -1502,7 +1528,18 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
     </Button>} />
 }
 
-function ConfigMenu({ option, change, open: controlledOpen, onOpenChange, disabled, t }) {
+// Claude Style mounts interactive host controls into native composer slots.
+function hasClaudeStyle() {
+  return document.body.hasAttribute('data-dsh-claude-style')
+}
+
+function subscribeClaudeStyle(listener) {
+  const observer = new MutationObserver(listener)
+  observer.observe(document.body, { attributes: true, attributeFilter: ['data-dsh-claude-style'] })
+  return () => observer.disconnect()
+}
+
+function ConfigMenu({ nativeComposerHooks, option, change, open: controlledOpen, onOpenChange, disabled, t }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = controlledOpen ?? uncontrolledOpen
   const setOpen = onOpenChange ?? setUncontrolledOpen
@@ -1513,7 +1550,7 @@ function ConfigMenu({ option, change, open: controlledOpen, onOpenChange, disabl
     ...(name ? [{ type: 'label', id: `group:${index}`, text: name }] : []),
     ...choices.map(choice => ({ id: choice.value, label: <span title={choice.description}>{choice.name}</span> })),
   ])
-  return <Menu open={open} portal autoFocus side="top" align="end" dense onClose={() => setOpen(false)}
+  const menu = <Menu open={open} portal autoFocus side="top" align="end" dense onClose={() => setOpen(false)}
     listClassName="dchat-config-menu" className="dchat-config-anchor" items={rows} selectedId={selected?.value}
     onSelect={value => {
       setOpen(false)
@@ -1525,9 +1562,12 @@ function ConfigMenu({ option, change, open: controlledOpen, onOpenChange, disabl
       <span className="dchat-option-selection">{selected?.name ?? label}</span>
       <IconChevronDownOutlineRegular size={12} />
     </Button>} />
+  return option.category === 'mode'
+    ? <span data-slot={nativeComposerHooks ? 'conversation.input.permission' : undefined}>{menu}</span>
+    : menu
 }
 
-function ModelConfigMenu({ model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
+function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
   const [pane, setPane] = useState(null)
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(null)
@@ -1683,7 +1723,7 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
   }
   const menuLabel = model && effort ? t('model.menu') : t(model ? 'model' : 'thought_level')
   let choiceIndex = 0
-  return <div ref={root} className="dchat-model" onKeyDown={onKeyDown} onBlur={event => {
+  return <div ref={root} data-slot={nativeComposerHooks ? 'conversation.input.model' : undefined} className="dchat-model" onKeyDown={onKeyDown} onBlur={event => {
     if (event.relatedTarget && !root.current?.contains(event.relatedTarget) && !menu.current?.contains(event.relatedTarget)) close()
   }} onMouseDown={event => {
     if (event.target.closest('button')) event.preventDefault()
@@ -2111,11 +2151,8 @@ function ElicitationQuestionField({
         </button>
       })}
     </div>}
-    {q.kind === 'boolean' && <label className="dchat-elicitation-check">
-      <input type="checkbox" checked={Boolean(values[q.key])} disabled={disabled}
-        onChange={event => setField(q.key, event.target.checked)} />
-      <span>{q.title}</span>
-    </label>}
+    {q.kind === 'boolean' && <Checkbox label={q.title} checked={Boolean(values[q.key])} disabled={disabled}
+      onChange={checked => setField(q.key, checked)} />}
     {(q.kind === 'text' || q.kind === 'number') && <input className="dchat-elicitation-input"
       type={q.secret ? 'password' : q.kind === 'number' ? 'number' : 'text'}
       step={q.integer ? '1' : 'any'}

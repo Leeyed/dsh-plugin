@@ -116,9 +116,9 @@ function AccountLimits({ limits, t }) {
                 {t('status.accountRemaining', { value: remaining })}
               </span>}
             </div>
-            {remaining !== undefined && <div className="dchat-quota-bar" aria-hidden="true">
-              {remaining > 0 && <div className="dchat-quota-fill" style={{ width: `${remaining}%` }} />}
-            </div>}
+            {remaining !== undefined && <meter className="dchat-quota-bar" min={0} max={100} value={remaining}
+              aria-label={[group.name, limit.windowLabel].filter(Boolean).join(' · ')}
+              aria-valuetext={t('status.accountRemaining', { value: remaining })} />}
           </div>
         })}
       </div>

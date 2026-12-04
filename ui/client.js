@@ -24,7 +24,7 @@ SOFTWARE.
 */
 window.__ModuleLoader__.load({ id: "dsh-direct-chat", factory(require) {
 const module = { exports: {} };
-const compiledNativeStyles = "/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ReviewComposer.module.css */\n.ReviewComposer_root,\n.ReviewComposer_thread {\n  box-sizing: border-box;\n  width: calc(100% - 20px);\n  max-width: 680px;\n  margin: 10px;\n  padding: 12px;\n  border: 0.5px solid var(--dsw-alias-border-l3);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: var(--dsw-font-xs-13);\n  font-family: Inter, var(--dsw-font-family);\n  white-space: normal;\n}\n.ReviewComposer_root {\n  background: var(--dsw-alias-bg-layer-2);\n  border-radius: var(--dsw-radius-lg);\n}\n.ReviewComposer_root:focus-within {\n  border-color: var(--dsw-alias-border-l4);\n}\n[data-forge-comments] > .ReviewComposer_root,\n[data-forge-comments] > .ReviewComposer_thread {\n  width: auto;\n  max-width: none;\n  margin: 0;\n}\n.ReviewComposer_title {\n  margin-bottom: 12px;\n  color: var(--dsw-alias-label-secondary);\n  overflow-wrap: anywhere;\n}\n.ReviewComposer_input {\n  display: block;\n  box-sizing: border-box;\n  width: 100%;\n  height: 88px;\n  min-height: 88px;\n  contain: strict;\n  padding: 10px 12px;\n  resize: vertical;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  outline: none;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n}\n.ReviewComposer_input::placeholder {\n  color: var(--dsw-alias-label-dimmed);\n}\n.ReviewComposer_input:focus {\n  border-color: var(--dsw-alias-state-business-primary);\n}\n.ReviewComposer_root .ReviewComposer_input {\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n}\n.ReviewComposer_actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n  padding-top: 10px;\n  margin-top: 10px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n}\n.ReviewComposer_cancel {\n  margin-inline-end: auto;\n}\n.ReviewComposer_error {\n  margin-top: 8px;\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n.ReviewComposer_gitAction {\n  display: inline-flex;\n  flex: none;\n  align-items: stretch;\n}\n.ReviewComposer_gitMain {\n  border-start-end-radius: 0;\n  border-end-end-radius: 0;\n}\n.ReviewComposer_gitArrow {\n  width: 30px;\n  padding: 0;\n  border-start-start-radius: 0;\n  border-end-start-radius: 0;\n  border-inline-start: 0.5px solid color-mix(in srgb, var(--dsw-alias-label-primary-foreground) 25%, transparent);\n}\n.ReviewComposer_threadHeader {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  margin-bottom: 8px;\n}\n.ReviewComposer_author {\n  font-weight: 500;\n}\n.ReviewComposer_range {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n}\n.ReviewComposer_commentBody {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n.ReviewComposer_threadActions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  margin: 8px -8px -4px;\n}\n.ReviewComposer_gutter {\n  position: relative;\n}\n.ReviewComposer_line {\n  display: block;\n  width: 100%;\n  height: 100%;\n  padding: 0;\n  color: inherit;\n  text-align: inherit;\n  cursor: pointer;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n  font: inherit;\n  user-select: none;\n  touch-action: pan-y;\n}\n.ReviewComposer_selected {\n  background: var(--dsw-alias-interactive-bg-hover);\n  outline: 1px solid var(--dsw-alias-border-l2);\n  outline-offset: -1px;\n}\n@media (hover: hover) {\n  .ReviewComposer_line:hover {\n    color: var(--dsw-alias-state-business-primary);\n  }\n}\n@media (pointer: coarse) {\n  .ReviewComposer_input {\n    font-size: 16px;\n  }\n  .ReviewComposer_line {\n    min-height: 28px;\n  }\n}\n.ReviewComposer_add,\n.ReviewComposer_hoverAdd {\n  position: absolute;\n  z-index: 1;\n  inset-inline-start: calc(100% - 4px);\n  top: 50%;\n  transform: translateY(-50%);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 22px;\n  height: 22px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font: inherit;\n  cursor: pointer;\n  user-select: none;\n}\n[data-review]:not([data-split]):not([data-single-side]) [data-review-side=L] .ReviewComposer_add,\n[data-review]:not([data-split]):not([data-single-side]) [data-review-side=L] .ReviewComposer_hoverAdd {\n  inset-inline-start: calc(100% + var(--forge-number-width, 3.5em) - 4px);\n}\n.ReviewComposer_hoverAdd {\n  display: none;\n}\n@media (hover: hover) {\n  [data-diff-side]:hover .ReviewComposer_hoverAdd,\n  [data-diff-line]:hover .ReviewComposer_hoverAdd {\n    display: inline-flex;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ReviewThreads.module.css */\n.ReviewThreads_card,\n.ReviewThreads_folded {\n  box-sizing: border-box;\n  width: calc(100% - 20px);\n  max-width: 720px;\n  margin: 10px;\n  border: 0.5px solid var(--dsw-alias-border-l3);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: var(--dsw-font-xs-13);\n  font-family: Inter, var(--dsw-font-family);\n  white-space: normal;\n}\n.ReviewThreads_card {\n  padding: 10px 12px;\n}\n.ReviewThreads_card:focus {\n  outline: none;\n}\n.ReviewThreads_card:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n}\n[data-forge-comments] > .ReviewThreads_card,\n[data-forge-comments] > .ReviewThreads_folded {\n  width: auto;\n  max-width: none;\n  margin: 0;\n}\n.ReviewThreads_card[data-resolved] {\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n  background: var(--dsw-alias-bg-layer-2);\n}\n.ReviewThreads_folded {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 32px;\n  padding: 4px 12px;\n  color: var(--dsw-alias-label-secondary);\n}\n.ReviewThreads_folded > svg {\n  flex: none;\n  color: var(--dsw-alias-state-success-primary);\n}\n.ReviewThreads_foldedText {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ReviewThreads_header {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  margin-bottom: 8px;\n}\n.ReviewThreads_place {\n  min-width: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  overflow-wrap: anywhere;\n}\n.ReviewThreads_spacer {\n  flex: 1;\n}\n.ReviewThreads_link {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 2px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-state-business-primary);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n.ReviewThreads_link:disabled {\n  color: var(--dsw-alias-label-dimmed);\n  cursor: default;\n}\n.ReviewThreads_link:focus-visible {\n  border-radius: var(--dsw-radius-xs);\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 2px;\n}\n@media (hover: hover) {\n  .ReviewThreads_link:not(:disabled):hover {\n    text-decoration: underline;\n  }\n}\n.ReviewThreads_turned {\n  transform: rotate(-90deg);\n}\n.ReviewThreads_comments {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n.ReviewThreads_comment {\n  display: flex;\n  gap: 8px;\n  min-width: 0;\n}\n.ReviewThreads_avatar {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  overflow: hidden;\n  border-radius: 50%;\n  corner-shape: round;\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n  font-weight: 500;\n  line-height: 1;\n  user-select: none;\n}\n.ReviewThreads_avatar img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  border-radius: 50%;\n  corner-shape: round;\n  object-fit: cover;\n}\n.ReviewThreads_commentMain {\n  flex: 1;\n  min-width: 0;\n}\n.ReviewThreads_commentHeader {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-height: 20px;\n}\n.ReviewThreads_login {\n  font-weight: 500;\n  overflow-wrap: anywhere;\n}\n.ReviewThreads_time {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n}\n.ReviewThreads_body {\n  min-width: 0;\n  margin-top: 2px;\n  overflow-wrap: anywhere;\n}\n.ReviewThreads_actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  margin: 10px -8px -4px;\n}\n.ReviewThreads_form {\n  margin-top: 10px;\n}\n.ReviewThreads_formActions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n  margin-top: 8px;\n}\n.ReviewThreads_replyPrompt {\n  display: block;\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 32px;\n  margin-top: 10px;\n  padding: 6px 12px;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-dimmed);\n  font: inherit;\n  text-align: start;\n  cursor: text;\n}\n.ReviewThreads_replyPrompt:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 2px;\n}\n.ReviewThreads_menuAnchor {\n  display: inline-flex;\n  flex: none;\n}\n.ReviewThreads_icon {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n}\n.ReviewThreads_icon[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n.ReviewThreads_icon:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 1px;\n}\n@media (hover: hover) {\n  .ReviewThreads_icon:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ReviewThreads_confirm {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin-top: 8px;\n}\n.ReviewThreads_confirmText {\n  flex: 1 1 auto;\n  min-width: 0;\n  color: var(--dsw-alias-label-secondary);\n  overflow-wrap: anywhere;\n}\n.ReviewThreads_confirmError,\n.ReviewThreads_actionError {\n  flex-basis: 100%;\n  margin-top: 0;\n}\n.ReviewThreads_actionError {\n  padding-inline: 8px;\n}\n.ReviewThreads_excerpt,\n.ReviewThreads_original {\n  margin-bottom: 10px;\n  overflow-x: auto;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  font: var(--dsw-font-markdown-code-block);\n}\n.ReviewThreads_excerptLine,\n.ReviewThreads_originalLine {\n  min-height: 20px;\n  padding: 0 10px;\n  line-height: 20px;\n  white-space: pre;\n}\n.ReviewThreads_excerptHeader {\n  color: var(--dsw-alias-label-tertiary);\n}\n.ReviewThreads_added {\n  background: var(--dsw-alias-file-diff-added-bg);\n}\n.ReviewThreads_deleted {\n  background: var(--dsw-alias-file-diff-deleted-bg);\n}\n.ReviewThreads_original {\n  max-height: 320px;\n  overflow: auto;\n}\n.ReviewThreads_originalLine {\n  display: grid;\n  grid-template-columns: max-content minmax(0, 1fr);\n  gap: 12px;\n}\n.ReviewThreads_originalNumber {\n  min-width: 3ch;\n  color: var(--dsw-alias-label-tertiary);\n  text-align: right;\n  user-select: none;\n}\n.ReviewThreads_marked {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.ReviewThreads_originalNote {\n  padding: 8px 10px;\n  color: var(--dsw-alias-label-secondary);\n  font-family: Inter, var(--dsw-font-family);\n}\n.ReviewThreads_outdated {\n  border-top: 0.5px solid var(--dsw-alias-border-l3);\n  padding-bottom: 2px;\n}\n.ReviewThreads_outdatedHeader {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 32px;\n  padding: 0 12px;\n  color: var(--dsw-alias-label-secondary);\n  font: var(--dsw-font-xs-13);\n  font-family: Inter, var(--dsw-font-family);\n}\n@container (max-width: 479px) {\n  .ReviewThreads_card,\n  .ReviewThreads_folded {\n    width: calc(100% - 12px);\n    margin: 6px;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/FileLabel.module.css */\n.FileLabel_label {\n  position: relative;\n  display: flex;\n  min-width: 0;\n}\n.FileLabel_parts {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.FileLabel_name {\n  flex: 0 1 auto;\n  color: var(--dsw-alias-label-primary);\n}\n.FileLabel_directory {\n  flex: 1 1 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n}\n.FileLabel_shortened {\n  display: flex;\n  min-width: 0;\n  overflow: hidden;\n}\n.FileLabel_head {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.FileLabel_tail {\n  flex: none;\n}\n.FileLabel_visuallyHidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ChangesTab.module.css */\n.ChangesTab_root {\n  container: ChangesTab_forge-changes / inline-size;\n  --forge-changes-bg: var(--dsw-alias-bg-base);\n  --forge-fill: var(--dsw-alias-card-fill);\n  --forge-diff-empty: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 50%, transparent);\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  background: var(--forge-changes-bg);\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n.ChangesTab_header {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 8px;\n  box-sizing: border-box;\n  min-height: 44px;\n  padding: 0 8px 0 14px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_headerIcon {\n  display: inline-flex;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n}\n.ChangesTab_headerTitle {\n  min-width: 0;\n  overflow: hidden;\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_headerNumber {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-family: var(--ds-font-family-code);\n}\n.ChangesTab_headerNote {\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_headerHead {\n  flex: 0 100 auto;\n  min-width: 2.5em;\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-family: var(--ds-font-family-code);\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_headerArrow {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n.ChangesTab_headerSuffix {\n  color: var(--dsw-alias-label-tertiary);\n}\n@container ChangesTab_forge-changes (max-width: 520px) {\n  .ChangesTab_headerSuffix {\n    display: none;\n  }\n}\n@container ChangesTab_forge-changes (max-width: 380px) {\n  .ChangesTab_headerHead,\n  .ChangesTab_headerArrow {\n    display: none;\n  }\n}\n.ChangesTab_headerEnd {\n  display: inline-flex;\n  flex: 0 1 auto;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  margin-left: auto;\n}\n.ChangesTab_toolbar {\n  display: flex;\n  flex: none;\n  align-items: stretch;\n  box-sizing: border-box;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_lensCell {\n  display: none;\n  flex: none;\n  align-items: center;\n  box-sizing: border-box;\n  width: var(--forge-tree-width);\n  padding: 0 8px;\n  border-inline-end: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_toolbar[data-tree=right] .ChangesTab_lensCell {\n  order: 1;\n  border-inline-start: 0.5px solid var(--dsw-alias-border-l3);\n  border-inline-end: 0;\n}\n.ChangesTab_toolbarMain {\n  display: flex;\n  flex: 1;\n  align-items: center;\n  gap: 0 4px;\n  box-sizing: border-box;\n  min-width: 0;\n  min-height: 38px;\n  padding: 5px 8px;\n}\n.ChangesTab_lensMenu {\n  display: inline-flex;\n}\n@container ChangesTab_forge-changes (min-width: 760px) {\n  .ChangesTab_toolbar:not([data-tree=hidden]) .ChangesTab_lensCell {\n    display: flex;\n  }\n  .ChangesTab_toolbar:not([data-tree=hidden]) .ChangesTab_lensMenu {\n    display: none;\n  }\n}\n.ChangesTab_spacer {\n  flex: 1;\n}\n.ChangesTab_progressSlot,\n.ChangesTab_foldTests,\n.ChangesTab_filesSlot {\n  display: inline-flex;\n  flex: none;\n  min-width: 0;\n}\n.ChangesTab_select {\n  display: inline-flex;\n  flex: 0 1 auto;\n  align-items: center;\n  gap: 4px;\n  box-sizing: border-box;\n  min-width: 0;\n  height: 28px;\n  padding: 0 6px 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n  font: inherit;\n  white-space: nowrap;\n}\n.ChangesTab_select[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n@media (hover: hover) {\n  .ChangesTab_select:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_select:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n@media (hover: hover) {\n  .ChangesTab_select:disabled:hover {\n    background: transparent;\n  }\n}\n.ChangesTab_select svg {\n  flex: none;\n}\n.ChangesTab_counts {\n  display: inline-flex;\n  flex: none;\n  gap: 6px;\n  font-family: var(--ds-font-family-code);\n}\n.ChangesTab_totals {\n  padding: 0 4px;\n}\n.ChangesTab_added {\n  color: var(--dsw-alias-state-success-primary);\n}\n.ChangesTab_deleted {\n  color: var(--dsw-alias-state-error-primary);\n}\n.ChangesTab_tools {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 2px;\n}\n.ChangesTab_tool {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n}\n.ChangesTab_tool[aria-pressed=true],\n.ChangesTab_tool[aria-expanded=true],\n.ChangesTab_tool[data-expanded] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .ChangesTab_tool:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ChangesTab_tool:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n.ChangesTab_tool svg {\n  width: 15px;\n  height: 15px;\n}\n.ChangesTab_tool[aria-pressed=true] .ChangesTab_compareIcon {\n  transform: rotate(90deg);\n}\n.ChangesTab_more {\n  display: none;\n}\n.ChangesTab_toolbarMain:is([data-fold=\"1\"], [data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_foldViews,\n.ChangesTab_toolbarMain:is([data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_foldTests,\n.ChangesTab_toolbarMain[data-fold=\"3\"] .ChangesTab_foldRefresh {\n  display: none;\n}\n.ChangesTab_toolbarMain[data-fold=\"3\"] .ChangesTab_filesSlot {\n  flex-shrink: 1;\n}\n.ChangesTab_toolbarMain:is([data-fold=\"1\"], [data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_more {\n  display: inline-flex;\n}\n.ChangesTab_toolbarMain:is([data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_progressSlot [data-forge-progress=full] {\n  display: none;\n}\n.ChangesTab_toolbarMain:is([data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_progressSlot [data-forge-progress=compact] {\n  display: inline-flex;\n}\n.ChangesTab_menuRow {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  min-width: 0;\n}\n.ChangesTab_menuPath {\n  flex: 1;\n  min-width: 0;\n}\n.ChangesTab_menuList {\n  min-width: 280px;\n  max-width: min(420px, 80vw);\n}\n.ChangesTab_notice {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 8px;\n  padding: 8px 14px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n  background: var(--forge-fill);\n  color: var(--dsw-alias-label-secondary);\n}\n.ChangesTab_notice > svg {\n  flex: none;\n}\n.ChangesTab_noticeAction {\n  flex: none;\n  margin-left: auto;\n}\n.ChangesTab_body {\n  position: relative;\n  display: flex;\n  flex: 1;\n  min-height: 0;\n}\n.ChangesTab_treeToggle {\n  display: none;\n}\n@container ChangesTab_forge-changes (min-width: 760px) {\n  .ChangesTab_treeToggle {\n    display: inline-flex;\n  }\n  .ChangesTab_treePane:not([hidden]) {\n    display: block;\n  }\n}\n.ChangesTab_files {\n  --forge-files-inset: 10px;\n  flex: 1;\n  box-sizing: border-box;\n  min-width: 0;\n  min-height: 0;\n  padding: var(--forge-files-inset);\n  overflow: auto;\n}\n.ChangesTab_files:focus {\n  outline: none;\n}\n.ChangesTab_actions {\n  display: flex;\n  gap: 8px;\n}\n.ChangesTab_centered {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  box-sizing: border-box;\n  padding: 24px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  text-align: center;\n}\n.ChangesTab_file {\n  overflow: clip;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--forge-changes-bg);\n}\n.ChangesTab_file + .ChangesTab_file {\n  margin-top: 12px;\n}\n@container ChangesTab_forge-changes (max-width: 380px) {\n  .ChangesTab_files {\n    --forge-files-inset: 6px;\n  }\n  .ChangesTab_file + .ChangesTab_file {\n    margin-top: 8px;\n  }\n}\n.ChangesTab_fileHeader {\n  position: sticky;\n  top: calc(-1 * var(--forge-files-inset, 0px));\n  z-index: 2;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  min-height: 36px;\n  padding: 0 4px 0 8px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n  background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--forge-changes-bg);\n}\n.ChangesTab_fileToggle {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 24px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .ChangesTab_fileToggle:hover {\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ChangesTab_file:not([data-expanded]) .ChangesTab_fileHeader {\n  border-bottom: 0;\n}\n.ChangesTab_fileTitle {\n  display: flex;\n  flex: 1 1 0;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  overflow: hidden;\n}\n.ChangesTab_fileIcon {\n  flex: none;\n}\n.ChangesTab_filePath {\n  display: flex;\n  flex: 0 1 auto;\n  min-width: 0;\n}\n.ChangesTab_fileSpacer {\n  flex: 1;\n  align-self: stretch;\n}\n.ChangesTab_chevron {\n  transition: transform 120ms ease;\n}\n.ChangesTab_file:not([data-expanded]) .ChangesTab_chevron {\n  transform: rotate(-90deg);\n}\n.ChangesTab_changedTag {\n  flex: none;\n  max-width: 30%;\n}\n.ChangesTab_changedText {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.ChangesTab_viewed {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  height: 24px;\n  padding: 0 8px 0 6px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n  cursor: pointer;\n  user-select: none;\n}\n.ChangesTab_viewed input {\n  margin: 0;\n  accent-color: var(--dsw-alias-state-business-primary);\n  cursor: pointer;\n}\n.ChangesTab_viewed:has(input:checked) {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n@media (hover: hover) {\n  .ChangesTab_viewed:hover {\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ChangesTab_viewed[data-disabled],\n.ChangesTab_viewed[data-disabled] input {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n.ChangesTab_viewed:has(input:focus-visible) {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n}\n.ChangesTab_viewed input:focus-visible {\n  outline: none;\n}\n@container ChangesTab_forge-changes (max-width: 520px) {\n  .ChangesTab_viewed {\n    padding: 0 6px;\n  }\n  .ChangesTab_viewedLabel {\n    display: none;\n  }\n}\n.ChangesTab_badge {\n  flex: 0 1 auto;\n  min-width: 0;\n  max-width: 50%;\n  overflow: hidden;\n  padding: 0 6px;\n  border-radius: 4px;\n  background: var(--forge-fill);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_code {\n  overflow-x: auto;\n  font: var(--dsw-font-markdown-code-block);\n}\n.ChangesTab_unreached {\n  height: calc(var(--forge-rows) * 22px);\n}\n.ChangesTab_code:not([data-wrap]):not([data-split]) {\n  display: grid;\n  grid-template-columns: minmax(max-content, 100%);\n}\n.ChangesTab_line {\n  display: grid;\n  grid-template-columns: var(--forge-number-width, 3.5em) var(--forge-number-width, 3.5em) 1.4em minmax(0, 1fr);\n  box-sizing: border-box;\n  min-height: 22px;\n  line-height: 22px;\n  white-space: pre;\n}\n.ChangesTab_code:not([data-wrap]):not([data-split]) .ChangesTab_line {\n  grid-template-columns: var(--forge-number-width, 3.5em) var(--forge-number-width, 3.5em) 1.4em max-content;\n}\n.ChangesTab_pair {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  min-height: 22px;\n  line-height: 22px;\n  white-space: pre;\n}\n.ChangesTab_cell {\n  display: grid;\n  grid-template-columns: var(--forge-number-width, 3.5em) minmax(0, 1fr);\n  box-sizing: border-box;\n  min-width: 0;\n}\n.ChangesTab_cell + .ChangesTab_cell {\n  border-left: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_cell .ChangesTab_text {\n  overflow: hidden;\n}\n.ChangesTab_code[data-wrap] .ChangesTab_line,\n.ChangesTab_code[data-wrap] .ChangesTab_pair {\n  white-space: pre-wrap;\n}\n.ChangesTab_code[data-wrap] .ChangesTab_text {\n  overflow-wrap: anywhere;\n}\n.ChangesTab_number {\n  box-sizing: border-box;\n  padding-right: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  text-align: right;\n  user-select: none;\n}\n.ChangesTab_sign {\n  text-align: center;\n  user-select: none;\n}\n.ChangesTab_text {\n  padding: 0 16px 0 6px;\n}\n.ChangesTab_code[data-split][data-review] .ChangesTab_text {\n  padding-left: calc(1.4em + 6px);\n}\n.ChangesTab_add {\n  --forge-diff-gutter: var(--dsw-alias-file-diff-added-gutter);\n  --forge-diff-marker: var(--dsw-alias-file-diff-added-marker);\n  background: var(--dsw-alias-file-diff-added-bg);\n}\n.ChangesTab_del {\n  --forge-diff-gutter: var(--dsw-alias-file-diff-deleted-gutter);\n  --forge-diff-marker: var(--dsw-alias-file-diff-deleted-marker);\n  background: var(--dsw-alias-file-diff-deleted-bg);\n}\n.ChangesTab_add .ChangesTab_number,\n.ChangesTab_del .ChangesTab_number {\n  background: var(--forge-diff-gutter);\n  color: var(--forge-diff-marker);\n}\n.ChangesTab_add .ChangesTab_sign,\n.ChangesTab_del .ChangesTab_sign {\n  color: var(--forge-diff-marker);\n}\n.ChangesTab_context .ChangesTab_text {\n  color: var(--dsw-alias-label-secondary);\n}\n.ChangesTab_empty {\n  background: var(--forge-diff-empty);\n}\n.ChangesTab_notes {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  white-space: normal;\n}\n.ChangesTab_noteCell {\n  display: grid;\n  grid-template-columns: var(--forge-number-width, 3.5em) minmax(0, 1fr);\n  min-width: 0;\n}\n.ChangesTab_noteCell + .ChangesTab_noteCell {\n  border-left: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_noteStack {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  padding: 8px 12px 10px calc(1.4em + 6px);\n}\n.ChangesTab_noteStack:empty {\n  padding: 0;\n}\n.ChangesTab_gap,\n.ChangesTab_fileNote {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 26px;\n  margin: 0;\n  padding: 0 12px;\n  border: 0;\n  background: var(--forge-fill);\n  color: var(--dsw-alias-label-tertiary);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: left;\n}\n.ChangesTab_gap {\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .ChangesTab_gap:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ChangesTab_gap:disabled {\n  cursor: progress;\n}\n.ChangesTab_local {\n  min-width: 0;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n.ChangesTab_localHead {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  padding: 8px 12px 2px 6px;\n}\n.ChangesTab_localToggle {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  min-height: 26px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n  font: inherit;\n  font-weight: 500;\n}\n@media (hover: hover) {\n  .ChangesTab_localToggle:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_localToggle svg {\n  color: var(--dsw-alias-label-tertiary);\n  transition: transform 120ms ease;\n}\n.ChangesTab_localToggle[aria-expanded=true] svg {\n  transform: rotate(180deg);\n}\n.ChangesTab_localRefs {\n  min-width: 0;\n  margin-left: auto;\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  font-family: var(--ds-font-family-code);\n  font-size: 12px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_localRow {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 4px 10px 10px 12px;\n  font-size: 12px;\n}\n.ChangesTab_localView {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  min-height: 28px;\n  margin-left: -6px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n  font: inherit;\n}\n@media (hover: hover) {\n  .ChangesTab_localView:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_localCreate {\n  flex: none;\n  margin-left: auto;\n}\n.ChangesTab_localFiles {\n  margin: 0;\n  padding: 4px 6px 8px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n  list-style: none;\n}\n.ChangesTab_localFile {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 28px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n  font: inherit;\n  font-size: 12px;\n  text-align: left;\n}\n@media (hover: hover) {\n  .ChangesTab_localFile:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_localFile .ChangesTab_menuPath {\n  flex: 1;\n}\n.ChangesTab_localView:focus-visible,\n.ChangesTab_localToggle:focus-visible,\n.ChangesTab_fileToggle:focus-visible,\n.ChangesTab_localFile:focus-visible,\n.ChangesTab_select:focus-visible,\n.ChangesTab_gap:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n.ChangesTab_reviewNotice {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  padding: 10px;\n}\n.ChangesTab_code[data-split][data-native-side=L] [data-diff-side=R],\n.ChangesTab_code[data-split][data-native-side=L] [data-diff-side=R] *,\n.ChangesTab_code[data-split][data-native-side=R] [data-diff-side=L],\n.ChangesTab_code[data-split][data-native-side=R] [data-diff-side=L] * {\n  user-select: none;\n}\n.ChangesTab_headerAction {\n  flex: none;\n  white-space: nowrap;\n}\n.ChangesTab_code[data-single-side] .ChangesTab_line {\n  grid-template-columns: var(--forge-number-width) 1.4em minmax(0, 1fr);\n}\n.ChangesTab_code[data-single-side]:not([data-wrap]) .ChangesTab_line {\n  grid-template-columns: var(--forge-number-width) 1.4em max-content;\n}\n.ChangesTab_reviewFile {\n  padding: 12px 0;\n}\n.ChangesTab_reviewFile > h3 {\n  margin: 0 10px;\n  font-size: 12px;\n  font-weight: 500;\n  overflow-wrap: anywhere;\n}\n.ChangesTab_threadCount {\n  flex: none;\n  height: 20px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);\n  color: var(--dsw-alias-state-business-primary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ChangesTab_threadCount:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n}\n@media (hover: hover) {\n  .ChangesTab_threadCount:hover {\n    background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent);\n  }\n}\n.ChangesTab_threadCountNumber {\n  display: none;\n}\n@container ChangesTab_forge-changes (max-width: 479px) {\n  .ChangesTab_threadCountText {\n    display: none;\n  }\n  .ChangesTab_threadCountNumber {\n    display: inline;\n  }\n}\n.ChangesTab_threadsToggle {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ChangesTab_threadsToggle[aria-pressed=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n@media (hover: hover) {\n  .ChangesTab_threadsToggle:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_threadsTotal {\n  padding: 0 5px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--forge-fill);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ChangedFiles.module.css */\n.ChangedFiles_root {\n  box-sizing: border-box;\n  width: 100%;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n}\n.ChangedFiles_search {\n  padding: 8px;\n}\n.ChangedFiles_rows {\n  overflow: auto;\n  min-height: 0;\n  padding: 0 4px 6px;\n}\n.ChangedFiles_row {\n  box-sizing: border-box;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-width: 0;\n  min-height: 30px;\n  padding: 4px 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: start;\n  cursor: pointer;\n}\n.ChangedFiles_row svg {\n  flex: none;\n}\n.ChangedFiles_name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangedFiles_threads {\n  flex: none;\n  min-width: 16px;\n  padding: 0 5px;\n  box-sizing: border-box;\n  border-radius: var(--dsw-radius-xs);\n  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);\n  color: var(--dsw-alias-state-business-primary);\n  font-size: 11px;\n  line-height: 16px;\n  text-align: center;\n}\n.ChangedFiles_selected {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.ChangedFiles_chevron {\n  display: inline-flex;\n  flex: 0 0 12px;\n}\n.ChangedFiles_collapsed {\n  transform: rotate(-90deg);\n}\n.ChangedFiles_empty {\n  padding: 12px 8px;\n  color: var(--dsw-alias-label-secondary);\n}\n.ChangedFiles_menu {\n  width: min(360px, calc(100vw - 24px));\n}\n.ChangedFiles_trigger {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ChangedFiles_trigger:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n.ChangedFiles_anchor {\n  min-width: 0;\n  max-width: 100%;\n}\n.ChangedFiles_trigger {\n  min-width: 0;\n  max-width: 100%;\n}\n.ChangedFiles_triggerLabel {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.ChangedFiles_triggerChevron {\n  flex: none;\n}\n@media (hover: hover) {\n  .ChangedFiles_row:hover,\n  .ChangedFiles_trigger:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n@media (pointer: coarse) {\n  .ChangedFiles_row {\n    min-height: 44px;\n  }\n  .ChangedFiles_search input {\n    font-size: 16px;\n  }\n}\n.ChangedFiles_searchInput {\n  box-sizing: border-box;\n  width: 100%;\n  max-width: 100%;\n}\n.ChangedFiles_searchInput input::placeholder {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/FileTreePane.module.css */\n.FileTreePane_pane {\n  display: none;\n  position: relative;\n  flex: none;\n  min-width: 0;\n  min-height: 0;\n  box-sizing: border-box;\n  border-inline-start: 0.5px solid var(--dsw-alias-border-l3);\n}\n.FileTreePane_pane[hidden] {\n  display: none;\n}\n.FileTreePane_pane[data-position=left] {\n  order: -1;\n  border-inline-start: 0;\n  border-inline-end: 0.5px solid var(--dsw-alias-border-l3);\n}\n.FileTreePane_navigation {\n  height: 100%;\n  min-width: 0;\n  overflow-y: auto;\n}\n.FileTreePane_resize {\n  position: absolute;\n  inset-block: 0;\n  inset-inline-start: -4px;\n  width: 8px;\n  z-index: 2;\n  cursor: col-resize;\n  touch-action: none;\n  user-select: none;\n}\n.FileTreePane_resize::after {\n  content: \"\";\n  position: absolute;\n  inset-block: 0;\n  inset-inline-start: 3px;\n  width: 2px;\n}\n.FileTreePane_pane[data-position=left] .FileTreePane_resize {\n  inset-inline-start: auto;\n  inset-inline-end: -4px;\n}\n.FileTreePane_resize:focus-visible::after {\n  background: var(--dsw-alias-state-business-primary);\n}\n@media (hover: hover) {\n  .FileTreePane_resize:hover::after {\n    background: var(--dsw-alias-state-business-primary);\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/RefreshGlyph.module.css */\n.RefreshGlyph_glyph {\n  display: inline-flex;\n}\n.RefreshGlyph_glyph[data-turning] {\n  animation: RefreshGlyph_forge-refresh-turn 1s linear infinite;\n}\n@keyframes RefreshGlyph_forge-refresh-turn {\n  to {\n    transform: rotate(360deg);\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .RefreshGlyph_glyph[data-turning] {\n    animation-name: RefreshGlyph_forge-refresh-dim;\n  }\n}\n@keyframes RefreshGlyph_forge-refresh-dim {\n  50% {\n    opacity: 0.4;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ReviewControls.module.css */\n.ReviewControls_segmented {\n  box-sizing: border-box;\n  display: grid;\n  grid-auto-columns: minmax(0, 1fr);\n  grid-auto-flow: column;\n  gap: 2px;\n  width: 100%;\n  min-width: 0;\n  height: 28px;\n  padding: 2px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.ReviewControls_segment {\n  box-sizing: border-box;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-width: 0;\n  height: 24px;\n  padding: 0 4px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ReviewControls_segment[aria-checked=true] {\n  background: var(--dsw-alias-bg-layer-1);\n  box-shadow: var(--dsw-elevation-soft);\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .ReviewControls_segment:hover:not(:disabled) {\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ReviewControls_segment:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n.ReviewControls_segment:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n.ReviewControls_segmentLabel {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.ReviewControls_count {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n.ReviewControls_menuRow {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-width: 120px;\n}\n.ReviewControls_trigger {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 6px 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ReviewControls_trigger[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n@media (hover: hover) {\n  .ReviewControls_trigger:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ReviewControls_switch {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  height: 28px;\n  padding: 0 4px;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ReviewControls_switchLabel {\n  user-select: none;\n}\n.ReviewControls_progress {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  padding: 0 4px;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n}\n.ReviewControls_progressForm {\n  display: inline-flex;\n  align-items: center;\n}\n.ReviewControls_progressForm[data-forge-progress=compact] {\n  display: none;\n}\n.ReviewControls_ring {\n  flex: none;\n  width: 14px;\n  height: 14px;\n  transform: rotate(-90deg);\n}\n.ReviewControls_ringTrack,\n.ReviewControls_ringFill {\n  fill: none;\n  stroke-width: 2px;\n}\n.ReviewControls_ringTrack {\n  stroke: var(--dsw-alias-border-l3);\n}\n.ReviewControls_ringFill {\n  stroke: var(--dsw-alias-state-success-primary);\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-sidebar-right/src/client/shell/SidebarRight.module.css */\n.SidebarRight_session {\n  display: contents;\n}\n.SidebarRight_session[hidden] {\n  display: none;\n}\n.SidebarRight_panel {\n  --dsh-dockkit-dock-layer: 10;\n  --dsh-dockkit-float-layer: 60;\n  position: absolute;\n  top: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  overflow: clip;\n  pointer-events: none;\n}\n.SidebarRight_panel [data-dockkit-host=dock],\n.SidebarRight_panel [data-dockkit-empty],\n.SidebarRight_panel [data-dockkit-divider] {\n  transform: translateX(var(--dsh-sidebar-width));\n  visibility: hidden;\n  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out), visibility 0s linear var(--ds-transition-duration-slow);\n}\n.SidebarRight_panel[data-sidebar-right-open] [data-dockkit-host=dock],\n.SidebarRight_panel[data-sidebar-right-open] [data-dockkit-empty],\n.SidebarRight_panel[data-sidebar-right-open] [data-dockkit-divider] {\n  transform: none;\n  visibility: visible;\n  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);\n}\n@starting-style {\n  .SidebarRight_panel[data-sidebar-right-opening] [data-dockkit-host=dock],\n  .SidebarRight_panel[data-sidebar-right-opening] [data-dockkit-empty],\n  .SidebarRight_panel[data-sidebar-right-opening] [data-dockkit-divider] {\n    transform: translateX(var(--dsh-sidebar-width));\n  }\n}\n.SidebarRight_panel[data-sidebar-right-panel=fullscreen] {\n  --dsh-dockkit-dock-layer: 40;\n}\n[data-windows-titlebar] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] {\n  max-width: calc(100vw - var(--dsh-windows-sidebar-width));\n}\n[data-windows-titlebar] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] [data-dockkit-column=\"0\"][data-dockkit-pane] {\n  border-radius: var(--dsh-windows-content-radius) 0 0 0;\n  corner-shape: round;\n}\n[data-platform=darwin] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] [data-dockkit-host=dock][data-dockkit-column=\"0\"] {\n  --dsh-dockkit-strip-inline-start: 88px;\n}\n[data-platform=darwin] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] [data-dockkit-host=dock][data-dockkit-column=\"1\"] {\n  --dsh-dockkit-strip-inline-start: 10px;\n}\n[data-platform=darwin][data-fullscreen] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] [data-dockkit-host=dock][data-dockkit-column=\"0\"] {\n  --dsh-dockkit-strip-inline-start: 10px;\n}\n@media (prefers-reduced-motion: reduce) {\n  .SidebarRight_panel [data-dockkit-host=dock],\n  .SidebarRight_panel [data-dockkit-empty],\n  .SidebarRight_panel [data-dockkit-divider],\n  .SidebarRight_panel[data-sidebar-right-open] [data-dockkit-host=dock],\n  .SidebarRight_panel[data-sidebar-right-open] [data-dockkit-empty],\n  .SidebarRight_panel[data-sidebar-right-open] [data-dockkit-divider] {\n    transition: none;\n  }\n}\n.SidebarRight_iconButton {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  padding: 6px;\n  color: var(--dsw-alias-label-secondary);\n  line-height: 1;\n  background: transparent;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  cursor: pointer;\n}\n.SidebarRight_iconButton svg {\n  width: 15px;\n  height: 15px;\n}\n@media (hover: hover) {\n  .SidebarRight_iconButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.SidebarRight_collapseGlyph {\n  transform: scaleX(-1);\n}\n.SidebarRight_panelBody {\n  display: flex;\n  flex: 1 1 auto;\n  min-height: 0;\n}\n@media (pointer: coarse) {\n  .SidebarRight_panelBody [data-dockkit-split-control]:has(> [data-dockkit-split-blocked]) {\n    visibility: hidden;\n  }\n}\n.SidebarRight_unavailable {\n  margin: 0;\n  padding: 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n}\n.SidebarRight_tabTitle {\n  display: contents;\n}\n.SidebarRight_tabBody {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  overflow: hidden;\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash],\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash] {\n  --sidebar-right-flash-color: var(--dsw-specific-sidebar-right-flash);\n  --sidebar-right-flash-ring: color-mix(in srgb, var(--sidebar-right-flash-color) 48%, transparent);\n  --sidebar-right-flash-near: color-mix(in srgb, var(--sidebar-right-flash-color) 16%, transparent);\n  --sidebar-right-flash-far: color-mix(in srgb, var(--sidebar-right-flash-color) 10%, transparent);\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash] {\n  position: relative;\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash]::after {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  z-index: 7;\n  pointer-events: none;\n  --sidebar-right-flash-from:\n    inset 0 0 0 1px var(--sidebar-right-flash-ring),\n    inset 0 2px 4px 0 var(--sidebar-right-flash-near),\n    inset 0 0 10px 0 var(--sidebar-right-flash-far);\n  --sidebar-right-flash-to:\n    inset 0 0 0 1px transparent,\n    inset 0 2px 4px 0 transparent,\n    inset 0 0 10px 0 transparent;\n}\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash] {\n  --sidebar-right-flash-from:\n    var(--dsw-elevation-prominent),\n    0 0 0 1px var(--sidebar-right-flash-ring),\n    0 2px 4px 0 var(--sidebar-right-flash-near),\n    0 0 10px 0 var(--sidebar-right-flash-far);\n  --sidebar-right-flash-to:\n    var(--dsw-elevation-prominent),\n    0 0 0 1px transparent,\n    0 2px 4px 0 transparent,\n    0 0 10px 0 transparent;\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash]::after,\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash] {\n  animation-duration: calc(var(--ds-transition-duration-slow) * 2);\n  animation-timing-function: var(--ds-ease-in-out);\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash=odd]::after,\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash=odd] {\n  animation-name: SidebarRight_flashOdd;\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash=even]::after,\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash=even] {\n  animation-name: SidebarRight_flashEven;\n}\n@keyframes SidebarRight_flashOdd {\n  from {\n    box-shadow: var(--sidebar-right-flash-from);\n  }\n  to {\n    box-shadow: var(--sidebar-right-flash-to);\n  }\n}\n@keyframes SidebarRight_flashEven {\n  from {\n    box-shadow: var(--sidebar-right-flash-from);\n  }\n  to {\n    box-shadow: var(--sidebar-right-flash-to);\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash]::after,\n  .SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash] {\n    animation-timing-function: step-end;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css */\n.GuideBody_guide {\n  --dsl-guide-entry-radius: var(--dsw-radius-xl);\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n  align-items: center;\n  justify-content: center;\n  box-sizing: border-box;\n  min-height: 100%;\n  padding: 0 24px;\n}\n.GuideBody_guide::after {\n  content: \"\";\n  flex: 0 1 10%;\n}\n.GuideBody_hero {\n  display: flex;\n  margin-bottom: 16px;\n  color: var(--dsw-specific-guide-hero);\n}\n.GuideBody_entry {\n  display: flex;\n  gap: 14px;\n  align-items: center;\n  box-sizing: border-box;\n  width: 380px;\n  max-width: 100%;\n  min-height: 56px;\n  padding: 14px 20px;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-align: left;\n  background: var(--dsw-alias-bg-layer-1);\n  border: 0.5px solid var(--dsw-alias-border-l3);\n  border-radius: var(--dsl-guide-entry-radius);\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .GuideBody_entry:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.GuideBody_entryIcon {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 26px;\n  height: 26px;\n  color: var(--dsw-alias-label-secondary);\n}\n.GuideBody_placeholderInk {\n  color: var(--dsw-alias-label-tertiary);\n}\n.GuideBody_entryText {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  gap: 3px;\n  min-width: 0;\n}\n.GuideBody_entryTitle {\n  overflow: hidden;\n  font-size: 14px;\n  line-height: 1.4;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.GuideBody_entryDescription {\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 1.4;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.GuideBody_titleIcon {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n.GuideBody_entryCell {\n  width: 380px;\n  max-width: 100%;\n}\n.GuideBody_moreAnchor {\n  display: flex;\n  width: 380px;\n  max-width: 100%;\n}\n.GuideBody_moreAnchor .GuideBody_entry[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.GuideBody_moreMenu {\n  width: max-content;\n  max-width: min(480px, calc(100vw - 24px));\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/rows/WorkspaceBrowser.module.css */\n.WorkspaceBrowser_root {\n  --workspace-toolbar-height: 36px;\n  --workspace-toolbar-gap: 0px;\n  position: relative;\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  box-sizing: border-box;\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) {\n  flex: none;\n  max-height: 100cqh;\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail):has(.WorkspaceBrowser_searchExpanded) {\n  height: 100cqh;\n}\n.WorkspaceBrowser_iconButton {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0;\n  background: transparent;\n  cursor: pointer;\n  color: var(--dsw-alias-label-secondary);\n}\n.WorkspaceBrowser_iconButton:focus-visible,\n.WorkspaceBrowser_searchButton:focus-visible,\n.WorkspaceBrowser_clearButton:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_iconButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.WorkspaceBrowser_viewOptionsMenu {\n  min-width: 200px;\n}\n.WorkspaceBrowser_sectionHeader {\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 4px;\n  height: var(--workspace-toolbar-height);\n  padding-left: var(--dsh-sidebar-row-padding);\n  margin-bottom: var(--workspace-toolbar-gap);\n  box-sizing: border-box;\n  border-radius: var(--dsw-radius-md);\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_sectionHeader.WorkspaceBrowser_searchSpacingMotion {\n  transition:\n    margin-right 180ms var(--ds-ease-in-out),\n    padding-inline 180ms var(--ds-ease-in-out),\n    gap 180ms var(--ds-ease-in-out);\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_sectionHeader:not(:has(.WorkspaceBrowser_searchExpanded)) {\n  margin-right: -4px;\n  padding-right: 1px;\n}\n.WorkspaceBrowser_sectionLabel {\n  position: relative;\n  left: -1px;\n  flex: none;\n  max-width: 45%;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  line-height: 20px;\n  opacity: 1;\n  visibility: visible;\n  transition:\n    max-width 180ms var(--ds-ease-in-out),\n    margin-right 180ms var(--ds-ease-in-out),\n    opacity 120ms var(--ds-ease-in-out),\n    transform 180ms var(--ds-ease-in-out),\n    visibility 0s linear;\n}\n.WorkspaceBrowser_sectionLabelHidden {\n  max-width: 0;\n  margin-right: -4px;\n  opacity: 0;\n  transform: translateX(-4px);\n  visibility: hidden;\n  transition-delay:\n    0s,\n    0s,\n    0s,\n    0s,\n    180ms;\n}\n.WorkspaceBrowser_searchSlot {\n  flex: 1;\n  max-width: 28px;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  margin-left: auto;\n  padding-left: 0;\n  box-sizing: border-box;\n  transition: max-width 180ms var(--ds-ease-in-out), padding-left 180ms var(--ds-ease-in-out);\n}\n.WorkspaceBrowser_searchSlotExpanded {\n  max-width: 100%;\n  padding-left: 0;\n}\n.WorkspaceBrowser_headerActions {\n  flex: none;\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  max-width: 60px;\n  opacity: 1;\n  overflow: hidden;\n  visibility: visible;\n  transition:\n    max-width 180ms var(--ds-ease-in-out),\n    opacity 120ms var(--ds-ease-in-out),\n    transform 180ms var(--ds-ease-in-out),\n    visibility 0s linear;\n}\n.WorkspaceBrowser_headerActionsHidden {\n  max-width: 0;\n  opacity: 0;\n  transform: translateX(4px);\n  visibility: hidden;\n  pointer-events: none;\n  transition-delay:\n    0s,\n    0s,\n    0s,\n    180ms;\n}\n.WorkspaceBrowser_search {\n  flex: none;\n  display: flex;\n  align-items: center;\n  gap: 0;\n  width: 100%;\n  height: 28px;\n  margin: 0;\n  padding: 0;\n  box-sizing: border-box;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  cursor: text;\n  color: var(--dsw-alias-label-secondary);\n  overflow: hidden;\n  transition:\n    width 180ms var(--ds-ease-in-out),\n    padding 180ms var(--ds-ease-in-out),\n    border-color 180ms var(--ds-ease-in-out),\n    background-color 180ms var(--ds-ease-in-out);\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_sectionHeader:has(.WorkspaceBrowser_searchExpanded) {\n  margin-right: 0;\n  padding-inline: calc(var(--dsh-sidebar-paint-inset) + 1px);\n  gap: 0;\n}\n.WorkspaceBrowser_sectionHeader:has(.WorkspaceBrowser_searchExpanded) .WorkspaceBrowser_sectionLabelHidden {\n  margin-right: 0;\n}\n.WorkspaceBrowser_searchExpanded {\n  width: 100%;\n  height: 32px;\n  margin-inline: 0;\n  padding: 0 4px 0 0;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-caption);\n}\n.WorkspaceBrowser_searchButton {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0;\n  background: transparent;\n  cursor: pointer;\n  color: inherit;\n}\n.WorkspaceBrowser_searchExpanded .WorkspaceBrowser_searchButton {\n  width: 28px;\n  height: 32px;\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_searchButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n  .WorkspaceBrowser_searchExpanded .WorkspaceBrowser_searchButton:hover {\n    background: transparent;\n  }\n}\n.WorkspaceBrowser_searchInput {\n  flex: 1;\n  width: 0;\n  min-width: 0;\n  border: none;\n  outline: none;\n  background: transparent;\n  opacity: 0;\n  pointer-events: none;\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  transition: opacity 120ms var(--ds-ease-in-out);\n}\n.WorkspaceBrowser_searchExpanded .WorkspaceBrowser_searchInput {\n  margin-left: -2px;\n  opacity: 1;\n  pointer-events: auto;\n}\n.WorkspaceBrowser_searchInput::placeholder {\n  color: var(--dsw-alias-label-tertiary);\n}\n.WorkspaceBrowser_clearButton {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 24px;\n  height: 24px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0;\n  background: transparent;\n  cursor: pointer;\n  color: var(--dsw-alias-label-secondary);\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_clearButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_sectionHeader {\n  gap: 0;\n  padding-left: 0;\n  margin-bottom: 12px;\n  justify-content: flex-start;\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_headerActions {\n  max-width: none;\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_iconButton {\n  width: 36px;\n  height: 36px;\n  border-radius: var(--dsw-radius-md);\n  color: var(--dsw-alias-label-primary);\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_search {\n  width: 36px;\n  height: 36px;\n  padding: 0;\n  margin: 0 0 12px;\n  gap: 0;\n  border-radius: var(--dsw-radius-md);\n  border-color: transparent;\n  background: transparent;\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_searchButton {\n  width: 36px;\n  height: 36px;\n  border-radius: var(--dsw-radius-md);\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_rail .WorkspaceBrowser_searchButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.WorkspaceBrowser_listArea {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  overflow: visible;\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_listArea {\n  display: block;\n  margin-left: -4px;\n  margin-right: calc(2px - var(--dsh-sidebar-inline-padding));\n  padding-left: 4px;\n  padding-right: calc(var(--dsh-sidebar-inline-padding) - var(--dsh-scrollbar-width) - 2px);\n  overflow-x: hidden;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n}\n@container scroll-state(scrollable: bottom) {\n  .WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_listArea {\n    overflow-y: hidden;\n  }\n}\n.WorkspaceBrowser_treeBody {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.WorkspaceBrowser_wide {\n  animation: WorkspaceBrowser_wide-in 200ms var(--ds-ease-in-out);\n}\n@keyframes WorkspaceBrowser_wide-in {\n  from {\n    opacity: 0;\n  }\n}\n.WorkspaceBrowser_list {\n  flex: 1;\n  min-height: 0;\n  overflow: visible;\n  padding-bottom: 16px;\n}\n.WorkspaceBrowser_flatList > * + *,\n.WorkspaceBrowser_searchTree > [role=treeitem] + [role=treeitem],\n.WorkspaceBrowser_groupSection > * + * {\n  margin-top: 2px;\n}\n.WorkspaceBrowser_searchStatus {\n  padding: 10px 12px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.WorkspaceBrowser_skeletonRow {\n  display: flex;\n  align-items: flex-start;\n  gap: var(--dsh-sidebar-label-gap);\n  box-sizing: border-box;\n  min-height: 48px;\n  padding: 6px var(--dsh-sidebar-row-padding) 7px;\n}\n.WorkspaceBrowser_skeletonDot {\n  flex: none;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  corner-shape: round;\n}\n.WorkspaceBrowser_skeletonBars {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n.WorkspaceBrowser_skeletonDot,\n.WorkspaceBrowser_skeletonBar {\n  background: var(--dsw-alias-bg-skeleton);\n  animation: WorkspaceBrowser_search-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;\n}\n.WorkspaceBrowser_skeletonBar {\n  width: 65%;\n  height: 16px;\n  border-radius: var(--dsw-radius-xs);\n}\n.WorkspaceBrowser_skeletonBarWide {\n  width: 90%;\n  height: 13px;\n}\n@keyframes WorkspaceBrowser_search-skeleton {\n  0% {\n    opacity: 1;\n  }\n  40% {\n    opacity: 0.6;\n  }\n  80%, 100% {\n    opacity: 1;\n  }\n}\n.WorkspaceBrowser_groupSection {\n  position: relative;\n}\n.WorkspaceBrowser_groupSection + .WorkspaceBrowser_groupSection {\n  margin-top: 4px;\n}\n.WorkspaceBrowser_listTopDropIndicator,\n.WorkspaceBrowser_workspaceDropBefore::before,\n.WorkspaceBrowser_workspaceDropAfter::after {\n  content: \"\";\n  position: absolute;\n  z-index: 1;\n  left: 0;\n  right: 0;\n  height: 12px;\n  background:\n    linear-gradient(\n      55deg,\n      transparent calc(50% - 1px),\n      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),\n      transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat,\n    linear-gradient(\n      125deg,\n      transparent calc(50% - 1px),\n      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),\n      transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat,\n    linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;\n  pointer-events: none;\n}\n.WorkspaceBrowser_listTopDropIndicator {\n  top: -8px;\n}\n.WorkspaceBrowser_listTopDropActive > .WorkspaceBrowser_workspaceDropBefore:first-child::before {\n  display: none;\n}\n.WorkspaceBrowser_workspaceDropBefore::before {\n  top: -8px;\n}\n.WorkspaceBrowser_workspaceDropAfter::after {\n  bottom: -8px;\n}\n.WorkspaceBrowser_sessionOverflowButton {\n  width: 100%;\n  height: 28px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0 var(--dsh-sidebar-row-padding) 0 calc(var(--dsh-sidebar-row-padding) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent, 0px));\n  background: transparent;\n  cursor: pointer;\n  text-align: left;\n  font-size: 12px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.WorkspaceBrowser_groupSection > .WorkspaceBrowser_sessionOverflowButton {\n  margin-top: 0;\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_sessionOverflowButton:hover {\n    background: transparent;\n    color: var(--dsw-alias-label-secondary);\n  }\n}\n.WorkspaceBrowser_empty {\n  padding: 16px 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n}\n.WorkspaceBrowser_emptyState {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  margin-top: 80px;\n  padding: 0 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n.WorkspaceBrowser_emptyState > svg {\n  margin-bottom: 4px;\n  color: var(--dsw-alias-label-caption);\n}\n.WorkspaceBrowser_emptyAction {\n  padding: 0;\n  border: none;\n  background: none;\n  cursor: pointer;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-link);\n}\n.WorkspaceBrowser_renameInput {\n  box-sizing: border-box;\n  width: 100%;\n  height: 44px;\n  padding: 7px 14px;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-lg);\n  outline: none;\n  background: transparent;\n  font-size: 14px;\n  font-weight: 400;\n  line-height: 22px;\n  color: var(--dsw-alias-label-primary);\n}\n.WorkspaceBrowser_renameInput:disabled {\n  color: var(--dsw-alias-label-dimmed);\n}\n.WorkspaceBrowser_renameError {\n  margin-top: 8px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-state-error-primary);\n}\n.WorkspaceBrowser_deleteAction:not(:disabled) {\n  color: var(--dsw-alias-state-error-primary);\n}\n.WorkspaceBrowser_deleteStatus {\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-secondary);\n}\n.WorkspaceBrowser_archiveActivity {\n  margin: 0 0 8px;\n  padding-left: 18px;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-primary);\n}\n.WorkspaceBrowser_archiveActivity li {\n  overflow-wrap: anywhere;\n}\n@media (pointer: coarse) {\n  .WorkspaceBrowser_searchInput,\n  .WorkspaceBrowser_renameInput {\n    font-size: 16px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .WorkspaceBrowser_wide {\n    animation: none;\n  }\n  .WorkspaceBrowser_skeletonDot,\n  .WorkspaceBrowser_skeletonBar {\n    animation: none;\n  }\n  .WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_sectionHeader.WorkspaceBrowser_searchSpacingMotion,\n  .WorkspaceBrowser_search,\n  .WorkspaceBrowser_sectionLabel,\n  .WorkspaceBrowser_searchSlot,\n  .WorkspaceBrowser_searchInput,\n  .WorkspaceBrowser_headerActions {\n    transition: none;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/rows/Rows.module.css */\n.Rows_projectRow,\n.Rows_sessionRow {\n  display: flex;\n  align-items: center;\n  gap: var(--dsh-sidebar-label-gap);\n  border-radius: var(--dsw-radius-md);\n  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;\n  background-clip: padding-box;\n  box-sizing: border-box;\n  padding: 0 8px;\n  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent, 0px));\n  cursor: pointer;\n  -webkit-user-select: none;\n  user-select: none;\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .Rows_projectRow:hover {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.Rows_sessionRow.Rows_selected {\n  background-color: var(--dsw-alias-interactive-bg-hover);\n}\n.Rows_dragPreview {\n  background: var(--dsw-specific-sidebar-fill);\n}\n.Rows_searchResultRow {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n  width: 100%;\n  min-height: 48px;\n  box-sizing: border-box;\n  border: none;\n  border-radius: var(--dsw-radius-lg);\n  padding: 4px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));\n  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;\n  background: transparent;\n  background-clip: padding-box;\n  cursor: pointer;\n  text-align: left;\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .Rows_searchResultRow:hover {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.Rows_searchResultRow.Rows_selected {\n  background-color: var(--dsw-alias-interactive-bg-hover);\n}\n.Rows_searchResultHeading {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n}\n.Rows_searchResultTitle {\n  flex: 0 1 auto;\n  min-width: 0;\n  margin: 0 var(--dsh-sidebar-label-gap);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 14px;\n  line-height: 20px;\n}\n.Rows_searchResultMeta {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  margin-left: calc(16px + var(--dsh-sidebar-label-gap));\n}\n.Rows_searchResultWorkspace,\n.Rows_searchResultSnippet {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 12px;\n  line-height: 17px;\n}\n.Rows_searchResultWorkspace {\n  flex: none;\n  max-width: 40%;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_searchResultWorkspace:only-child {\n  max-width: 100%;\n}\n.Rows_searchResultSnippet {\n  flex: 1;\n  min-width: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n.Rows_projectRow {\n  height: 32px;\n  align-items: center;\n  box-sizing: border-box;\n}\n.Rows_projectRow .Rows_rowActions {\n  height: 20px;\n}\n.Rows_sessionRow {\n  height: 32px;\n  gap: 0;\n}\n.Rows_sessionRow .Rows_title {\n  margin: 0 6px 0 var(--dsh-sidebar-label-gap);\n}\n.Rows_slot {\n  flex: none;\n  width: 16px;\n  height: 20px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_visuallyHidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.Rows_folderActive {\n  color: var(--dsw-alias-state-business-primary);\n}\n.Rows_projectRow .Rows_chevron {\n  display: none;\n}\n@media (hover: hover) {\n  .Rows_projectRow:hover .Rows_chevron {\n    display: inline-flex;\n  }\n  .Rows_projectRow:hover .Rows_folder {\n    display: none;\n  }\n}\n.Rows_arrow {\n  transition: transform 150ms var(--ds-ease-in-out);\n}\n.Rows_arrowOpen {\n  transform: rotate(90deg);\n}\n.Rows_projectText {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n.Rows_title {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 14px;\n  line-height: 20px;\n}\n.Rows_renameInput {\n  min-width: 0;\n  font-size: 14px;\n  line-height: 20px;\n  padding: 0 2px;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-button-elevated-fill);\n  color: inherit;\n  outline: none;\n}\n.Rows_sessionRow .Rows_title {\n  flex: 1;\n}\n.Rows_sessionRow .Rows_title[data-scrolled] {\n  mask-image:\n    linear-gradient(\n      to right,\n      transparent,\n      #000 12px);\n}\n.Rows_sessionRow .Rows_title[data-clipped] {\n  mask-image:\n    linear-gradient(\n      to left,\n      transparent,\n      #000 12px);\n}\n.Rows_sessionRow .Rows_title[data-scrolled][data-clipped] {\n  mask-image:\n    linear-gradient(\n      to right,\n      transparent,\n      #000 12px,\n      #000 calc(100% - 12px),\n      transparent);\n}\n.Rows_meta {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 12px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_time {\n  flex: none;\n  font-size: 10px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-tertiary);\n  margin-inline-end: -1px;\n}\n.Rows_pinIndicator {\n  display: inline-flex;\n  flex: none;\n  width: 16px;\n  height: 20px;\n  align-items: center;\n  justify-content: center;\n  margin-left: 6px;\n  color: var(--dsw-alias-label-caption);\n}\n.Rows_sessionRow.Rows_archived .Rows_title,\n.Rows_searchResultRow.Rows_archived .Rows_searchResultTitle,\n.Rows_searchResultRow.Rows_archived .Rows_searchResultWorkspace,\n.Rows_searchResultRow.Rows_archived .Rows_searchResultSnippet {\n  color: var(--dsw-alias-label-caption);\n}\n.Rows_dot {\n  flex: none;\n}\n.Rows_rowActions {\n  flex: none;\n  display: none;\n  align-items: center;\n  gap: 13px;\n}\n@media (hover: hover) {\n  .Rows_projectRow:hover .Rows_rowActions,\n  .Rows_searchResultRow:hover .Rows_rowActions {\n    display: inline-flex;\n  }\n}\n.Rows_projectRow.Rows_menuOpen .Rows_rowActions {\n  display: inline-flex;\n}\n.Rows_rowQuickActions {\n  display: contents;\n}\n.Rows_searchResultHeading .Rows_rowActions {\n  margin-left: auto;\n}\n.Rows_rowResting {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_rowResting .Rows_pinIndicator {\n  margin-left: 0;\n}\n@media (hover: hover) {\n  .Rows_sessionRow:hover {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n  .Rows_sessionRow:hover .Rows_rowActions,\n  .Rows_sessionRow.Rows_menuOpen .Rows_rowActions,\n  html[data-input-modality=keyboard] .Rows_sessionRow:focus-within .Rows_rowActions {\n    display: inline-flex;\n  }\n  .Rows_sessionRow:hover .Rows_rowResting,\n  .Rows_sessionRow.Rows_menuOpen .Rows_rowResting,\n  html[data-input-modality=keyboard] .Rows_sessionRow:focus-within .Rows_rowResting {\n    display: none;\n  }\n  .Rows_sessionRow:hover .Rows_title,\n  .Rows_sessionRow.Rows_menuOpen .Rows_title {\n    text-overflow: clip;\n  }\n}\n@media (hover: none) {\n  .Rows_projectRow .Rows_rowActions,\n  .Rows_searchResultRow .Rows_rowActions,\n  .Rows_sessionRow .Rows_rowActions {\n    display: inline-flex;\n  }\n  .Rows_sessionRow .Rows_timestamp,\n  .Rows_sessionRow:has(.Rows_pinnedAction) .Rows_pinIndicator,\n  .Rows_sessionRow .Rows_rowQuickActions > [data-slot] > :not(.Rows_pinnedAction),\n  .Rows_projectRow[aria-expanded=false] .Rows_rowActions {\n    display: none;\n  }\n  .Rows_sessionRow .Rows_pinnedAction {\n    order: -1;\n  }\n}\n.Rows_projectRow.Rows_menuOpen,\n.Rows_sessionRow.Rows_menuOpen {\n  background-color: var(--dsw-alias-interactive-bg-hover);\n}\n.Rows_sessionRow.Rows_dropBefore,\n.Rows_sessionRow.Rows_dropAfter {\n  position: relative;\n}\n.Rows_sessionRow.Rows_dropBefore::before,\n.Rows_sessionRow.Rows_dropAfter::after {\n  content: \"\";\n  position: absolute;\n  z-index: 1;\n  left: calc(-1 * var(--dsh-sidebar-paint-inset));\n  right: calc(4px - var(--dsh-sidebar-paint-inset));\n  height: 12px;\n  background:\n    linear-gradient(\n      55deg,\n      transparent calc(50% - 1px),\n      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),\n      transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat,\n    linear-gradient(\n      125deg,\n      transparent calc(50% - 1px),\n      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),\n      transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat,\n    linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;\n  pointer-events: none;\n}\n.Rows_sessionRow.Rows_dropBefore::before {\n  top: -7px;\n}\n.Rows_sessionRow.Rows_dropAfter::after {\n  bottom: -7px;\n}\n.Rows_hoverContent {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.Rows_hoverTitle {\n  font-size: 14px;\n  line-height: 20px;\n  color: var(--dsw-alias-hovercard-label-primary);\n  overflow-wrap: break-word;\n}\n.Rows_hoverPath {\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-hovercard-label-secondary);\n  word-break: break-all;\n}\n.Rows_hoverTime {\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-hovercard-label-secondary);\n}\n.Rows_hoverStatus {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  line-height: 20px;\n  color: var(--dsw-alias-hovercard-label-tertiary);\n}\n.Rows_hoverArchived svg {\n  flex-shrink: 0;\n  margin: 0 -4px;\n}\n.Rows_iconButton {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 24px;\n  height: 24px;\n  margin: -4px;\n  border: none;\n  border-radius: var(--dsw-radius-xs);\n  padding: 0;\n  background: transparent;\n  cursor: pointer;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_iconButton:focus-visible {\n  outline-offset: -2px;\n}\n@media (hover: hover) {\n  .Rows_iconButton:hover {\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.Rows_chevron {\n  color: var(--dsw-alias-label-caption);\n}\n@media (prefers-reduced-motion: reduce) {\n  .Rows_arrow {\n    animation: none;\n    transition: none;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/WorkspacePicker.module.css */\n.WorkspacePicker_modalAction {\n  min-width: 72px;\n}\n.WorkspacePicker_modalError,\n.WorkspacePicker_menuStatus {\n  margin-top: 8px;\n  font-size: 12px;\n  line-height: 18px;\n}\n.WorkspacePicker_modalError {\n  color: var(--dsw-alias-state-error-primary);\n}\n.WorkspacePicker_menuStatus,\n.WorkspacePicker_pathSuffix {\n  color: var(--dsw-alias-label-secondary);\n}\n.WorkspacePicker_disambiguated {\n  display: flex;\n  gap: 4px;\n  min-width: 0;\n}\n.WorkspacePicker_title,\n.WorkspacePicker_pathSuffix {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.WorkspacePicker_pathSuffix {\n  flex: none;\n  max-width: 75%;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/StatsPills.module.css */\n.StatsPills_anchor {\n  display: inline-flex;\n  min-width: 0;\n  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);\n  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));\n}\n.StatsPills_pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  max-width: 100%;\n  padding: 1px 8px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-variant-numeric: tabular-nums;\n  line-height: inherit;\n  white-space: nowrap;\n}\n.StatsPills_pill svg {\n  width: 14px;\n  height: 14px;\n  flex: none;\n}\nbutton.StatsPills_pill {\n  cursor: pointer;\n}\nbutton.StatsPills_pill[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n}\n@media (hover: hover) {\n  button.StatsPills_pill:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-secondary);\n  }\n}\n.StatsPills_label {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.StatsPills_sep {\n  color: var(--dsw-alias-separator-primary);\n  margin: 0 6px;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/stat-dialog.module.css */\n.stat_dialog_panel {\n  position: fixed;\n  z-index: 1100;\n  box-sizing: border-box;\n  width: max-content;\n  min-width: min(300px, calc(100vw - 24px));\n  max-width: min(440px, calc(100vw - 24px));\n  padding: 16px;\n  border: 0;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-specific-menu);\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);\n  box-shadow: var(--dsw-elevation-prominent);\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-secondary);\n  cursor: default;\n  max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));\n  overflow-x: hidden;\n  overflow-y: auto;\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n  position-area: none;\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: max(12px, calc(anchor(top) + 8px));\n  left: max(12px, anchor(left));\n  right: 12px;\n  position-try-fallbacks:\n    --dsh-stat-window,\n    --dsh-stat-opposite,\n    --dsh-stat-wide-opposite,\n    --dsh-stat-tall,\n    --dsh-stat-viewport;\n  align-self: end;\n  justify-self: start;\n  height: fit-content;\n  min-height: 0;\n  margin: 0;\n}\n.stat_dialog_title {\n  display: flex;\n  justify-content: space-between;\n  gap: 16px;\n  margin-bottom: 8px;\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n.stat_dialog_titleRule {\n  margin-bottom: 10px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n}\n.stat_dialog_titleValue {\n  font-variant-numeric: tabular-nums;\n}\n.stat_dialog_titleLabel {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n.stat_dialog_titleLabel svg {\n  width: 14px;\n  height: 14px;\n  flex: none;\n}\n.stat_dialog_details {\n  display: grid;\n  grid-template-columns: minmax(76px, auto) minmax(0, 1fr);\n  gap: 6px 16px;\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n}\n.stat_dialog_details dt,\n.stat_dialog_details dd {\n  min-width: 0;\n  margin: 0;\n}\n.stat_dialog_details dd {\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n  text-align: right;\n}\n.stat_dialog_details .stat_dialog_route {\n  overflow-wrap: anywhere;\n}\n.stat_dialog_reasoning {\n  color: var(--dsw-alias-label-tertiary);\n  white-space: nowrap;\n}\n@position-try --dsh-stat-window {\n  position-area: none;\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: max(12px, calc(anchor(top) + 8px));\n  left: 12px;\n  right: 12px;\n  margin: 0;\n  align-self: safe end;\n  justify-self: safe end;\n}\n@position-try --dsh-stat-opposite {\n  top: max(12px, calc(anchor(bottom) + 8px));\n  bottom: 12px;\n  align-self: start;\n}\n@position-try --dsh-stat-wide-opposite {\n  top: max(12px, calc(anchor(bottom) + 8px));\n  bottom: 12px;\n  left: 12px;\n  right: 12px;\n  align-self: start;\n  justify-self: safe end;\n}\n@position-try --dsh-stat-tall {\n  position-area: none;\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: 12px;\n  left: max(12px, anchor(left));\n  right: 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: start;\n}\n@position-try --dsh-stat-viewport {\n  position-area: none;\n  inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: safe end;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/TurnUsagePanel.module.css */\n.TurnUsagePanel_root {\n  display: inline-flex;\n  min-width: 0;\n}\n.TurnUsagePanel_root + .TurnUsagePanel_root {\n  margin-left: -6px;\n}\n.TurnUsagePanel_trigger {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  height: calc(28px + var(--dsh-content-font-delta, 0px));\n  padding: 6px 8px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);\n  font-variant-numeric: tabular-nums;\n  line-height: calc(24px + var(--dsh-content-font-delta, 0px));\n  white-space: nowrap;\n  cursor: pointer;\n}\n.TurnUsagePanel_label {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.TurnUsagePanel_trigger svg {\n  width: calc(15px + var(--dsh-content-font-delta, 0px));\n  height: calc(15px + var(--dsh-content-font-delta, 0px));\n  flex: none;\n}\n.TurnUsagePanel_trigger[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-tertiary);\n}\n@media (hover: hover) {\n  .TurnUsagePanel_trigger:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-tertiary);\n  }\n}\n@media (max-width: 480px) {\n  .TurnUsagePanel_trigger {\n    justify-content: center;\n    width: calc(28px + var(--dsh-content-font-delta, 0px));\n    padding: 6px;\n  }\n  .TurnUsagePanel_trigger .TurnUsagePanel_label {\n    display: none;\n  }\n  .TurnUsagePanel_root + .TurnUsagePanel_root {\n    margin-left: 0;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-attachment/src/AttachmentRail.module.css */\n.AttachmentRail_root {\n  position: relative;\n  min-width: 0;\n}\n.AttachmentRail_rail {\n  display: flex;\n  align-items: stretch;\n  gap: 10px;\n  overflow-x: auto;\n  overflow-y: hidden;\n  scrollbar-width: none;\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n}\n.AttachmentRail_rail::-webkit-scrollbar {\n  display: none;\n}\n.AttachmentRail_item {\n  flex: none;\n  height: 64px;\n}\n.AttachmentRail_thumbnail {\n  width: 64px;\n  height: 64px;\n  padding: 0;\n  overflow: hidden;\n  border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);\n  border-radius: var(--dsw-radius-xl);\n  background: var(--dsw-alias-interactive-bg-hover);\n  cursor: zoom-in;\n}\n.AttachmentRail_thumbnail img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n.AttachmentRail_remove {\n  position: absolute;\n  top: 4px;\n  right: 4px;\n  z-index: 1;\n  display: grid;\n  place-items: center;\n  width: 18px;\n  height: 18px;\n  padding: 0;\n  border: none;\n  border-radius: 50%;\n  corner-shape: round;\n  background: var(--dsw-alias-button-contrast-fill);\n  color: var(--dsw-alias-label-primary-inverted);\n  cursor: pointer;\n  opacity: 0;\n  transition: opacity 0.2s ease-in-out;\n}\n.AttachmentRail_remove:focus-visible {\n  opacity: 1;\n}\n@media (hover: hover) {\n  .AttachmentRail_item:hover .AttachmentRail_remove {\n    opacity: 1;\n  }\n}\n@media (hover: none), (pointer: coarse) {\n  .AttachmentRail_remove {\n    opacity: 1;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .AttachmentRail_remove {\n    transition: none;\n  }\n}\n.AttachmentRail_arrow {\n  position: absolute;\n  top: 50%;\n  z-index: 2;\n  display: grid;\n  place-items: center;\n  width: 24px;\n  height: 24px;\n  padding: 0;\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2-darkmode-thin);\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--dsw-specific-input-major);\n  color: var(--dsw-alias-label-secondary);\n  box-shadow: var(--dsw-elevation-panel);\n  cursor: pointer;\n  transform: translateY(-50%);\n}\n@media (hover: hover) {\n  .AttachmentRail_arrow:hover {\n    background: var(--dsw-alias-interactive-bg-hover-solid);\n  }\n}\n.AttachmentRail_arrowLeft {\n  left: 4px;\n}\n.AttachmentRail_arrowRight {\n  right: 4px;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/TurnNavigator.module.css */\n.TurnNavigator_slot {\n  position: absolute;\n  top: 0;\n  right: 0;\n  left: 0;\n  z-index: 7;\n  height: 0;\n  padding-inline: calc(var(--dsh-composer-side-clearance) + 16px);\n  container-type: inline-size;\n  pointer-events: none;\n}\n[data-conversation-scroll] .TurnNavigator_slot {\n  position: sticky;\n}\n.TurnNavigator_frame {\n  --turn-rail-band: calc( var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) );\n  --turn-preview-height: 100px;\n  position: absolute;\n  top: calc(var(--turn-rail-band) / 2);\n  right: 12px;\n  width: 28px;\n  max-height: min(max(0px, calc(var(--turn-rail-band) - 64px)), 420px);\n  contain: layout;\n  cursor: pointer;\n  pointer-events: auto;\n  transform: translateY(-50%);\n}\n.TurnNavigator_scroller {\n  position: relative;\n  max-height: inherit;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: none;\n}\n.TurnNavigator_scroller::-webkit-scrollbar {\n  display: none;\n}\n.TurnNavigator_fadeTop {\n  mask-image:\n    linear-gradient(\n      to bottom,\n      transparent 0,\n      #000 24px,\n      #000 100%);\n}\n.TurnNavigator_fadeBottom {\n  mask-image:\n    linear-gradient(\n      to bottom,\n      #000 0,\n      #000 calc(100% - 24px),\n      transparent 100%);\n}\n.TurnNavigator_fadeTop.TurnNavigator_fadeBottom {\n  mask-image:\n    linear-gradient(\n      to bottom,\n      transparent 0,\n      #000 24px,\n      #000 calc(100% - 24px),\n      transparent 100%);\n}\n.TurnNavigator_marks {\n  position: relative;\n}\n.TurnNavigator_mark {\n  position: absolute;\n  top: 0;\n  right: 0;\n  left: 0;\n  height: 10px;\n  padding: 0;\n  border: 0;\n  border-radius: 8px;\n  background: transparent;\n  cursor: pointer;\n}\n.TurnNavigator_mark::before {\n  position: absolute;\n  top: 50%;\n  right: 0;\n  width: 20px;\n  height: 2px;\n  border-radius: 2px;\n  background: var(--dsw-alias-border-l4);\n  content: \"\";\n  transform: translateY(-50%) scaleX(0.6);\n  transform-origin: right center;\n  transition: transform 140ms ease, background-color 140ms ease;\n}\n.TurnNavigator_markUnloaded::before {\n  transform: translateY(-50%) scaleX(0.4);\n  opacity: 0.6;\n}\n.TurnNavigator_markPreview::before {\n  transform: translateY(-50%) scaleX(0.9);\n  background: var(--dsw-alias-label-tertiary);\n}\n.TurnNavigator_markBusy::before {\n  animation: TurnNavigator_dsh-turn-mark-busy 1s ease-in-out infinite;\n}\n.TurnNavigator_markActive::before {\n  transform: translateY(-50%) scaleX(1);\n  background: var(--dsw-alias-label-primary);\n}\n.TurnNavigator_mark:focus-visible::before {\n  transform: translateY(-50%) scaleX(1);\n  background: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n}\n.TurnNavigator_mark:focus-visible {\n  outline: none;\n}\n.TurnNavigator_mark:focus-visible::after {\n  position: absolute;\n  inset: 0 0 0 auto;\n  width: 20px;\n  border-radius: inherit;\n  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n  content: \"\";\n}\n.TurnNavigator_preview {\n  position: absolute;\n  top: clamp(0px, calc(var(--turn-preview-center) - var(--turn-preview-height) / 2), calc(100% - var(--turn-preview-height)));\n  right: calc(100% + 10px);\n  box-sizing: border-box;\n  width: min(300px, calc(100cqw - 120px));\n  max-height: var(--turn-preview-height);\n  overflow: hidden;\n  padding: 10px 12px;\n  border: 0;\n  border-radius: var(--dsw-radius-lg);\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-bg-layer-1);\n  box-shadow: var(--dsw-elevation-panel);\n  pointer-events: none;\n  animation: TurnNavigator_dsh-turn-preview-enter 120ms ease-out;\n  transition: top 140ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.TurnNavigator_previewPrompt,\n.TurnNavigator_previewResponse {\n  display: -webkit-box;\n  overflow: hidden;\n  -webkit-box-orient: vertical;\n}\n.TurnNavigator_previewPrompt {\n  font: var(--dsw-font-xs-strong-13);\n  -webkit-line-clamp: 1;\n}\n.TurnNavigator_previewResponse {\n  margin-top: 4px;\n  color: var(--dsw-alias-label-caption);\n  font: var(--dsw-font-xxs-12);\n  -webkit-line-clamp: 3;\n}\n@keyframes TurnNavigator_dsh-turn-preview-enter {\n  from {\n    opacity: 0;\n    transform: translateX(4px);\n  }\n  to {\n    opacity: 1;\n    transform: translateX(0);\n  }\n}\n@keyframes TurnNavigator_dsh-turn-mark-busy {\n  0%, 100% {\n    opacity: 1;\n  }\n  50% {\n    opacity: 0.35;\n  }\n}\n@container (max-width: 900px) {\n  .TurnNavigator_frame {\n    display: none;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .TurnNavigator_frame,\n  .TurnNavigator_scroller,\n  .TurnNavigator_mark::before,\n  .TurnNavigator_markBusy::before,\n  .TurnNavigator_preview {\n    transition: none;\n    animation: none;\n    scroll-behavior: auto;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/ChatView.module.css */\n.ChatView_frame {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  flex: 1 1 auto;\n  container-type: inline-size;\n}\n.ChatView_root {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  flex: 1 1 auto;\n  overflow-x: visible;\n  overflow-y: clip;\n}\n.ChatView_scroll {\n  flex: 1 1 auto;\n  min-height: 0;\n  overflow-x: clip;\n  overflow-y: auto;\n  padding: 16px calc(var(--dsh-composer-side-clearance) + 16px);\n  container-type: inline-size;\n}\n.ChatView_scroll,\n[data-conversation-scroll]:has(.ChatView_root) {\n  overscroll-behavior-y: none;\n}\n.ChatView_root[data-chat-following-tail] .ChatView_scroll,\n[data-conversation-scroll]:has(.ChatView_root[data-chat-following-tail]) {\n  overflow-anchor: none;\n}\n[data-conversation-scroll] .ChatView_frame,\n[data-conversation-scroll] .ChatView_root {\n  flex: 0 0 auto;\n  min-height: auto;\n  height: auto;\n}\n[data-conversation-scroll] .ChatView_scroll {\n  overflow-x: clip;\n  overflow-y: visible;\n  flex: 0 0 auto;\n  min-height: auto;\n}\n.ChatView_column {\n  position: relative;\n  max-width: var(--dsh-chat-content-width);\n  width: 100%;\n  margin: 0 auto;\n  display: flex;\n  flex-direction: column;\n}\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > :not([hidden]):not(.ChatView_textInteraction):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))) ~ :not([hidden]):not(.ChatView_textInteraction):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))),\n.ChatView_column > .ChatView_older + [data-slot=\"conversation.chat.flow\"] > :not([hidden]):not(.ChatView_textInteraction):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))) {\n  margin-top: var(--dsh-chat-flow-gap, 4px);\n}\n.ChatView_flowItem[data-chat-group-part=response] {\n  --dsh-chat-flow-gap: 12px;\n}\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > [data-chat-group-part=response]:not([hidden]):not(:empty) + :not([hidden]):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))):not(.ChatView_running):not(:has(> [data-slot=\"conversation.chat.node\"] > [data-chat-steering-batch])) {\n  --dsh-chat-flow-gap: 12px;\n}\n.ChatView_flowItem {\n  min-width: 0;\n}\n.ChatView_turnSpacer {\n  height: 0;\n}\n.ChatView_column[data-chat-motion] > :not([data-chat-motion]),\n.ChatView_column[data-chat-motion] > [data-slot=\"conversation.chat.flow\"] > :not([data-chat-motion]) {\n  transition: margin-top 160ms cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ChatView_column[data-input-fold] > :not([data-chat-motion]),\n.ChatView_column[data-input-fold] > [data-slot=\"conversation.chat.flow\"] > :not([data-chat-motion]) {\n  transition: none;\n}\n.ChatView_column[data-chat-motion] > [data-chat-flow-kind=turn-process],\n.ChatView_column[data-chat-motion] > [data-slot=\"conversation.chat.flow\"] > [data-chat-flow-kind=turn-process] {\n  transition: none;\n}\n@media (prefers-reduced-motion: reduce) {\n  .ChatView_column[data-chat-motion] > :not([data-chat-motion]),\n  .ChatView_column[data-chat-motion] > [data-slot=\"conversation.chat.flow\"] > :not([data-chat-motion]) {\n    transition: none;\n  }\n}\n.ChatView_flowItem[data-chat-flow-kind=turn-process],\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > [data-chat-flow-kind=turn-process]:not(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty)) + :not([hidden]):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))):not(.ChatView_running):not(:has(> [data-slot=\"conversation.chat.node\"] > [data-chat-steering-batch])),\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > [data-chat-flow-kind=turn-process] + :not([hidden]):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))):not(.ChatView_running):not([data-submission-echo], [data-pending-steering]):not(:has(> [data-slot=\"conversation.chat.node\"] > [data-chat-steering-batch])) {\n  --dsh-chat-flow-gap: 16px;\n}\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > .ChatView_flowItem:has(> [data-slot=\"conversation.chat.node\"] > [data-chat-steering-batch=start]) {\n  --dsh-chat-flow-gap: calc(44px + var(--dsh-content-font-delta, 0px));\n}\n.ChatView_running + [data-pending-steering] {\n  --dsh-chat-flow-gap: 0px;\n}\n.ChatView_flowItem[data-chat-flow-kind=turn-tail] + .ChatView_running {\n  display: none;\n}\n@media (prefers-reduced-motion: no-preference) {\n  :where(.ChatView_column > [data-slot=\"conversation.chat.flow\"] > .ChatView_flowItem[data-chat-flow-kind=steering]) + .ChatView_running {\n    animation: ChatView_running-enters-slot 140ms cubic-bezier(0.2, 0.8, 0.2, 1);\n  }\n  .ChatView_column[data-input-fold] .ChatView_running {\n    animation-duration: 0s;\n  }\n}\n@keyframes ChatView_running-enters-slot {\n  from {\n    opacity: 0;\n    translate: 0 calc(-44px - var(--dsh-content-font-delta, 0px));\n  }\n  40% {\n    opacity: 1;\n  }\n}\n.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty)) {\n  height: 0;\n}\n.ChatView_callRow {\n  border-radius: var(--dsw-radius-sm);\n}\n.ChatView_hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));\n}\n.ChatView_running {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  --dsh-chat-flow-gap: 12px;\n  --dsw-alias-label-shimmer: var(--dsw-alias-label-deep-diving-shimmer);\n  color: var(--dsw-alias-label-deep-diving);\n  font-size: calc(var(--dsh-content-font-size, 14px) - 2px);\n  line-height: calc(22px + var(--dsh-content-font-delta, 0px));\n}\n.ChatView_running[data-holding] {\n  visibility: hidden;\n  opacity: 0;\n}\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > :nth-last-child(2 of :not([hidden]):not([data-pending-steering]):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty)))):is(.ChatView_flowItem:not([data-chat-flow-kind=user]):not([data-chat-flow-kind=steering]):not([data-chat-flow-kind=turn-trigger]), [data-chat-group-key]) ~ .ChatView_running > .ChatView_runningDivider {\n  opacity: 1;\n}\n.ChatView_runningDivider {\n  position: absolute;\n  top: -4px;\n  left: 0;\n  right: 0;\n  height: 0.5px;\n  background: color-mix(in srgb, var(--dsw-alias-border-l1) 75%, var(--dsw-alias-border-l2));\n  opacity: 0;\n  pointer-events: none;\n}\n@media (prefers-reduced-motion: no-preference) {\n  .ChatView_runningDivider {\n    transition: opacity 160ms ease;\n  }\n}\n.ChatView_runningContent {\n  display: inline-flex;\n  align-items: center;\n  min-width: 0;\n  gap: 6px;\n  margin-top: 4px;\n  height: calc(28px + var(--dsh-content-font-delta, 0px));\n}\n.ChatView_runningText {\n  min-width: 0;\n  font-variant-numeric: tabular-nums;\n}\n.ChatView_runningIcon {\n  position: relative;\n  display: inline-flex;\n  flex: none;\n  width: calc(14px + var(--dsh-content-font-delta, 0px));\n  height: calc(14px + var(--dsh-content-font-delta, 0px));\n  contain: strict;\n  overflow: hidden;\n}\n.ChatView_runningWhaleAnimated {\n  display: none;\n  position: absolute;\n  inset: 0;\n}\n.ChatView_runningWhaleStill {\n  display: initial;\n}\n@supports (mask-mode: alpha) and (mask-image: url()) {\n  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {\n    .ChatView_runningWhaleAnimated {\n      display: block;\n      background: currentColor;\n      mask: url(data:image/png;base64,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) center / 100% 100% no-repeat;\n      mask-mode: alpha;\n      will-change: transform;\n    }\n    .ChatView_runningWhaleStill {\n      display: none;\n    }\n  }\n}\n.ChatView_openError {\n  color: var(--dsw-alias-state-error-primary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));\n}\n.ChatView_older {\n  overflow-anchor: none;\n  display: flex;\n  justify-content: center;\n}\n.ChatView_older button {\n  display: grid;\n  line-height: 18px;\n  white-space: nowrap;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 4px 12px;\n  font-size: 12px;\n  color: var(--dsw-alias-label-secondary);\n  background: var(--dsw-alias-interactive-bg-hover-solid);\n  cursor: pointer;\n}\n.ChatView_older button > span {\n  grid-area: 1 / 1;\n}\n.ChatView_historyHidden {\n  visibility: hidden;\n}\n.ChatView_older button:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n.ChatView_toBottomSlot {\n  position: absolute;\n  right: 0;\n  bottom: 16px;\n  left: 0;\n  z-index: 8;\n  height: 0;\n  display: flex;\n  justify-content: flex-end;\n  padding-right: max(calc(var(--dsh-composer-side-clearance) + 16px), calc((100% - var(--dsh-chat-content-width)) / 2));\n  pointer-events: none;\n}\n[data-conversation-scroll] .ChatView_toBottomSlot {\n  position: sticky;\n  bottom: calc(var(--dsh-composer-height, 152px) + 16px);\n}\n.ChatView_toBottom {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 34px;\n  height: 34px;\n  margin-top: -34px;\n  padding: 0;\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);\n  border-radius: 100px;\n  corner-shape: round;\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-button-floating-fill);\n  box-shadow: var(--dsw-elevation-panel);\n  cursor: pointer;\n  pointer-events: auto;\n}\n@media (hover: hover) {\n  .ChatView_toBottom:hover {\n    background: var(--dsw-alias-button-floating-hover);\n  }\n}\n.ChatView_modalAction {\n  min-width: 72px;\n}\n.ChatView_column > .ChatView_textInteraction {\n  position: absolute;\n  z-index: 6;\n  visibility: hidden;\n  margin: 0;\n  width: max-content;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/accessibility.module.css */\n.accessibility_visuallyHidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css */\n.ConversationRoot_root {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-width: 0;\n  background: var(--dsw-alias-bg-base);\n}\n.ConversationRoot_root[data-phase=hero] {\n  isolation: isolate;\n}\n.ConversationRoot_header {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr);\n  flex: none;\n  box-sizing: border-box;\n  min-height: 76px;\n  padding: 10px 28px 0 20px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ConversationRoot_header:where(:not(:has(.ConversationRoot_tabs))) {\n  min-height: 0;\n  padding-bottom: 10px;\n}\n.ConversationRoot_headerBlank {\n  min-height: 0;\n  padding-bottom: 0;\n  border-bottom: none;\n}\n.ConversationRoot_headerBlank .ConversationRoot_headerCorner {\n  margin-left: auto;\n}\n[data-platform=darwin] .ConversationRoot_headerLeading,\n[data-platform=darwin] .ConversationRoot_headerActions,\n[data-platform=darwin] .ConversationRoot_headerUtilities,\n[data-platform=darwin] .ConversationRoot_headerCorner {\n  -webkit-app-region: no-drag;\n}\n.ConversationRoot_titleRow {\n  grid-column: 2;\n  container-type: inline-size;\n  display: flex;\n  align-items: center;\n  gap: 0;\n  min-height: 30px;\n  padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));\n}\n.ConversationRoot_titleCluster {\n  display: flex;\n  flex: 1;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  --title-cluster-fade: 20px;\n  margin: -4px calc(-1 * var(--title-cluster-fade)) -4px -4px;\n  padding: 4px var(--title-cluster-fade) 4px 4px;\n  overflow: clip;\n  mask-image:\n    linear-gradient(\n      to left,\n      transparent calc(0.3 * var(--title-cluster-fade)),\n      #000 var(--title-cluster-fade));\n}\n.ConversationRoot_titleCluster:has(+ .ConversationRoot_headerUtilities:empty) {\n  --title-cluster-fade: 8px;\n}\n.ConversationRoot_headerLeading {\n  grid-column: 1;\n  grid-row: 1;\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 8px;\n}\n.ConversationRoot_crumbs {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.ConversationRoot_crumbSeg {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n.ConversationRoot_crumbSep {\n  color: var(--dsw-alias-label-caption);\n  font-size: 14px;\n  line-height: 20px;\n}\n.ConversationRoot_crumb {\n  display: inline-block;\n  max-width: 220px;\n  overflow: hidden;\n  padding: 4px 8px;\n  border: none;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  font-size: 14px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-tertiary);\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n@media (hover: hover) {\n  button.ConversationRoot_crumb:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ConversationRoot_crumbCurrent {\n  font-weight: 500;\n  color: var(--dsw-alias-label-primary);\n  cursor: default;\n}\n.ConversationRoot_headerActions {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 10px;\n}\n@container (max-width: 460px) {\n  .ConversationRoot_headerActions {\n    gap: 8px;\n  }\n}\n.ConversationRoot_headerUtilities {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 8px;\n  margin-left: 20px;\n}\n.ConversationRoot_headerUtilities:empty {\n  display: none;\n}\n.ConversationRoot_headerMenuButton {\n  flex: none;\n  width: 28px;\n  padding: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n.ConversationRoot_headerMenuButton svg {\n  width: 15px;\n  height: 15px;\n}\n.ConversationRoot_headerCorner {\n  display: flex;\n  flex: none;\n  align-items: center;\n  margin-left: 8px;\n  margin-right: -16px;\n}\n.ConversationRoot_headerCorner:empty {\n  display: none;\n}\n.ConversationRoot_tabs {\n  grid-column: 1 / -1;\n  position: relative;\n  z-index: 1;\n  display: flex;\n  gap: 16px 20px;\n  width: 100%;\n  min-width: 0;\n  box-sizing: border-box;\n  align-items: flex-start;\n  flex-wrap: wrap;\n  margin-top: 10px;\n  padding-left: 8px;\n}\n@media (max-width: 767px) {\n  html:not([data-platform]) .ConversationRoot_tabs {\n    padding-left: 0;\n  }\n}\n.ConversationRoot_viewTabs {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 32px;\n  min-width: 0;\n  min-height: 25px;\n}\n.ConversationRoot_tab {\n  --dsh-tab-hit-inline: 10px;\n  position: relative;\n  box-sizing: border-box;\n  min-height: 35px;\n  margin: -10px calc(-1 * var(--dsh-tab-hit-inline)) 0;\n  padding: 10px var(--dsh-tab-hit-inline) 9px;\n  border: none;\n  background: transparent;\n  font-size: 13px;\n  line-height: 16px;\n  font-weight: 500;\n  color: var(--dsw-alias-label-tertiary);\n  cursor: pointer;\n}\n.ConversationRoot_tab::after {\n  content: \"\";\n  position: absolute;\n  right: var(--dsh-tab-hit-inline);\n  bottom: -1px;\n  left: var(--dsh-tab-hit-inline);\n  height: 2px;\n  border-radius: 2px;\n  background: transparent;\n}\n.ConversationRoot_tabActive {\n  color: var(--dsw-alias-state-business-primary);\n}\n.ConversationRoot_tabActive::after {\n  background: var(--dsw-alias-state-business-primary);\n}\n.ConversationRoot_viewsMoreAnchor {\n  flex: none;\n}\n.ConversationRoot_viewsMore {\n  width: 22px;\n  height: 22px;\n  margin-top: -3px;\n  padding: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n.ConversationRoot_viewsMoreActive {\n  color: var(--dsw-alias-state-business-primary);\n}\n.ConversationRoot_tabLabel {\n  display: block;\n  max-width: 88px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ConversationRoot_viewsMore[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.ConversationRoot_viewsMoreMenu {\n  width: 288px;\n  max-width: calc(100vw - 24px);\n}\n.ConversationRoot_viewArea {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n}\n.ConversationRoot_widthHandle {\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  z-index: 0;\n  width: min(10px, calc((100% - var(--dsh-chat-content-width)) / 2 - 24px - 24px));\n  cursor: col-resize;\n}\n.ConversationRoot_widthHandle[data-side=left] {\n  right: calc(50% + var(--dsh-chat-content-width) / 2 + 24px);\n}\n.ConversationRoot_widthHandle[data-side=right] {\n  left: calc(50% + var(--dsh-chat-content-width) / 2 + 24px);\n}\n.ConversationRoot_widthHandle::after {\n  content: \"\";\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  width: 2px;\n  border-radius: 2px;\n  background:\n    linear-gradient(\n      to bottom,\n      transparent calc(var(--dsh-width-handle-pointer-y, 50%) - 36px),\n      var(--dsw-alias-scrollbar-bg-l1) calc(var(--dsh-width-handle-pointer-y, 50%) - 8px),\n      var(--dsw-alias-scrollbar-bg-l1) calc(var(--dsh-width-handle-pointer-y, 50%) + 8px),\n      transparent calc(var(--dsh-width-handle-pointer-y, 50%) + 36px));\n  opacity: 0;\n  pointer-events: none;\n}\n.ConversationRoot_widthHandle[data-side=left]::after {\n  right: 4px;\n}\n.ConversationRoot_widthHandle[data-side=right]::after {\n  left: 4px;\n}\n.ConversationRoot_widthHandle[data-dragging]::after {\n  opacity: 1;\n}\n@media (hover: hover) {\n  .ConversationRoot_widthHandle:hover::after {\n    opacity: 1;\n  }\n}\n.ConversationRoot_root:has([data-conversation-composer-overlay]) .ConversationRoot_widthHandle {\n  display: none;\n}\n.ConversationRoot_composerStack {\n  --dsh-composer-stack-gap: 6px;\n  display: flex;\n  flex-direction: column;\n  gap: var(--dsh-composer-stack-gap);\n}\n.ConversationRoot_composerSeat {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  --dsh-composer-text-max-height: 336px;\n}\n.ConversationRoot_root[data-phase=active] {\n  overflow: hidden;\n}\n.ConversationRoot_root[data-phase=active] .ConversationRoot_header {\n  flex: none;\n}\n.ConversationRoot_body {\n  position: relative;\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n  --dsh-chat-content-width: var( --dsh-chat-user-width, clamp(680px, calc(var(--dsh-conversation-column-width, 0px) * 0.64), 920px) );\n  --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);\n  --dsh-composer-side-clearance: 16px;\n  --dsh-composer-dock-inset: 8px;\n}\n.ConversationRoot_embeddedBody {\n  overflow: hidden;\n  --dsh-chat-content-width: min(calc(100% - 32px), 920px);\n  --dsh-composer-card-max-width: min(calc(100% - 16px), 952px);\n  --dsh-composer-side-clearance: 8px;\n  --dsh-composer-dock-inset: 8px;\n}\n.ConversationRoot_scrollBody {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n  margin-right: 2px;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n}\n.ConversationRoot_scrollBody::-webkit-scrollbar-track {\n  margin: 2px;\n}\n.ConversationRoot_root[data-phase=active] .ConversationRoot_viewArea,\n.ConversationRoot_embeddedBody[data-content-phase=active] .ConversationRoot_viewArea {\n  flex: 1 0 auto;\n  min-height: auto;\n}\n.ConversationRoot_root[data-phase=active] .ConversationRoot_composerSeat,\n.ConversationRoot_embeddedBody[data-content-phase=active] .ConversationRoot_composerSeat {\n  position: sticky;\n  bottom: 0;\n  margin-top: auto;\n  z-index: 9;\n  will-change: transform;\n  overflow-anchor: none;\n  background:\n    linear-gradient(\n      180deg,\n      color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,\n      var(--dsw-alias-bg-base) 36px);\n}\n.ConversationRoot_scrollBody:has([data-conversation-composer-overlay]) {\n  position: relative;\n  overflow-x: hidden;\n  overflow-y: auto;\n  scrollbar-gutter: auto;\n}\n.ConversationRoot_scrollBody:has([data-conversation-composer-overlay]) > [data-slot=\"conversation.session\"] > .ConversationRoot_viewArea {\n  flex: 1 1 0;\n  min-height: 0;\n  overflow: hidden;\n}\n.ConversationRoot_scrollBody:has([data-conversation-composer-overlay]) > .ConversationRoot_composerSeat {\n  position: absolute;\n  right: var(--dsh-scrollbar-width);\n  bottom: 0;\n  left: 0;\n}\n.ConversationRoot_composerHero {\n  align-self: center;\n  gap: 8px;\n  padding-bottom: 32px;\n  width: min(calc(var(--dsh-composer-card-max-width) + 2 * var(--dsh-composer-side-clearance)), 100%);\n  z-index: 1;\n}\n.ConversationRoot_heroWorkspaceRow {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  margin-top: 4px;\n  padding: 0 16px 0 20px;\n}\n.ConversationRoot_heroOptions {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  margin-left: auto;\n}\n.ConversationRoot_heroOptions:empty {\n  display: none;\n}\n.ConversationRoot_root[data-phase=hero] .ConversationRoot_scrollBody,\n.ConversationRoot_embeddedBody[data-content-phase=hero] .ConversationRoot_scrollBody {\n  justify-content: center;\n  overflow-y: auto;\n}\n.ConversationRoot_root[data-phase=settling] .ConversationRoot_composerSeat,\n.ConversationRoot_embeddedBody[data-content-phase=settling] .ConversationRoot_composerSeat {\n  visibility: hidden;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/InputBar.module.css */\n.InputBar_root {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  padding: 0 var(--dsh-composer-side-clearance) 4px;\n}\n.InputBar_dock {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 12px;\n  max-width: 100%;\n  padding-top: 4px;\n}\n.InputBar_root:not(.InputBar_hero) > .InputBar_dock {\n  min-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));\n}\n.InputBar_hero .InputBar_dock:empty {\n  display: none;\n}\n.InputBar_hero {\n  padding: 0 var(--dsh-composer-side-clearance);\n}\n.InputBar_notice {\n  width: 100%;\n  max-width: var(--dsh-composer-card-max-width);\n  margin-bottom: 6px;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n.InputBar_card {\n  box-sizing: border-box;\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  width: 100%;\n  max-width: var(--dsh-composer-card-max-width);\n  padding-top: 8px;\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-panel);\n  background: var(--dsw-specific-input-major);\n  box-shadow: var(--dsw-elevation-soft);\n  font-size: var(--dsh-content-font-size, 14px);\n  line-height: calc(24px + var(--dsh-content-font-delta, 0px));\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n}\n@media (pointer: coarse) {\n  .InputBar_card {\n    font-size: max(16px, var(--dsh-content-font-size, 14px));\n  }\n}\n.InputBar_cardWorkspaceTrigger {\n  --dsw-elevation-stroke-color: transparent;\n  cursor: pointer;\n}\n.InputBar_cardWorkspaceTrigger::after {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  box-sizing: border-box;\n  border: 1px dashed currentColor;\n  border-radius: var(--dsw-radius-panel);\n  color: var(--dsw-alias-border-l4);\n  transition: color 100ms ease;\n  pointer-events: none;\n}\n.InputBar_cardWorkspaceTrigger :disabled {\n  pointer-events: none;\n}\n@media (hover: hover) {\n  .InputBar_cardWorkspaceTrigger:hover::after {\n    color: var(--dsw-alias-state-business-primary);\n  }\n}\n.InputBar_accessory {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 12px 0;\n}\n.InputBar_overlayAnchor {\n  position: absolute;\n  inset: 0 0 auto;\n  height: 0;\n}\n.InputBar_scroll {\n  max-height: var(--dsh-composer-text-max-height);\n  overflow-y: auto;\n  margin-right: 4px;\n}\n.InputBar_scroll::-webkit-scrollbar-track {\n  margin-top: 8px;\n}\n.InputBar_grow {\n  position: relative;\n}\n.InputBar_pending {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  corner-shape: round;\n  background: var(--dsw-alias-state-business-primary);\n  animation: InputBar_input-pending 1s ease-in-out infinite alternate;\n}\n@keyframes InputBar_input-pending {\n  from {\n    opacity: 0.35;\n  }\n  to {\n    opacity: 1;\n  }\n}\n.InputBar_input {\n  box-sizing: border-box;\n  min-height: 36px;\n  padding: 4px 8px 0 14px;\n  font-family: var(--dsw-font-family);\n  font-size: inherit;\n  line-height: inherit;\n  white-space: pre-wrap;\n  word-break: break-word;\n  overflow-wrap: anywhere;\n  outline: none;\n  color: var(--dsw-alias-label-primary);\n  caret-color: var(--dsw-alias-state-business-primary);\n}\n.InputBar_input p {\n  margin: 0;\n}\n.InputBar_input p:last-child::after {\n  content: var(--dsh-composer-hint);\n  color: var(--dsw-alias-label-caption);\n}\n.InputBar_input[data-composer-composing] p:last-child::after {\n  content: none;\n}\n.InputBar_input[data-composer-chip-selected] {\n  caret-color: transparent;\n}\n.InputBar_input[data-composer-composing] + .InputBar_placeholder {\n  visibility: hidden;\n}\n.InputBar_placeholder {\n  position: absolute;\n  inset: 4px 8px auto 14px;\n  color: var(--dsw-alias-label-caption);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  pointer-events: none;\n  user-select: none;\n}\n.InputBar_inputDisabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: not-allowed;\n}\n.InputBar_input[aria-haspopup=menu] {\n  cursor: pointer;\n}\n.InputBar_hero .InputBar_input {\n  min-height: 52px;\n}\n.InputBar_hero .InputBar_placeholder {\n  white-space: normal;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n  line-clamp: 2;\n}\n.InputBar_row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 2px 8px 6px;\n  min-width: 0;\n  container-type: inline-size;\n}\n.InputBar_row[data-model-compact] {\n  --dsh-composer-model-text-display: none;\n  --dsh-composer-model-icon-display: block;\n}\n.InputBar_tools,\n.InputBar_modes,\n.InputBar_trailing {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n}\n.InputBar_tools {\n  gap: 12px;\n}\n.InputBar_modes {\n  gap: 12px;\n}\n.InputBar_trailing {\n  flex: none;\n  margin-left: auto;\n  gap: 12px;\n}\n@container (max-width: 560px) {\n  .InputBar_tools,\n  .InputBar_modes,\n  .InputBar_trailing {\n    gap: 8px;\n  }\n}\n.InputBar_add {\n  display: grid;\n  place-items: center;\n  flex: none;\n  width: 28px;\n  height: 28px;\n  border: none;\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--dsw-specific-selector);\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .InputBar_add:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover-solid);\n  }\n}\n.InputBar_add:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n.InputBar_select {\n  max-width: 220px;\n  height: 28px;\n  padding: 0 20px 0 8px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  outline: none;\n  background-color: transparent;\n  background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\");\n  background-repeat: no-repeat;\n  background-position: right 4px center;\n  background-size: 12px 12px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n  font-weight: 500;\n  white-space: nowrap;\n  cursor: pointer;\n  appearance: none;\n}\n@media (hover: hover) {\n  .InputBar_select:hover:not(:disabled) {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.InputBar_select:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n.InputBar_primary {\n  display: grid;\n  place-items: center;\n  flex: none;\n  width: 34px;\n  height: 34px;\n  border: none;\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--dsw-alias-button-info-fill);\n  color: var(--dsw-alias-label-on-color);\n  cursor: pointer;\n  transition: background-color 100ms ease;\n  transform: translateY(-2px);\n}\n.InputBar_continueIcon {\n  transform: scale(1.5);\n}\n@media (hover: hover) {\n  .InputBar_primary:hover:not(:disabled) {\n    background: var(--dsw-alias-button-info-hover);\n  }\n}\n.InputBar_primary:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n.InputBar_primary[data-sending]:disabled {\n  opacity: 1;\n  cursor: progress;\n}\n.InputBar_sendingSpinner {\n  animation: InputBar_input-sending 800ms linear infinite;\n}\n@media (prefers-reduced-motion: reduce) {\n  .InputBar_sendingSpinner {\n    animation-duration: 2400ms;\n  }\n}\n@keyframes InputBar_input-sending {\n  to {\n    transform: rotate(360deg);\n  }\n}\n.InputBar_retry {\n  margin-left: 8px;\n  padding: 1px 8px;\n  border: 1px solid currentColor;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n.InputBar_standardControls {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  min-width: 0;\n}\n.InputBar_tools[hidden],\n.InputBar_standardControls[hidden] {\n  display: none;\n}\n.InputBar_trailingActive {\n  flex: 1;\n  margin-left: 0;\n}\n.InputBar_activity {\n  display: flex;\n  align-items: center;\n  flex: none;\n}\n.InputBar_activity:empty {\n  display: none;\n}\n.InputBar_activityExpanded {\n  flex: 1;\n  min-width: 0;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/TodoPanel.module.css */\n.TodoPanel_root {\n  box-sizing: border-box;\n  flex: none;\n  overflow: hidden;\n  margin: 0 auto;\n  width: calc(100% - var(--dsh-composer-side-clearance) - var(--dsh-composer-side-clearance) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset));\n  max-width: calc(var(--dsh-composer-card-max-width) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset));\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-specific-menu);\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\n  box-shadow: var(--dsw-elevation-panel);\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n}\n.TodoPanel_body {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 6px 12px;\n}\n.TodoPanel_header {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n  padding: 0;\n  border: none;\n  background: transparent;\n  text-align: left;\n  cursor: pointer;\n}\n.TodoPanel_lead {\n  display: grid;\n  flex: none;\n  place-items: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n.TodoPanel_title {\n  flex: none;\n  font-size: 13px;\n  line-height: 24px;\n  font-weight: 500;\n  color: var(--dsw-alias-label-primary);\n}\n.TodoPanel_progress {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  font-size: 13px;\n  line-height: 20px;\n  font-weight: 400;\n  color: var(--dsw-alias-label-tertiary);\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.TodoPanel_chevron {\n  display: grid;\n  flex: none;\n  place-items: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n.TodoPanel_list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  max-height: 180px;\n  overflow-y: auto;\n}\n.TodoPanel_item {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-secondary);\n}\n.TodoPanel_glyph {\n  display: grid;\n  flex: none;\n  place-items: center;\n  width: 16px;\n  height: 16px;\n}\n.TodoPanel_content {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/WorktreeToggle.module.css */\n.WorktreeToggle_root {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n}\n.WorktreeToggle_toggle,\n.WorktreeToggle_base,\n.WorktreeToggle_current {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .WorktreeToggle_toggle:hover:not([data-disabled]),\n  .WorktreeToggle_base:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.WorktreeToggle_toggle[data-disabled] {\n  color: var(--dsw-alias-label-dimmed);\n  cursor: default;\n}\n.WorktreeToggle_base {\n  gap: 4px;\n  max-width: 200px;\n  padding-right: 4px;\n}\n.WorktreeToggle_current {\n  box-sizing: content-box;\n  max-width: 200px;\n  font-family: inherit;\n}\n.WorktreeToggle_current svg {\n  flex: none;\n}\n.WorktreeToggle_base:focus-visible,\n.WorktreeToggle_current:focus-visible,\n.WorktreeToggle_toggle:has(.WorktreeToggle_checkbox:focus-visible) {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 2px;\n}\n.WorktreeToggle_base:disabled {\n  cursor: progress;\n}\n.WorktreeToggle_checkbox {\n  flex: none;\n  width: 14px;\n  height: 14px;\n  margin: 0;\n  accent-color: var(--dsw-alias-brand-primary);\n  cursor: inherit;\n}\n.WorktreeToggle_checkbox:focus-visible {\n  outline: none;\n}\n.WorktreeToggle_baseLabel {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.WorktreeToggle_chevron {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  transition: transform 120ms ease;\n}\n.WorktreeToggle_chevronOpen {\n  transform: rotate(180deg);\n}\n.WorktreeToggle_option {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n.WorktreeToggle_optionName {\n  min-width: 0;\n  overflow: hidden;\n  font-family: var(--ds-font-family-code);\n  font-size: 12px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.WorktreeToggle_optionNote {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n}\n@media (max-width: 600px) {\n  .WorktreeToggle_root {\n    flex-direction: column;\n    align-items: flex-end;\n    gap: 0;\n  }\n  .WorktreeToggle_base,\n  .WorktreeToggle_current {\n    max-width: 120px;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.module.css */\n.MenuView_menu {\n  position: absolute;\n  bottom: calc(100% + 4px);\n  left: 0;\n  right: 0;\n  z-index: 100;\n  box-sizing: border-box;\n  max-height: 400px;\n  overflow: hidden;\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n  --dsh-scrollbar-width: 6px;\n  --dsh-scrollbar-thumb-border: 2px;\n  --dsh-scrollbar-track-margin: 12px;\n  padding: 4px;\n  display: flex;\n  flex-direction: column;\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);\n  box-shadow: var(--dsw-elevation-prominent);\n}\n.MenuView_menu[data-overflow-below]::after {\n  content: \"\";\n  position: absolute;\n  right: 14px;\n  bottom: 4px;\n  left: 4px;\n  height: 16px;\n  background:\n    linear-gradient(\n      to bottom,\n      transparent,\n      var(--dsw-specific-menu));\n  pointer-events: none;\n}\n.MenuView_viewport {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  overflow-y: auto;\n}\n.MenuView_item {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-height: 34px;\n  padding: 6px 8px;\n  border: none;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  cursor: pointer;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-primary);\n  text-align: left;\n}\n.MenuView_item.MenuView_active {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.MenuView_sectionTitle {\n  flex: none;\n  min-height: 23px;\n  padding: 5px 8px 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 16px;\n}\n.MenuView_sectionTitle:not(:first-child) {\n  margin-top: 3px;\n}\n.MenuView_itemIcon {\n  display: inline-flex;\n  flex: none;\n  width: 14px;\n  height: 14px;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-menu-icon);\n}\n.MenuView_itemIcon svg {\n  width: 14px;\n  height: 14px;\n}\n.MenuView_itemName {\n  flex: none;\n  max-width: 40%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.MenuView_itemAlias {\n  flex: none;\n  max-width: 20%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n.MenuView_itemDescription {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  text-align: right;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n.MenuView_trailing {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  margin-left: auto;\n}\n.MenuView_drillHintText {\n  display: none;\n  color: var(--dsw-alias-label-caption);\n  font-size: 10px;\n  line-height: 16px;\n  white-space: nowrap;\n}\n.MenuView_drillHint {\n  display: none;\n  padding: 0 4px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-caption);\n  font-family: inherit;\n  font-size: 10px;\n  line-height: 16px;\n}\n.MenuView_item.MenuView_active .MenuView_drillHintText,\n.MenuView_item.MenuView_active .MenuView_drillHint {\n  display: inline-flex;\n}\n.MenuView_drill {\n  flex: none;\n  display: inline-grid;\n  place-items: center;\n  width: 18px;\n  height: 18px;\n  border-radius: var(--dsw-radius-xs);\n  color: var(--dsw-alias-menu-icon);\n}\n@media (hover: hover) {\n  .MenuView_drill:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.MenuView_groupTitle {\n  padding: 6px 8px;\n  font-size: 11px;\n  line-height: 15px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.MenuView_skeletonRow {\n  display: flex;\n  align-items: center;\n  box-sizing: border-box;\n  min-height: 34px;\n  padding: 6px 8px;\n}\n.MenuView_skeletonBar {\n  height: 18px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-bg-skeleton);\n  animation: MenuView_dsh-menu-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;\n}\n@keyframes MenuView_dsh-menu-skeleton {\n  0% {\n    opacity: 1;\n  }\n  40% {\n    opacity: 0.6;\n  }\n  80%, 100% {\n    opacity: 1;\n  }\n}\n.MenuView_crumbs {\n  flex: none;\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 2px;\n  padding: 3px 3px 5px;\n  margin-bottom: 2px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\n}\n.MenuView_crumb {\n  flex: 0 1 auto;\n  max-width: 40%;\n  overflow: hidden;\n  padding: 2px 5px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  cursor: pointer;\n  font-family: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n@media (hover: hover) {\n  .MenuView_crumb:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.MenuView_crumbCurrent {\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  cursor: default;\n}\n@media (hover: hover) {\n  .MenuView_crumbCurrent:hover {\n    background: transparent;\n    color: var(--dsw-alias-label-primary);\n    cursor: default;\n  }\n}\n.MenuView_crumbSeparator {\n  flex: none;\n  display: inline-flex;\n  color: var(--dsw-alias-menu-icon);\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-jobs/src/client/JobListAction.module.css */\n.JobListAction_trigger {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-height: 28px;\n  padding: 3px 2px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  cursor: pointer;\n}\n.JobListAction_trigger:focus-visible {\n  color: var(--dsw-alias-label-secondary);\n}\n@media (hover: hover) {\n  .JobListAction_trigger:hover {\n    color: var(--dsw-alias-label-secondary);\n  }\n}\n.JobListAction_activitySlot {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 14px;\n  height: 14px;\n}\n.JobListAction_trigger .JobListAction_compactIcon {\n  display: none;\n}\n@container (max-width: 460px) {\n  .JobListAction_trigger .JobListAction_compactIcon {\n    display: block;\n  }\n  .JobListAction_trigger .JobListAction_textModeActivity {\n    display: none;\n  }\n  .JobListAction_trigger .JobListAction_count {\n    display: none;\n  }\n  .JobListAction_trigger {\n    box-sizing: border-box;\n    width: 28px;\n    height: 28px;\n    padding: 0;\n    justify-content: center;\n    color: var(--dsw-alias-label-secondary);\n  }\n  .JobListAction_trigger .JobListAction_activitySlot,\n  .JobListAction_trigger .JobListAction_activitySlot > svg {\n    width: 15px;\n    height: 15px;\n  }\n  .JobListAction_trigger:focus-visible {\n    color: var(--dsw-alias-label-secondary);\n  }\n  .JobListAction_trigger:active {\n    background: var(--dsw-alias-interactive-bg-active);\n  }\n  @media (hover: hover) {\n    .JobListAction_trigger:hover {\n      color: var(--dsw-alias-label-secondary);\n      background: var(--dsw-alias-interactive-bg-hover);\n    }\n  }\n}\n.JobListAction_menu {\n  position: fixed;\n  z-index: 100;\n  box-sizing: border-box;\n  display: flex;\n  flex-direction: column;\n  width: 500px;\n  max-width: min(560px, calc(100vw - 32px));\n  max-height: min(480px, calc(100dvh - 140px));\n  overflow: hidden;\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);\n  box-shadow: var(--dsw-elevation-prominent);\n  position-area: none;\n  top: max(12px, calc(anchor(bottom) + 5px));\n  bottom: 12px;\n  left: max(12px, anchor(left));\n  right: 12px;\n  position-try-fallbacks:\n    --dsh-jobs-window,\n    --dsh-jobs-opposite,\n    --dsh-jobs-wide-opposite,\n    --dsh-jobs-tall,\n    --dsh-jobs-viewport;\n  align-self: start;\n  justify-self: start;\n  height: fit-content;\n  min-height: 0;\n  margin: 0;\n}\n.JobListAction_menuBody {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  min-height: 0;\n  margin: 0;\n  padding: 4px;\n  overflow: auto;\n  list-style: none;\n}\n.JobListAction_sectionHeader {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  margin: 4px 4px 1px;\n  padding: 4px 0 3px;\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n.JobListAction_sectionHeader:first-child {\n  margin-top: 0;\n  border-top: 0;\n}\n.JobListAction_sectionToggle,\n.JobListAction_sectionClear {\n  display: inline-flex;\n  gap: 3px;\n  align-items: center;\n  padding: 2px 4px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  cursor: pointer;\n}\n.JobListAction_sectionToggle:focus-visible,\n.JobListAction_sectionClear:focus-visible {\n  background: var(--dsw-alias-fill-l1);\n  color: var(--dsw-alias-label-secondary);\n}\n@media (hover: hover) {\n  .JobListAction_sectionToggle:hover,\n  .JobListAction_sectionClear:hover {\n    background: var(--dsw-alias-fill-l1);\n    color: var(--dsw-alias-label-secondary);\n  }\n}\n.JobListAction_sectionChevron {\n  transform: rotate(-90deg);\n  transition: transform 120ms ease;\n}\n.JobListAction_sectionChevronOpen {\n  transform: none;\n}\n.JobListAction_item {\n  display: flex;\n  flex-direction: column;\n}\n.JobListAction_rowLine {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n.JobListAction_rowLineLive {\n  padding: 4px 8px 4px 2px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-fill-l2);\n}\n@media (hover: hover) {\n  .JobListAction_rowLineLive:hover {\n    background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent);\n  }\n}\n.JobListAction_rowLineLive .JobListAction_kind {\n  background: var(--dsw-specific-menu);\n}\n.JobListAction_rowLine .JobListAction_row {\n  flex: 1;\n  min-width: 0;\n}\n@media (hover: hover) {\n  .JobListAction_rowLineLive .JobListAction_row:hover {\n    background: transparent;\n  }\n}\n.JobListAction_rowLineLive .JobListAction_row {\n  border-radius: var(--dsw-radius-sm);\n}\n.JobListAction_rowLineLive .JobListAction_row:focus-visible {\n  background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);\n}\n.JobListAction_chevronBox {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  align-self: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-specific-menu);\n}\n.JobListAction_stop {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  align-self: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-specific-menu);\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n}\n.JobListAction_stop:focus-visible {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);\n  color: var(--dsw-alias-state-error-primary);\n}\n@media (hover: hover) {\n  .JobListAction_stop:hover {\n    border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);\n    color: var(--dsw-alias-state-error-primary);\n  }\n}\n.JobListAction_stopArmed,\n.JobListAction_stopArmed:focus-visible {\n  gap: 4px;\n  width: auto;\n  padding: 0 7px;\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);\n  color: var(--dsw-alias-state-error-primary);\n}\n@media (hover: hover) {\n  .JobListAction_stopArmed:hover {\n    gap: 4px;\n    width: auto;\n    padding: 0 7px;\n    border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);\n    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);\n    color: var(--dsw-alias-state-error-primary);\n  }\n}\n.JobListAction_stopLabel {\n  font-size: 11px;\n  line-height: 18px;\n  white-space: nowrap;\n}\n.JobListAction_stopFailed {\n  color: var(--dsw-alias-state-error-primary);\n}\n.JobListAction_row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 28px;\n  padding: 4px 7px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 17px;\n  text-align: left;\n  cursor: pointer;\n}\n.JobListAction_row:focus-visible {\n  background: var(--dsw-alias-fill-l1);\n}\n@media (hover: hover) {\n  .JobListAction_row:hover {\n    background: var(--dsw-alias-fill-l1);\n  }\n}\n.JobListAction_rowStatic {\n  cursor: default;\n}\n@media (hover: hover) {\n  .JobListAction_rowStatic:hover {\n    background: transparent;\n  }\n}\n.JobListAction_rowSettled {\n  color: var(--dsw-alias-label-tertiary);\n}\n.JobListAction_row .JobListAction_rowDot {\n  flex: none;\n}\n.JobListAction_main {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n.JobListAction_primary {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n.JobListAction_secondary {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n.JobListAction_kind {\n  flex: none;\n  padding: 0 5px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-fill-l2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 10px;\n  line-height: 16px;\n}\n.JobListAction_label {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  font-family: var(--dsw-font-mono);\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.JobListAction_status {\n  flex: none;\n  max-width: 60%;\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10px;\n  line-height: 16px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.JobListAction_duration {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n}\n.JobListAction_chevron {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n.JobListAction_chevronOpen {\n  transform: rotate(180deg);\n}\n.JobListAction_panel {\n  margin: 0 8px 8px;\n  --dsl-terminal-command-whitespace: pre-wrap;\n  --dsl-terminal-line-whitespace: pre-wrap;\n  --dsl-terminal-output-max-height: 288px;\n}\n.JobListAction_panel [data-terminal] {\n  --dsl-terminal-gutter: 12px;\n}\n.JobListAction_notice {\n  margin: 0 8px 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n.JobListAction_noticeError {\n  color: var(--dsw-alias-state-error-primary);\n}\n@position-try --dsh-jobs-window {\n  position-area: none;\n  top: max(12px, calc(anchor(bottom) + 5px));\n  bottom: 12px;\n  left: 12px;\n  right: 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: safe end;\n}\n@position-try --dsh-jobs-opposite {\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: max(12px, calc(anchor(top) + 5px));\n  align-self: end;\n}\n@position-try --dsh-jobs-wide-opposite {\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: max(12px, calc(anchor(top) + 5px));\n  left: 12px;\n  right: 12px;\n  align-self: end;\n  justify-self: safe end;\n}\n@position-try --dsh-jobs-tall {\n  position-area: none;\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: 12px;\n  left: max(12px, anchor(left));\n  right: 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: start;\n}\n@position-try --dsh-jobs-viewport {\n  position-area: none;\n  inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: safe end;\n}\n";
+const compiledNativeStyles = "/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ReviewComposer.module.css */\n.ReviewComposer_root,\n.ReviewComposer_thread {\n  box-sizing: border-box;\n  width: calc(100% - 20px);\n  max-width: 680px;\n  margin: 10px;\n  padding: 12px;\n  border: 0.5px solid var(--dsw-alias-border-l3);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: var(--dsw-font-xs-13);\n  font-family: Inter, var(--dsw-font-family);\n  white-space: normal;\n}\n.ReviewComposer_root {\n  background: var(--dsw-alias-bg-layer-2);\n  border-radius: var(--dsw-radius-lg);\n}\n.ReviewComposer_root:focus-within {\n  border-color: var(--dsw-alias-border-l4);\n}\n[data-forge-comments] > .ReviewComposer_root,\n[data-forge-comments] > .ReviewComposer_thread {\n  width: auto;\n  max-width: none;\n  margin: 0;\n}\n.ReviewComposer_title {\n  margin-bottom: 12px;\n  color: var(--dsw-alias-label-secondary);\n  overflow-wrap: anywhere;\n}\n.ReviewComposer_input {\n  display: block;\n  box-sizing: border-box;\n  width: 100%;\n  height: 88px;\n  min-height: 88px;\n  contain: strict;\n  padding: 10px 12px;\n  resize: vertical;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  outline: none;\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n}\n.ReviewComposer_input::placeholder {\n  color: var(--dsw-alias-label-dimmed);\n}\n.ReviewComposer_input:focus {\n  border-color: var(--dsw-alias-state-business-primary);\n}\n.ReviewComposer_root .ReviewComposer_input {\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n}\n.ReviewComposer_actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n  padding-top: 10px;\n  margin-top: 10px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n}\n.ReviewComposer_cancel {\n  margin-inline-end: auto;\n}\n.ReviewComposer_error {\n  margin-top: 8px;\n  color: var(--dsw-alias-state-error-primary);\n  overflow-wrap: anywhere;\n}\n.ReviewComposer_gitAction {\n  display: inline-flex;\n  flex: none;\n  align-items: stretch;\n}\n.ReviewComposer_gitMain {\n  border-start-end-radius: 0;\n  border-end-end-radius: 0;\n}\n.ReviewComposer_gitArrow {\n  width: 30px;\n  padding: 0;\n  border-start-start-radius: 0;\n  border-end-start-radius: 0;\n  border-inline-start: 0.5px solid color-mix(in srgb, var(--dsw-alias-label-primary-foreground) 25%, transparent);\n}\n.ReviewComposer_threadHeader {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  margin-bottom: 8px;\n}\n.ReviewComposer_author {\n  font-weight: 500;\n}\n.ReviewComposer_range {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n}\n.ReviewComposer_commentBody {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n.ReviewComposer_threadActions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  margin: 8px -8px -4px;\n}\n.ReviewComposer_gutter {\n  position: relative;\n}\n.ReviewComposer_line {\n  display: block;\n  width: 100%;\n  height: 100%;\n  padding: 0;\n  color: inherit;\n  text-align: inherit;\n  cursor: pointer;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n  font: inherit;\n  user-select: none;\n  touch-action: pan-y;\n}\n.ReviewComposer_selected {\n  background: var(--dsw-alias-interactive-bg-hover);\n  outline: 1px solid var(--dsw-alias-border-l2);\n  outline-offset: -1px;\n}\n@media (hover: hover) {\n  .ReviewComposer_line:hover {\n    color: var(--dsw-alias-state-business-primary);\n  }\n}\n@media (pointer: coarse) {\n  .ReviewComposer_input {\n    font-size: 16px;\n  }\n  .ReviewComposer_line {\n    min-height: 28px;\n  }\n}\n.ReviewComposer_add,\n.ReviewComposer_hoverAdd {\n  position: absolute;\n  z-index: 1;\n  inset-inline-start: calc(100% - 4px);\n  top: 50%;\n  transform: translateY(-50%);\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 22px;\n  height: 22px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-button-primary-fill);\n  color: var(--dsw-alias-label-primary-foreground);\n  font: inherit;\n  cursor: pointer;\n  user-select: none;\n}\n[data-review]:not([data-split]):not([data-single-side]) [data-review-side=L] .ReviewComposer_add,\n[data-review]:not([data-split]):not([data-single-side]) [data-review-side=L] .ReviewComposer_hoverAdd {\n  inset-inline-start: calc(100% + var(--forge-number-width, 3.5em) - 4px);\n}\n.ReviewComposer_hoverAdd {\n  display: none;\n}\n@media (hover: hover) {\n  [data-diff-side]:hover .ReviewComposer_hoverAdd,\n  [data-diff-line]:hover .ReviewComposer_hoverAdd {\n    display: inline-flex;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ReviewThreads.module.css */\n.ReviewThreads_card,\n.ReviewThreads_folded {\n  box-sizing: border-box;\n  width: calc(100% - 20px);\n  max-width: 720px;\n  margin: 10px;\n  border: 0.5px solid var(--dsw-alias-border-l3);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n  color: var(--dsw-alias-label-primary);\n  font: var(--dsw-font-xs-13);\n  font-family: Inter, var(--dsw-font-family);\n  white-space: normal;\n}\n.ReviewThreads_card {\n  padding: 10px 12px;\n}\n.ReviewThreads_card:focus {\n  outline: none;\n}\n.ReviewThreads_card:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n}\n[data-forge-comments] > .ReviewThreads_card,\n[data-forge-comments] > .ReviewThreads_folded {\n  width: auto;\n  max-width: none;\n  margin: 0;\n}\n.ReviewThreads_card[data-resolved] {\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n  background: var(--dsw-alias-bg-layer-2);\n}\n.ReviewThreads_folded {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 32px;\n  padding: 4px 12px;\n  color: var(--dsw-alias-label-secondary);\n}\n.ReviewThreads_folded > svg {\n  flex: none;\n  color: var(--dsw-alias-state-success-primary);\n}\n.ReviewThreads_foldedText {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ReviewThreads_header {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  margin-bottom: 8px;\n}\n.ReviewThreads_place {\n  min-width: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  overflow-wrap: anywhere;\n}\n.ReviewThreads_spacer {\n  flex: 1;\n}\n.ReviewThreads_link {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 2px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-state-business-primary);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n.ReviewThreads_link:disabled {\n  color: var(--dsw-alias-label-dimmed);\n  cursor: default;\n}\n.ReviewThreads_link:focus-visible {\n  border-radius: var(--dsw-radius-xs);\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 2px;\n}\n@media (hover: hover) {\n  .ReviewThreads_link:not(:disabled):hover {\n    text-decoration: underline;\n  }\n}\n.ReviewThreads_turned {\n  transform: rotate(-90deg);\n}\n.ReviewThreads_comments {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n.ReviewThreads_comment {\n  display: flex;\n  gap: 8px;\n  min-width: 0;\n}\n.ReviewThreads_avatar {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  overflow: hidden;\n  border-radius: 50%;\n  corner-shape: round;\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n  font-weight: 500;\n  line-height: 1;\n  user-select: none;\n}\n.ReviewThreads_avatar img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  border-radius: 50%;\n  corner-shape: round;\n  object-fit: cover;\n}\n.ReviewThreads_commentMain {\n  flex: 1;\n  min-width: 0;\n}\n.ReviewThreads_commentHeader {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  min-height: 20px;\n}\n.ReviewThreads_login {\n  font-weight: 500;\n  overflow-wrap: anywhere;\n}\n.ReviewThreads_time {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n}\n.ReviewThreads_body {\n  min-width: 0;\n  margin-top: 2px;\n  overflow-wrap: anywhere;\n}\n.ReviewThreads_actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n  margin: 10px -8px -4px;\n}\n.ReviewThreads_form {\n  margin-top: 10px;\n}\n.ReviewThreads_formActions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 8px;\n  margin-top: 8px;\n}\n.ReviewThreads_replyPrompt {\n  display: block;\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 32px;\n  margin-top: 10px;\n  padding: 6px 12px;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-3);\n  color: var(--dsw-alias-label-dimmed);\n  font: inherit;\n  text-align: start;\n  cursor: text;\n}\n.ReviewThreads_replyPrompt:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 2px;\n}\n.ReviewThreads_menuAnchor {\n  display: inline-flex;\n  flex: none;\n}\n.ReviewThreads_icon {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n}\n.ReviewThreads_icon[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n.ReviewThreads_icon:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 1px;\n}\n@media (hover: hover) {\n  .ReviewThreads_icon:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ReviewThreads_confirm {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin-top: 8px;\n}\n.ReviewThreads_confirmText {\n  flex: 1 1 auto;\n  min-width: 0;\n  color: var(--dsw-alias-label-secondary);\n  overflow-wrap: anywhere;\n}\n.ReviewThreads_confirmError,\n.ReviewThreads_actionError {\n  flex-basis: 100%;\n  margin-top: 0;\n}\n.ReviewThreads_actionError {\n  padding-inline: 8px;\n}\n.ReviewThreads_excerpt,\n.ReviewThreads_original {\n  margin-bottom: 10px;\n  overflow-x: auto;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  font: var(--dsw-font-markdown-code-block);\n}\n.ReviewThreads_excerptLine,\n.ReviewThreads_originalLine {\n  min-height: 20px;\n  padding: 0 10px;\n  line-height: 20px;\n  white-space: pre;\n}\n.ReviewThreads_excerptHeader {\n  color: var(--dsw-alias-label-tertiary);\n}\n.ReviewThreads_added {\n  background: var(--dsw-alias-file-diff-added-bg);\n}\n.ReviewThreads_deleted {\n  background: var(--dsw-alias-file-diff-deleted-bg);\n}\n.ReviewThreads_original {\n  max-height: 320px;\n  overflow: auto;\n}\n.ReviewThreads_originalLine {\n  display: grid;\n  grid-template-columns: max-content minmax(0, 1fr);\n  gap: 12px;\n}\n.ReviewThreads_originalNumber {\n  min-width: 3ch;\n  color: var(--dsw-alias-label-tertiary);\n  text-align: right;\n  user-select: none;\n}\n.ReviewThreads_marked {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.ReviewThreads_originalNote {\n  padding: 8px 10px;\n  color: var(--dsw-alias-label-secondary);\n  font-family: Inter, var(--dsw-font-family);\n}\n.ReviewThreads_outdated {\n  border-top: 0.5px solid var(--dsw-alias-border-l3);\n  padding-bottom: 2px;\n}\n.ReviewThreads_outdatedHeader {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 32px;\n  padding: 0 12px;\n  color: var(--dsw-alias-label-secondary);\n  font: var(--dsw-font-xs-13);\n  font-family: Inter, var(--dsw-font-family);\n}\n@container (max-width: 479px) {\n  .ReviewThreads_card,\n  .ReviewThreads_folded {\n    width: calc(100% - 12px);\n    margin: 6px;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/FileLabel.module.css */\n.FileLabel_label {\n  position: relative;\n  display: flex;\n  min-width: 0;\n}\n.FileLabel_parts {\n  display: flex;\n  align-items: baseline;\n  gap: 6px;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.FileLabel_name {\n  flex: 0 1 auto;\n  color: var(--dsw-alias-label-primary);\n}\n.FileLabel_directory {\n  flex: 1 1 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n}\n.FileLabel_shortened {\n  display: flex;\n  min-width: 0;\n  overflow: hidden;\n}\n.FileLabel_head {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.FileLabel_tail {\n  flex: none;\n}\n.FileLabel_visuallyHidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ChangesTab.module.css */\n.ChangesTab_root {\n  container: ChangesTab_forge-changes / inline-size;\n  --forge-changes-bg: var(--dsw-alias-bg-base);\n  --forge-fill: var(--dsw-alias-card-fill);\n  --forge-diff-empty: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 50%, transparent);\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  background: var(--forge-changes-bg);\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n.ChangesTab_header {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 8px;\n  box-sizing: border-box;\n  min-height: 44px;\n  padding: 0 8px 0 14px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_headerIcon {\n  display: inline-flex;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n}\n.ChangesTab_headerTitle {\n  min-width: 0;\n  overflow: hidden;\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 20px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_headerNumber {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-family: var(--ds-font-family-code);\n}\n.ChangesTab_headerNote {\n  min-width: 0;\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_headerHead {\n  flex: 0 100 auto;\n  min-width: 2.5em;\n  overflow: hidden;\n  color: var(--dsw-alias-label-secondary);\n  font-family: var(--ds-font-family-code);\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_headerArrow {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n.ChangesTab_headerSuffix {\n  color: var(--dsw-alias-label-tertiary);\n}\n@container ChangesTab_forge-changes (max-width: 520px) {\n  .ChangesTab_headerSuffix {\n    display: none;\n  }\n}\n@container ChangesTab_forge-changes (max-width: 380px) {\n  .ChangesTab_headerHead,\n  .ChangesTab_headerArrow {\n    display: none;\n  }\n}\n.ChangesTab_headerEnd {\n  display: inline-flex;\n  flex: 0 1 auto;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  margin-left: auto;\n}\n.ChangesTab_toolbar {\n  display: flex;\n  flex: none;\n  align-items: stretch;\n  box-sizing: border-box;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_lensCell {\n  display: none;\n  flex: none;\n  align-items: center;\n  box-sizing: border-box;\n  width: var(--forge-tree-width);\n  padding: 0 8px;\n  border-inline-end: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_toolbar[data-tree=right] .ChangesTab_lensCell {\n  order: 1;\n  border-inline-start: 0.5px solid var(--dsw-alias-border-l3);\n  border-inline-end: 0;\n}\n.ChangesTab_toolbarMain {\n  display: flex;\n  flex: 1;\n  align-items: center;\n  gap: 0 4px;\n  box-sizing: border-box;\n  min-width: 0;\n  min-height: 38px;\n  padding: 5px 8px;\n}\n.ChangesTab_lensMenu {\n  display: inline-flex;\n}\n@container ChangesTab_forge-changes (min-width: 760px) {\n  .ChangesTab_toolbar:not([data-tree=hidden]) .ChangesTab_lensCell {\n    display: flex;\n  }\n  .ChangesTab_toolbar:not([data-tree=hidden]) .ChangesTab_lensMenu {\n    display: none;\n  }\n}\n.ChangesTab_spacer {\n  flex: 1;\n}\n.ChangesTab_progressSlot,\n.ChangesTab_foldTests,\n.ChangesTab_filesSlot {\n  display: inline-flex;\n  flex: none;\n  min-width: 0;\n}\n.ChangesTab_select {\n  display: inline-flex;\n  flex: 0 1 auto;\n  align-items: center;\n  gap: 4px;\n  box-sizing: border-box;\n  min-width: 0;\n  height: 28px;\n  padding: 0 6px 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n  font: inherit;\n  white-space: nowrap;\n}\n.ChangesTab_select[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n@media (hover: hover) {\n  .ChangesTab_select:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_select:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n@media (hover: hover) {\n  .ChangesTab_select:disabled:hover {\n    background: transparent;\n  }\n}\n.ChangesTab_select svg {\n  flex: none;\n}\n.ChangesTab_counts {\n  display: inline-flex;\n  flex: none;\n  gap: 6px;\n  font-family: var(--ds-font-family-code);\n}\n.ChangesTab_totals {\n  padding: 0 4px;\n}\n.ChangesTab_added {\n  color: var(--dsw-alias-state-success-primary);\n}\n.ChangesTab_deleted {\n  color: var(--dsw-alias-state-error-primary);\n}\n.ChangesTab_tools {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 2px;\n}\n.ChangesTab_tool {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n}\n.ChangesTab_tool[aria-pressed=true],\n.ChangesTab_tool[aria-expanded=true],\n.ChangesTab_tool[data-expanded] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .ChangesTab_tool:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ChangesTab_tool:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n.ChangesTab_tool svg {\n  width: 15px;\n  height: 15px;\n}\n.ChangesTab_tool[aria-pressed=true] .ChangesTab_compareIcon {\n  transform: rotate(90deg);\n}\n.ChangesTab_more {\n  display: none;\n}\n.ChangesTab_toolbarMain:is([data-fold=\"1\"], [data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_foldViews,\n.ChangesTab_toolbarMain:is([data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_foldTests,\n.ChangesTab_toolbarMain[data-fold=\"3\"] .ChangesTab_foldRefresh {\n  display: none;\n}\n.ChangesTab_toolbarMain[data-fold=\"3\"] .ChangesTab_filesSlot {\n  flex-shrink: 1;\n}\n.ChangesTab_toolbarMain:is([data-fold=\"1\"], [data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_more {\n  display: inline-flex;\n}\n.ChangesTab_toolbarMain:is([data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_progressSlot [data-forge-progress=full] {\n  display: none;\n}\n.ChangesTab_toolbarMain:is([data-fold=\"2\"], [data-fold=\"3\"]) .ChangesTab_progressSlot [data-forge-progress=compact] {\n  display: inline-flex;\n}\n.ChangesTab_menuRow {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  min-width: 0;\n}\n.ChangesTab_menuPath {\n  flex: 1;\n  min-width: 0;\n}\n.ChangesTab_menuList {\n  min-width: 280px;\n  max-width: min(420px, 80vw);\n}\n.ChangesTab_notice {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 8px;\n  padding: 8px 14px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n  background: var(--forge-fill);\n  color: var(--dsw-alias-label-secondary);\n}\n.ChangesTab_notice > svg {\n  flex: none;\n}\n.ChangesTab_noticeAction {\n  flex: none;\n  margin-left: auto;\n}\n.ChangesTab_body {\n  position: relative;\n  display: flex;\n  flex: 1;\n  min-height: 0;\n}\n.ChangesTab_treeToggle {\n  display: none;\n}\n@container ChangesTab_forge-changes (min-width: 760px) {\n  .ChangesTab_treeToggle {\n    display: inline-flex;\n  }\n  .ChangesTab_treePane:not([hidden]) {\n    display: block;\n  }\n}\n.ChangesTab_files {\n  --forge-files-inset: 10px;\n  flex: 1;\n  box-sizing: border-box;\n  min-width: 0;\n  min-height: 0;\n  padding: var(--forge-files-inset);\n  overflow: auto;\n}\n.ChangesTab_files:focus {\n  outline: none;\n}\n.ChangesTab_actions {\n  display: flex;\n  gap: 8px;\n}\n.ChangesTab_centered {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  box-sizing: border-box;\n  padding: 24px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  text-align: center;\n}\n.ChangesTab_file {\n  overflow: clip;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--forge-changes-bg);\n}\n.ChangesTab_file + .ChangesTab_file {\n  margin-top: 12px;\n}\n@container ChangesTab_forge-changes (max-width: 380px) {\n  .ChangesTab_files {\n    --forge-files-inset: 6px;\n  }\n  .ChangesTab_file + .ChangesTab_file {\n    margin-top: 8px;\n  }\n}\n.ChangesTab_fileHeader {\n  position: sticky;\n  top: calc(-1 * var(--forge-files-inset, 0px));\n  z-index: 2;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  min-height: 36px;\n  padding: 0 4px 0 8px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n  background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--forge-changes-bg);\n}\n.ChangesTab_fileToggle {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 24px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .ChangesTab_fileToggle:hover {\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ChangesTab_file:not([data-expanded]) .ChangesTab_fileHeader {\n  border-bottom: 0;\n}\n.ChangesTab_fileTitle {\n  display: flex;\n  flex: 1 1 0;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  overflow: hidden;\n}\n.ChangesTab_fileIcon {\n  flex: none;\n}\n.ChangesTab_filePath {\n  display: flex;\n  flex: 0 1 auto;\n  min-width: 0;\n}\n.ChangesTab_fileSpacer {\n  flex: 1;\n  align-self: stretch;\n}\n.ChangesTab_chevron {\n  transition: transform 120ms ease;\n}\n.ChangesTab_file:not([data-expanded]) .ChangesTab_chevron {\n  transform: rotate(-90deg);\n}\n.ChangesTab_changedTag {\n  flex: none;\n  max-width: 30%;\n}\n.ChangesTab_changedText {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.ChangesTab_viewed {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  height: 24px;\n  padding: 0 8px 0 6px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n  cursor: pointer;\n  user-select: none;\n}\n.ChangesTab_viewed input {\n  margin: 0;\n  accent-color: var(--dsw-alias-state-business-primary);\n  cursor: pointer;\n}\n.ChangesTab_viewed:has(input:checked) {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n@media (hover: hover) {\n  .ChangesTab_viewed:hover {\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ChangesTab_viewed[data-disabled],\n.ChangesTab_viewed[data-disabled] input {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n.ChangesTab_viewed:has(input:focus-visible) {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n}\n.ChangesTab_viewed input:focus-visible {\n  outline: none;\n}\n@container ChangesTab_forge-changes (max-width: 520px) {\n  .ChangesTab_viewed {\n    padding: 0 6px;\n  }\n  .ChangesTab_viewedLabel {\n    display: none;\n  }\n}\n.ChangesTab_badge {\n  flex: 0 1 auto;\n  min-width: 0;\n  max-width: 50%;\n  overflow: hidden;\n  padding: 0 6px;\n  border-radius: 4px;\n  background: var(--forge-fill);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 18px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_code {\n  overflow-x: auto;\n  font: var(--dsw-font-markdown-code-block);\n}\n.ChangesTab_unreached {\n  height: calc(var(--forge-rows) * 22px);\n}\n.ChangesTab_code:not([data-wrap]):not([data-split]) {\n  display: grid;\n  grid-template-columns: minmax(max-content, 100%);\n}\n.ChangesTab_line {\n  display: grid;\n  grid-template-columns: var(--forge-number-width, 3.5em) var(--forge-number-width, 3.5em) 1.4em minmax(0, 1fr);\n  box-sizing: border-box;\n  min-height: 22px;\n  line-height: 22px;\n  white-space: pre;\n}\n.ChangesTab_code:not([data-wrap]):not([data-split]) .ChangesTab_line {\n  grid-template-columns: var(--forge-number-width, 3.5em) var(--forge-number-width, 3.5em) 1.4em max-content;\n}\n.ChangesTab_pair {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  min-height: 22px;\n  line-height: 22px;\n  white-space: pre;\n}\n.ChangesTab_cell {\n  display: grid;\n  grid-template-columns: var(--forge-number-width, 3.5em) minmax(0, 1fr);\n  box-sizing: border-box;\n  min-width: 0;\n}\n.ChangesTab_cell + .ChangesTab_cell {\n  border-left: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_cell .ChangesTab_text {\n  overflow: hidden;\n}\n.ChangesTab_code[data-wrap] .ChangesTab_line,\n.ChangesTab_code[data-wrap] .ChangesTab_pair {\n  white-space: pre-wrap;\n}\n.ChangesTab_code[data-wrap] .ChangesTab_text {\n  overflow-wrap: anywhere;\n}\n.ChangesTab_number {\n  box-sizing: border-box;\n  padding-right: 6px;\n  color: var(--dsw-alias-label-tertiary);\n  text-align: right;\n  user-select: none;\n}\n.ChangesTab_sign {\n  text-align: center;\n  user-select: none;\n}\n.ChangesTab_text {\n  padding: 0 16px 0 6px;\n}\n.ChangesTab_code[data-split][data-review] .ChangesTab_text {\n  padding-left: calc(1.4em + 6px);\n}\n.ChangesTab_add {\n  --forge-diff-gutter: var(--dsw-alias-file-diff-added-gutter);\n  --forge-diff-marker: var(--dsw-alias-file-diff-added-marker);\n  background: var(--dsw-alias-file-diff-added-bg);\n}\n.ChangesTab_del {\n  --forge-diff-gutter: var(--dsw-alias-file-diff-deleted-gutter);\n  --forge-diff-marker: var(--dsw-alias-file-diff-deleted-marker);\n  background: var(--dsw-alias-file-diff-deleted-bg);\n}\n.ChangesTab_add .ChangesTab_number,\n.ChangesTab_del .ChangesTab_number {\n  background: var(--forge-diff-gutter);\n  color: var(--forge-diff-marker);\n}\n.ChangesTab_add .ChangesTab_sign,\n.ChangesTab_del .ChangesTab_sign {\n  color: var(--forge-diff-marker);\n}\n.ChangesTab_context .ChangesTab_text {\n  color: var(--dsw-alias-label-secondary);\n}\n.ChangesTab_empty {\n  background: var(--forge-diff-empty);\n}\n.ChangesTab_notes {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n  white-space: normal;\n}\n.ChangesTab_noteCell {\n  display: grid;\n  grid-template-columns: var(--forge-number-width, 3.5em) minmax(0, 1fr);\n  min-width: 0;\n}\n.ChangesTab_noteCell + .ChangesTab_noteCell {\n  border-left: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ChangesTab_noteStack {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  padding: 8px 12px 10px calc(1.4em + 6px);\n}\n.ChangesTab_noteStack:empty {\n  padding: 0;\n}\n.ChangesTab_gap,\n.ChangesTab_fileNote {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 26px;\n  margin: 0;\n  padding: 0 12px;\n  border: 0;\n  background: var(--forge-fill);\n  color: var(--dsw-alias-label-tertiary);\n  font-family: var(--dsw-font-family);\n  font-size: 12px;\n  line-height: 18px;\n  text-align: left;\n}\n.ChangesTab_gap {\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .ChangesTab_gap:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ChangesTab_gap:disabled {\n  cursor: progress;\n}\n.ChangesTab_local {\n  min-width: 0;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-bg-layer-1);\n}\n.ChangesTab_localHead {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  padding: 8px 12px 2px 6px;\n}\n.ChangesTab_localToggle {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  min-height: 26px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n  font: inherit;\n  font-weight: 500;\n}\n@media (hover: hover) {\n  .ChangesTab_localToggle:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_localToggle svg {\n  color: var(--dsw-alias-label-tertiary);\n  transition: transform 120ms ease;\n}\n.ChangesTab_localToggle[aria-expanded=true] svg {\n  transform: rotate(180deg);\n}\n.ChangesTab_localRefs {\n  min-width: 0;\n  margin-left: auto;\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  font-family: var(--ds-font-family-code);\n  font-size: 12px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangesTab_localRow {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 4px 10px 10px 12px;\n  font-size: 12px;\n}\n.ChangesTab_localView {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n  min-height: 28px;\n  margin-left: -6px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n  font: inherit;\n}\n@media (hover: hover) {\n  .ChangesTab_localView:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_localCreate {\n  flex: none;\n  margin-left: auto;\n}\n.ChangesTab_localFiles {\n  margin: 0;\n  padding: 4px 6px 8px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n  list-style: none;\n}\n.ChangesTab_localFile {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 28px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n  font: inherit;\n  font-size: 12px;\n  text-align: left;\n}\n@media (hover: hover) {\n  .ChangesTab_localFile:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_localFile .ChangesTab_menuPath {\n  flex: 1;\n}\n.ChangesTab_localView:focus-visible,\n.ChangesTab_localToggle:focus-visible,\n.ChangesTab_fileToggle:focus-visible,\n.ChangesTab_localFile:focus-visible,\n.ChangesTab_select:focus-visible,\n.ChangesTab_gap:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n.ChangesTab_reviewNotice {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  padding: 10px;\n}\n.ChangesTab_code[data-split][data-native-side=L] [data-diff-side=R],\n.ChangesTab_code[data-split][data-native-side=L] [data-diff-side=R] *,\n.ChangesTab_code[data-split][data-native-side=R] [data-diff-side=L],\n.ChangesTab_code[data-split][data-native-side=R] [data-diff-side=L] * {\n  user-select: none;\n}\n.ChangesTab_headerAction {\n  flex: none;\n  white-space: nowrap;\n}\n.ChangesTab_code[data-single-side] .ChangesTab_line {\n  grid-template-columns: var(--forge-number-width) 1.4em minmax(0, 1fr);\n}\n.ChangesTab_code[data-single-side]:not([data-wrap]) .ChangesTab_line {\n  grid-template-columns: var(--forge-number-width) 1.4em max-content;\n}\n.ChangesTab_reviewFile {\n  padding: 12px 0;\n}\n.ChangesTab_reviewFile > h3 {\n  margin: 0 10px;\n  font-size: 12px;\n  font-weight: 500;\n  overflow-wrap: anywhere;\n}\n.ChangesTab_threadCount {\n  flex: none;\n  height: 20px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-xs);\n  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);\n  color: var(--dsw-alias-state-business-primary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ChangesTab_threadCount:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n}\n@media (hover: hover) {\n  .ChangesTab_threadCount:hover {\n    background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent);\n  }\n}\n.ChangesTab_threadCountNumber {\n  display: none;\n}\n@container ChangesTab_forge-changes (max-width: 479px) {\n  .ChangesTab_threadCountText {\n    display: none;\n  }\n  .ChangesTab_threadCountNumber {\n    display: inline;\n  }\n}\n.ChangesTab_threadsToggle {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ChangesTab_threadsToggle[aria-pressed=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n@media (hover: hover) {\n  .ChangesTab_threadsToggle:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ChangesTab_threadsTotal {\n  padding: 0 5px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--forge-fill);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 11px;\n  line-height: 16px;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ChangedFiles.module.css */\n.ChangedFiles_root {\n  box-sizing: border-box;\n  width: 100%;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n}\n.ChangedFiles_search {\n  padding: 8px;\n}\n.ChangedFiles_rows {\n  overflow: auto;\n  min-height: 0;\n  padding: 0 4px 6px;\n}\n.ChangedFiles_row {\n  box-sizing: border-box;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-width: 0;\n  min-height: 30px;\n  padding: 4px 6px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: start;\n  cursor: pointer;\n}\n.ChangedFiles_row svg {\n  flex: none;\n}\n.ChangedFiles_name {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ChangedFiles_threads {\n  flex: none;\n  min-width: 16px;\n  padding: 0 5px;\n  box-sizing: border-box;\n  border-radius: var(--dsw-radius-xs);\n  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);\n  color: var(--dsw-alias-state-business-primary);\n  font-size: 11px;\n  line-height: 16px;\n  text-align: center;\n}\n.ChangedFiles_selected {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.ChangedFiles_chevron {\n  display: inline-flex;\n  flex: 0 0 12px;\n}\n.ChangedFiles_collapsed {\n  transform: rotate(-90deg);\n}\n.ChangedFiles_empty {\n  padding: 12px 8px;\n  color: var(--dsw-alias-label-secondary);\n}\n.ChangedFiles_menu {\n  width: min(360px, calc(100vw - 24px));\n}\n.ChangedFiles_trigger {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ChangedFiles_trigger:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n.ChangedFiles_anchor {\n  min-width: 0;\n  max-width: 100%;\n}\n.ChangedFiles_trigger {\n  min-width: 0;\n  max-width: 100%;\n}\n.ChangedFiles_triggerLabel {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.ChangedFiles_triggerChevron {\n  flex: none;\n}\n@media (hover: hover) {\n  .ChangedFiles_row:hover,\n  .ChangedFiles_trigger:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n@media (pointer: coarse) {\n  .ChangedFiles_row {\n    min-height: 44px;\n  }\n  .ChangedFiles_search input {\n    font-size: 16px;\n  }\n}\n.ChangedFiles_searchInput {\n  box-sizing: border-box;\n  width: 100%;\n  max-width: 100%;\n}\n.ChangedFiles_searchInput input::placeholder {\n  color: var(--dsw-alias-label-secondary);\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/FileTreePane.module.css */\n.FileTreePane_pane {\n  display: none;\n  position: relative;\n  flex: none;\n  min-width: 0;\n  min-height: 0;\n  box-sizing: border-box;\n  border-inline-start: 0.5px solid var(--dsw-alias-border-l3);\n}\n.FileTreePane_pane[hidden] {\n  display: none;\n}\n.FileTreePane_pane[data-position=left] {\n  order: -1;\n  border-inline-start: 0;\n  border-inline-end: 0.5px solid var(--dsw-alias-border-l3);\n}\n.FileTreePane_navigation {\n  height: 100%;\n  min-width: 0;\n  overflow-y: auto;\n}\n.FileTreePane_resize {\n  position: absolute;\n  inset-block: 0;\n  inset-inline-start: -4px;\n  width: 8px;\n  z-index: 2;\n  cursor: col-resize;\n  touch-action: none;\n  user-select: none;\n}\n.FileTreePane_resize::after {\n  content: \"\";\n  position: absolute;\n  inset-block: 0;\n  inset-inline-start: 3px;\n  width: 2px;\n}\n.FileTreePane_pane[data-position=left] .FileTreePane_resize {\n  inset-inline-start: auto;\n  inset-inline-end: -4px;\n}\n.FileTreePane_resize:focus-visible::after {\n  background: var(--dsw-alias-state-business-primary);\n}\n@media (hover: hover) {\n  .FileTreePane_resize:hover::after {\n    background: var(--dsw-alias-state-business-primary);\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/RefreshGlyph.module.css */\n.RefreshGlyph_glyph {\n  display: inline-flex;\n}\n.RefreshGlyph_glyph[data-turning] {\n  animation: RefreshGlyph_forge-refresh-turn 1s linear infinite;\n}\n@keyframes RefreshGlyph_forge-refresh-turn {\n  to {\n    transform: rotate(360deg);\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .RefreshGlyph_glyph[data-turning] {\n    animation-name: RefreshGlyph_forge-refresh-dim;\n  }\n}\n@keyframes RefreshGlyph_forge-refresh-dim {\n  50% {\n    opacity: 0.4;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/ReviewControls.module.css */\n.ReviewControls_segmented {\n  box-sizing: border-box;\n  display: grid;\n  grid-auto-columns: minmax(0, 1fr);\n  grid-auto-flow: column;\n  gap: 2px;\n  width: 100%;\n  min-width: 0;\n  height: 28px;\n  padding: 2px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.ReviewControls_segment {\n  box-sizing: border-box;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 4px;\n  min-width: 0;\n  height: 24px;\n  padding: 0 4px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ReviewControls_segment[aria-checked=true] {\n  background: var(--dsw-alias-bg-layer-1);\n  box-shadow: var(--dsw-elevation-soft);\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .ReviewControls_segment:hover:not(:disabled) {\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.ReviewControls_segment:disabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: default;\n}\n.ReviewControls_segment:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n.ReviewControls_segmentLabel {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.ReviewControls_count {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n.ReviewControls_menuRow {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-width: 120px;\n}\n.ReviewControls_trigger {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 4px;\n  height: 28px;\n  padding: 0 6px 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ReviewControls_trigger[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n@media (hover: hover) {\n  .ReviewControls_trigger:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ReviewControls_switch {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  height: 28px;\n  padding: 0 4px;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n  cursor: pointer;\n}\n.ReviewControls_switchLabel {\n  user-select: none;\n}\n.ReviewControls_progress {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 6px;\n  padding: 0 4px;\n  color: var(--dsw-alias-label-secondary);\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n}\n.ReviewControls_progressForm {\n  display: inline-flex;\n  align-items: center;\n}\n.ReviewControls_progressForm[data-forge-progress=compact] {\n  display: none;\n}\n.ReviewControls_ring {\n  flex: none;\n  width: 14px;\n  height: 14px;\n  transform: rotate(-90deg);\n}\n.ReviewControls_ringTrack,\n.ReviewControls_ringFill {\n  fill: none;\n  stroke-width: 2px;\n}\n.ReviewControls_ringTrack {\n  stroke: var(--dsw-alias-border-l3);\n}\n.ReviewControls_ringFill {\n  stroke: var(--dsw-alias-state-success-primary);\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-sidebar-right/src/client/shell/SidebarRight.module.css */\n.SidebarRight_session {\n  display: contents;\n}\n.SidebarRight_session[hidden] {\n  display: none;\n}\n.SidebarRight_panel {\n  --dsh-dockkit-dock-layer: 10;\n  --dsh-dockkit-float-layer: 60;\n  position: absolute;\n  top: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  overflow: clip;\n  pointer-events: none;\n}\n.SidebarRight_panel [data-dockkit-host=dock],\n.SidebarRight_panel [data-dockkit-empty],\n.SidebarRight_panel [data-dockkit-divider] {\n  transform: translateX(var(--dsh-sidebar-width));\n  visibility: hidden;\n  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out), visibility 0s linear var(--ds-transition-duration-slow);\n}\n.SidebarRight_panel[data-sidebar-right-open] [data-dockkit-host=dock],\n.SidebarRight_panel[data-sidebar-right-open] [data-dockkit-empty],\n.SidebarRight_panel[data-sidebar-right-open] [data-dockkit-divider] {\n  transform: none;\n  visibility: visible;\n  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);\n}\n@starting-style {\n  .SidebarRight_panel[data-sidebar-right-opening] [data-dockkit-host=dock],\n  .SidebarRight_panel[data-sidebar-right-opening] [data-dockkit-empty],\n  .SidebarRight_panel[data-sidebar-right-opening] [data-dockkit-divider] {\n    transform: translateX(var(--dsh-sidebar-width));\n  }\n}\n.SidebarRight_panel[data-sidebar-right-panel=fullscreen] {\n  --dsh-dockkit-dock-layer: 40;\n}\n[data-windows-titlebar] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] {\n  max-width: calc(100vw - var(--dsh-windows-sidebar-width));\n}\n[data-windows-titlebar] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] [data-dockkit-column=\"0\"][data-dockkit-pane] {\n  border-radius: var(--dsh-windows-content-radius) 0 0 0;\n  corner-shape: round;\n}\n[data-platform=darwin] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] [data-dockkit-host=dock][data-dockkit-column=\"0\"] {\n  --dsh-dockkit-strip-inline-start: 88px;\n}\n[data-platform=darwin] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] [data-dockkit-host=dock][data-dockkit-column=\"1\"] {\n  --dsh-dockkit-strip-inline-start: 10px;\n}\n[data-platform=darwin][data-fullscreen] .SidebarRight_panel[data-sidebar-right-panel=fullscreen] [data-dockkit-host=dock][data-dockkit-column=\"0\"] {\n  --dsh-dockkit-strip-inline-start: 10px;\n}\n@media (prefers-reduced-motion: reduce) {\n  .SidebarRight_panel [data-dockkit-host=dock],\n  .SidebarRight_panel [data-dockkit-empty],\n  .SidebarRight_panel [data-dockkit-divider],\n  .SidebarRight_panel[data-sidebar-right-open] [data-dockkit-host=dock],\n  .SidebarRight_panel[data-sidebar-right-open] [data-dockkit-empty],\n  .SidebarRight_panel[data-sidebar-right-open] [data-dockkit-divider] {\n    transition: none;\n  }\n}\n.SidebarRight_iconButton {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  padding: 6px;\n  color: var(--dsw-alias-label-secondary);\n  line-height: 1;\n  background: transparent;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  cursor: pointer;\n}\n.SidebarRight_iconButton svg {\n  width: 15px;\n  height: 15px;\n}\n@media (hover: hover) {\n  .SidebarRight_iconButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.SidebarRight_collapseGlyph {\n  transform: scaleX(-1);\n}\n.SidebarRight_panelBody {\n  display: flex;\n  flex: 1 1 auto;\n  min-height: 0;\n}\n@media (pointer: coarse) {\n  .SidebarRight_panelBody [data-dockkit-split-control]:has(> [data-dockkit-split-blocked]) {\n    visibility: hidden;\n  }\n}\n.SidebarRight_unavailable {\n  margin: 0;\n  padding: 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n}\n.SidebarRight_tabTitle {\n  display: contents;\n}\n.SidebarRight_tabBody {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 0;\n  min-width: 0;\n  overflow: hidden;\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash],\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash] {\n  --sidebar-right-flash-color: var(--dsw-specific-sidebar-right-flash);\n  --sidebar-right-flash-ring: color-mix(in srgb, var(--sidebar-right-flash-color) 48%, transparent);\n  --sidebar-right-flash-near: color-mix(in srgb, var(--sidebar-right-flash-color) 16%, transparent);\n  --sidebar-right-flash-far: color-mix(in srgb, var(--sidebar-right-flash-color) 10%, transparent);\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash] {\n  position: relative;\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash]::after {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  z-index: 7;\n  pointer-events: none;\n  --sidebar-right-flash-from:\n    inset 0 0 0 1px var(--sidebar-right-flash-ring),\n    inset 0 2px 4px 0 var(--sidebar-right-flash-near),\n    inset 0 0 10px 0 var(--sidebar-right-flash-far);\n  --sidebar-right-flash-to:\n    inset 0 0 0 1px transparent,\n    inset 0 2px 4px 0 transparent,\n    inset 0 0 10px 0 transparent;\n}\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash] {\n  --sidebar-right-flash-from:\n    var(--dsw-elevation-prominent),\n    0 0 0 1px var(--sidebar-right-flash-ring),\n    0 2px 4px 0 var(--sidebar-right-flash-near),\n    0 0 10px 0 var(--sidebar-right-flash-far);\n  --sidebar-right-flash-to:\n    var(--dsw-elevation-prominent),\n    0 0 0 1px transparent,\n    0 2px 4px 0 transparent,\n    0 0 10px 0 transparent;\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash]::after,\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash] {\n  animation-duration: calc(var(--ds-transition-duration-slow) * 2);\n  animation-timing-function: var(--ds-ease-in-out);\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash=odd]::after,\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash=odd] {\n  animation-name: SidebarRight_flashOdd;\n}\n.SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash=even]::after,\n.SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash=even] {\n  animation-name: SidebarRight_flashEven;\n}\n@keyframes SidebarRight_flashOdd {\n  from {\n    box-shadow: var(--sidebar-right-flash-from);\n  }\n  to {\n    box-shadow: var(--sidebar-right-flash-to);\n  }\n}\n@keyframes SidebarRight_flashEven {\n  from {\n    box-shadow: var(--sidebar-right-flash-from);\n  }\n  to {\n    box-shadow: var(--sidebar-right-flash-to);\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .SidebarRight_panel [data-dockkit-pane][data-sidebar-right-flash]::after,\n  .SidebarRight_panel [data-dockkit-float][data-sidebar-right-flash] {\n    animation-timing-function: step-end;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css */\n.GuideBody_guide {\n  --dsl-guide-entry-radius: var(--dsw-radius-xl);\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n  align-items: center;\n  justify-content: center;\n  box-sizing: border-box;\n  min-height: 100%;\n  padding: 0 24px;\n}\n.GuideBody_guide::after {\n  content: \"\";\n  flex: 0 1 10%;\n}\n.GuideBody_hero {\n  display: flex;\n  margin-bottom: 16px;\n  color: var(--dsw-specific-guide-hero);\n}\n.GuideBody_entry {\n  display: flex;\n  gap: 14px;\n  align-items: center;\n  box-sizing: border-box;\n  width: 380px;\n  max-width: 100%;\n  min-height: 56px;\n  padding: 14px 20px;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-align: left;\n  background: var(--dsw-alias-bg-layer-1);\n  border: 0.5px solid var(--dsw-alias-border-l3);\n  border-radius: var(--dsl-guide-entry-radius);\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .GuideBody_entry:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.GuideBody_entryIcon {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 26px;\n  height: 26px;\n  color: var(--dsw-alias-label-secondary);\n}\n.GuideBody_placeholderInk {\n  color: var(--dsw-alias-label-tertiary);\n}\n.GuideBody_entryText {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  gap: 3px;\n  min-width: 0;\n}\n.GuideBody_entryTitle {\n  overflow: hidden;\n  font-size: 14px;\n  line-height: 1.4;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.GuideBody_entryDescription {\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 1.4;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.GuideBody_titleIcon {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n.GuideBody_entryCell {\n  width: 380px;\n  max-width: 100%;\n}\n.GuideBody_moreAnchor {\n  display: flex;\n  width: 380px;\n  max-width: 100%;\n}\n.GuideBody_moreAnchor .GuideBody_entry[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.GuideBody_moreMenu {\n  width: max-content;\n  max-width: min(480px, calc(100vw - 24px));\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/rows/WorkspaceBrowser.module.css */\n.WorkspaceBrowser_root {\n  --workspace-toolbar-height: 36px;\n  --workspace-toolbar-gap: 0px;\n  position: relative;\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  box-sizing: border-box;\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) {\n  flex: none;\n  max-height: 100cqh;\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail):has(.WorkspaceBrowser_searchExpanded) {\n  height: 100cqh;\n}\n.WorkspaceBrowser_iconButton {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0;\n  background: transparent;\n  cursor: pointer;\n  color: var(--dsw-alias-label-secondary);\n}\n.WorkspaceBrowser_iconButton:focus-visible,\n.WorkspaceBrowser_searchButton:focus-visible,\n.WorkspaceBrowser_clearButton:focus-visible {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_iconButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.WorkspaceBrowser_viewOptionsMenu {\n  min-width: 200px;\n}\n.WorkspaceBrowser_sectionHeader {\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 4px;\n  height: var(--workspace-toolbar-height);\n  padding-left: var(--dsh-sidebar-row-padding);\n  margin-bottom: var(--workspace-toolbar-gap);\n  box-sizing: border-box;\n  border-radius: var(--dsw-radius-md);\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_sectionHeader.WorkspaceBrowser_searchSpacingMotion {\n  transition:\n    margin-right 180ms var(--ds-ease-in-out),\n    padding-inline 180ms var(--ds-ease-in-out),\n    gap 180ms var(--ds-ease-in-out);\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_sectionHeader:not(:has(.WorkspaceBrowser_searchExpanded)) {\n  margin-right: -4px;\n  padding-right: 1px;\n}\n.WorkspaceBrowser_sectionLabel {\n  position: relative;\n  left: -1px;\n  flex: none;\n  max-width: 45%;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n  line-height: 20px;\n  opacity: 1;\n  visibility: visible;\n  transition:\n    max-width 180ms var(--ds-ease-in-out),\n    margin-right 180ms var(--ds-ease-in-out),\n    opacity 120ms var(--ds-ease-in-out),\n    transform 180ms var(--ds-ease-in-out),\n    visibility 0s linear;\n}\n.WorkspaceBrowser_sectionLabelHidden {\n  max-width: 0;\n  margin-right: -4px;\n  opacity: 0;\n  transform: translateX(-4px);\n  visibility: hidden;\n  transition-delay:\n    0s,\n    0s,\n    0s,\n    0s,\n    180ms;\n}\n.WorkspaceBrowser_searchSlot {\n  flex: 1;\n  max-width: 28px;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  margin-left: auto;\n  padding-left: 0;\n  box-sizing: border-box;\n  transition: max-width 180ms var(--ds-ease-in-out), padding-left 180ms var(--ds-ease-in-out);\n}\n.WorkspaceBrowser_searchSlotExpanded {\n  max-width: 100%;\n  padding-left: 0;\n}\n.WorkspaceBrowser_headerActions {\n  flex: none;\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  max-width: 60px;\n  opacity: 1;\n  overflow: hidden;\n  visibility: visible;\n  transition:\n    max-width 180ms var(--ds-ease-in-out),\n    opacity 120ms var(--ds-ease-in-out),\n    transform 180ms var(--ds-ease-in-out),\n    visibility 0s linear;\n}\n.WorkspaceBrowser_headerActionsHidden {\n  max-width: 0;\n  opacity: 0;\n  transform: translateX(4px);\n  visibility: hidden;\n  pointer-events: none;\n  transition-delay:\n    0s,\n    0s,\n    0s,\n    180ms;\n}\n.WorkspaceBrowser_search {\n  flex: none;\n  display: flex;\n  align-items: center;\n  gap: 0;\n  width: 100%;\n  height: 28px;\n  margin: 0;\n  padding: 0;\n  box-sizing: border-box;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  cursor: text;\n  color: var(--dsw-alias-label-secondary);\n  overflow: hidden;\n  transition:\n    width 180ms var(--ds-ease-in-out),\n    padding 180ms var(--ds-ease-in-out),\n    border-color 180ms var(--ds-ease-in-out),\n    background-color 180ms var(--ds-ease-in-out);\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_sectionHeader:has(.WorkspaceBrowser_searchExpanded) {\n  margin-right: 0;\n  padding-inline: calc(var(--dsh-sidebar-paint-inset) + 1px);\n  gap: 0;\n}\n.WorkspaceBrowser_sectionHeader:has(.WorkspaceBrowser_searchExpanded) .WorkspaceBrowser_sectionLabelHidden {\n  margin-right: 0;\n}\n.WorkspaceBrowser_searchExpanded {\n  width: 100%;\n  height: 32px;\n  margin-inline: 0;\n  padding: 0 4px 0 0;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-caption);\n}\n.WorkspaceBrowser_searchButton {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0;\n  background: transparent;\n  cursor: pointer;\n  color: inherit;\n}\n.WorkspaceBrowser_searchExpanded .WorkspaceBrowser_searchButton {\n  width: 28px;\n  height: 32px;\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_searchButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n  .WorkspaceBrowser_searchExpanded .WorkspaceBrowser_searchButton:hover {\n    background: transparent;\n  }\n}\n.WorkspaceBrowser_searchInput {\n  flex: 1;\n  width: 0;\n  min-width: 0;\n  border: none;\n  outline: none;\n  background: transparent;\n  opacity: 0;\n  pointer-events: none;\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-primary);\n  transition: opacity 120ms var(--ds-ease-in-out);\n}\n.WorkspaceBrowser_searchExpanded .WorkspaceBrowser_searchInput {\n  margin-left: -2px;\n  opacity: 1;\n  pointer-events: auto;\n}\n.WorkspaceBrowser_searchInput::placeholder {\n  color: var(--dsw-alias-label-tertiary);\n}\n.WorkspaceBrowser_clearButton {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 24px;\n  height: 24px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0;\n  background: transparent;\n  cursor: pointer;\n  color: var(--dsw-alias-label-secondary);\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_clearButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_sectionHeader {\n  gap: 0;\n  padding-left: 0;\n  margin-bottom: 12px;\n  justify-content: flex-start;\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_headerActions {\n  max-width: none;\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_iconButton {\n  width: 36px;\n  height: 36px;\n  border-radius: var(--dsw-radius-md);\n  color: var(--dsw-alias-label-primary);\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_search {\n  width: 36px;\n  height: 36px;\n  padding: 0;\n  margin: 0 0 12px;\n  gap: 0;\n  border-radius: var(--dsw-radius-md);\n  border-color: transparent;\n  background: transparent;\n}\n.WorkspaceBrowser_rail .WorkspaceBrowser_searchButton {\n  width: 36px;\n  height: 36px;\n  border-radius: var(--dsw-radius-md);\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_rail .WorkspaceBrowser_searchButton:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.WorkspaceBrowser_listArea {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  overflow: visible;\n}\n.WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_listArea {\n  display: block;\n  margin-left: -4px;\n  margin-right: calc(2px - var(--dsh-sidebar-inline-padding));\n  padding-left: 4px;\n  padding-right: calc(var(--dsh-sidebar-inline-padding) - var(--dsh-scrollbar-width) - 2px);\n  overflow-x: hidden;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n}\n@container scroll-state(scrollable: bottom) {\n  .WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_listArea {\n    overflow-y: hidden;\n  }\n}\n.WorkspaceBrowser_treeBody {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  position: relative;\n}\n.WorkspaceBrowser_wide {\n  animation: WorkspaceBrowser_wide-in 200ms var(--ds-ease-in-out);\n}\n@keyframes WorkspaceBrowser_wide-in {\n  from {\n    opacity: 0;\n  }\n}\n.WorkspaceBrowser_list {\n  flex: 1;\n  min-height: 0;\n  overflow: visible;\n  padding-bottom: 16px;\n}\n.WorkspaceBrowser_flatList > * + *,\n.WorkspaceBrowser_searchTree > [role=treeitem] + [role=treeitem],\n.WorkspaceBrowser_groupSection > * + * {\n  margin-top: 2px;\n}\n.WorkspaceBrowser_searchStatus {\n  padding: 10px 12px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.WorkspaceBrowser_skeletonRow {\n  display: flex;\n  align-items: flex-start;\n  gap: var(--dsh-sidebar-label-gap);\n  box-sizing: border-box;\n  min-height: 48px;\n  padding: 6px var(--dsh-sidebar-row-padding) 7px;\n}\n.WorkspaceBrowser_skeletonDot {\n  flex: none;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  corner-shape: round;\n}\n.WorkspaceBrowser_skeletonBars {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n.WorkspaceBrowser_skeletonDot,\n.WorkspaceBrowser_skeletonBar {\n  background: var(--dsw-alias-bg-skeleton);\n  animation: WorkspaceBrowser_search-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;\n}\n.WorkspaceBrowser_skeletonBar {\n  width: 65%;\n  height: 16px;\n  border-radius: var(--dsw-radius-xs);\n}\n.WorkspaceBrowser_skeletonBarWide {\n  width: 90%;\n  height: 13px;\n}\n@keyframes WorkspaceBrowser_search-skeleton {\n  0% {\n    opacity: 1;\n  }\n  40% {\n    opacity: 0.6;\n  }\n  80%, 100% {\n    opacity: 1;\n  }\n}\n.WorkspaceBrowser_groupSection {\n  position: relative;\n}\n.WorkspaceBrowser_groupSection + .WorkspaceBrowser_groupSection {\n  margin-top: 4px;\n}\n.WorkspaceBrowser_listTopDropIndicator,\n.WorkspaceBrowser_workspaceDropBefore::before,\n.WorkspaceBrowser_workspaceDropAfter::after {\n  content: \"\";\n  position: absolute;\n  z-index: 1;\n  left: 0;\n  right: 0;\n  height: 12px;\n  background:\n    linear-gradient(\n      55deg,\n      transparent calc(50% - 1px),\n      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),\n      transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat,\n    linear-gradient(\n      125deg,\n      transparent calc(50% - 1px),\n      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),\n      transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat,\n    linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;\n  pointer-events: none;\n}\n.WorkspaceBrowser_listTopDropIndicator {\n  top: -8px;\n}\n.WorkspaceBrowser_listTopDropActive > .WorkspaceBrowser_workspaceDropBefore:first-child::before {\n  display: none;\n}\n.WorkspaceBrowser_workspaceDropBefore::before {\n  top: -8px;\n}\n.WorkspaceBrowser_workspaceDropAfter::after {\n  bottom: -8px;\n}\n.WorkspaceBrowser_sessionOverflowButton {\n  width: 100%;\n  height: 28px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0 var(--dsh-sidebar-row-padding) 0 calc(var(--dsh-sidebar-row-padding) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent, 0px));\n  background: transparent;\n  cursor: pointer;\n  text-align: left;\n  font-size: 12px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.WorkspaceBrowser_groupSection > .WorkspaceBrowser_sessionOverflowButton {\n  margin-top: 0;\n}\n@media (hover: hover) {\n  .WorkspaceBrowser_sessionOverflowButton:hover {\n    background: transparent;\n    color: var(--dsw-alias-label-secondary);\n  }\n}\n.WorkspaceBrowser_empty {\n  padding: 16px 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n}\n.WorkspaceBrowser_emptyState {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  margin-top: 80px;\n  padding: 0 12px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 20px;\n}\n.WorkspaceBrowser_emptyState > svg {\n  margin-bottom: 4px;\n  color: var(--dsw-alias-label-caption);\n}\n.WorkspaceBrowser_emptyAction {\n  padding: 0;\n  border: none;\n  background: none;\n  cursor: pointer;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-link);\n}\n.WorkspaceBrowser_renameInput {\n  box-sizing: border-box;\n  width: 100%;\n  height: 44px;\n  padding: 7px 14px;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-lg);\n  outline: none;\n  background: transparent;\n  font-size: 14px;\n  font-weight: 400;\n  line-height: 22px;\n  color: var(--dsw-alias-label-primary);\n}\n.WorkspaceBrowser_renameInput:disabled {\n  color: var(--dsw-alias-label-dimmed);\n}\n.WorkspaceBrowser_renameError {\n  margin-top: 8px;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-state-error-primary);\n}\n.WorkspaceBrowser_deleteAction:not(:disabled) {\n  color: var(--dsw-alias-state-error-primary);\n}\n.WorkspaceBrowser_deleteStatus {\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-secondary);\n}\n.WorkspaceBrowser_archiveActivity {\n  margin: 0 0 8px;\n  padding-left: 18px;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-primary);\n}\n.WorkspaceBrowser_archiveActivity li {\n  overflow-wrap: anywhere;\n}\n@media (pointer: coarse) {\n  .WorkspaceBrowser_searchInput,\n  .WorkspaceBrowser_renameInput {\n    font-size: 16px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .WorkspaceBrowser_wide {\n    animation: none;\n  }\n  .WorkspaceBrowser_skeletonDot,\n  .WorkspaceBrowser_skeletonBar {\n    animation: none;\n  }\n  .WorkspaceBrowser_root:not(.WorkspaceBrowser_rail) .WorkspaceBrowser_sectionHeader.WorkspaceBrowser_searchSpacingMotion,\n  .WorkspaceBrowser_search,\n  .WorkspaceBrowser_sectionLabel,\n  .WorkspaceBrowser_searchSlot,\n  .WorkspaceBrowser_searchInput,\n  .WorkspaceBrowser_headerActions {\n    transition: none;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/rows/Rows.module.css */\n.Rows_projectRow,\n.Rows_sessionRow {\n  display: flex;\n  align-items: center;\n  gap: var(--dsh-sidebar-label-gap);\n  border-radius: var(--dsw-radius-md);\n  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;\n  background-clip: padding-box;\n  box-sizing: border-box;\n  padding: 0 8px;\n  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent, 0px));\n  cursor: pointer;\n  -webkit-user-select: none;\n  user-select: none;\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .Rows_projectRow:hover {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.Rows_sessionRow.Rows_selected {\n  background-color: var(--dsw-alias-interactive-bg-hover);\n}\n.Rows_dragPreview {\n  background: var(--dsw-specific-sidebar-fill);\n}\n.Rows_searchResultRow {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n  width: 100%;\n  min-height: 48px;\n  box-sizing: border-box;\n  border: none;\n  border-radius: var(--dsw-radius-lg);\n  padding: 4px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));\n  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;\n  background: transparent;\n  background-clip: padding-box;\n  cursor: pointer;\n  text-align: left;\n  color: var(--dsw-alias-label-primary);\n}\n@media (hover: hover) {\n  .Rows_searchResultRow:hover {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.Rows_searchResultRow.Rows_selected {\n  background-color: var(--dsw-alias-interactive-bg-hover);\n}\n.Rows_searchResultHeading {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n}\n.Rows_searchResultTitle {\n  flex: 0 1 auto;\n  min-width: 0;\n  margin: 0 var(--dsh-sidebar-label-gap);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 14px;\n  line-height: 20px;\n}\n.Rows_searchResultMeta {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  margin-left: calc(16px + var(--dsh-sidebar-label-gap));\n}\n.Rows_searchResultWorkspace,\n.Rows_searchResultSnippet {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 12px;\n  line-height: 17px;\n}\n.Rows_searchResultWorkspace {\n  flex: none;\n  max-width: 40%;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_searchResultWorkspace:only-child {\n  max-width: 100%;\n}\n.Rows_searchResultSnippet {\n  flex: 1;\n  min-width: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n.Rows_projectRow {\n  height: 32px;\n  align-items: center;\n  box-sizing: border-box;\n}\n.Rows_projectRow .Rows_rowActions {\n  height: 20px;\n}\n.Rows_sessionRow {\n  height: 32px;\n  gap: 0;\n}\n.Rows_sessionRow .Rows_title {\n  margin: 0 6px 0 var(--dsh-sidebar-label-gap);\n}\n.Rows_slot {\n  flex: none;\n  width: 16px;\n  height: 20px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_visuallyHidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.Rows_folderActive {\n  color: var(--dsw-alias-state-business-primary);\n}\n.Rows_projectRow .Rows_chevron {\n  display: none;\n}\n@media (hover: hover) {\n  .Rows_projectRow:hover .Rows_chevron {\n    display: inline-flex;\n  }\n  .Rows_projectRow:hover .Rows_folder {\n    display: none;\n  }\n}\n.Rows_arrow {\n  transition: transform 150ms var(--ds-ease-in-out);\n}\n.Rows_arrowOpen {\n  transform: rotate(90deg);\n}\n.Rows_projectText {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n.Rows_title {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 14px;\n  line-height: 20px;\n}\n.Rows_renameInput {\n  min-width: 0;\n  font-size: 14px;\n  line-height: 20px;\n  padding: 0 2px;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-alias-button-elevated-fill);\n  color: inherit;\n  outline: none;\n}\n.Rows_sessionRow .Rows_title {\n  flex: 1;\n}\n.Rows_sessionRow .Rows_title[data-scrolled] {\n  mask-image:\n    linear-gradient(\n      to right,\n      transparent,\n      #000 12px);\n}\n.Rows_sessionRow .Rows_title[data-clipped] {\n  mask-image:\n    linear-gradient(\n      to left,\n      transparent,\n      #000 12px);\n}\n.Rows_sessionRow .Rows_title[data-scrolled][data-clipped] {\n  mask-image:\n    linear-gradient(\n      to right,\n      transparent,\n      #000 12px,\n      #000 calc(100% - 12px),\n      transparent);\n}\n.Rows_meta {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 12px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_time {\n  flex: none;\n  font-size: 10px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-tertiary);\n  margin-inline-end: -1px;\n}\n.Rows_pinIndicator {\n  display: inline-flex;\n  flex: none;\n  width: 16px;\n  height: 20px;\n  align-items: center;\n  justify-content: center;\n  margin-left: 6px;\n  color: var(--dsw-alias-label-caption);\n}\n.Rows_sessionRow.Rows_archived .Rows_title,\n.Rows_searchResultRow.Rows_archived .Rows_searchResultTitle,\n.Rows_searchResultRow.Rows_archived .Rows_searchResultWorkspace,\n.Rows_searchResultRow.Rows_archived .Rows_searchResultSnippet {\n  color: var(--dsw-alias-label-caption);\n}\n.Rows_dot {\n  flex: none;\n}\n.Rows_rowActions {\n  flex: none;\n  display: none;\n  align-items: center;\n  gap: 13px;\n}\n@media (hover: hover) {\n  .Rows_projectRow:hover .Rows_rowActions,\n  .Rows_searchResultRow:hover .Rows_rowActions {\n    display: inline-flex;\n  }\n}\n.Rows_projectRow.Rows_menuOpen .Rows_rowActions {\n  display: inline-flex;\n}\n.Rows_rowQuickActions {\n  display: contents;\n}\n.Rows_searchResultHeading .Rows_rowActions {\n  margin-left: auto;\n}\n.Rows_rowResting {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_rowResting .Rows_pinIndicator {\n  margin-left: 0;\n}\n@media (hover: hover) {\n  .Rows_sessionRow:hover {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n  .Rows_sessionRow:hover .Rows_rowActions,\n  .Rows_sessionRow.Rows_menuOpen .Rows_rowActions,\n  html[data-input-modality=keyboard] .Rows_sessionRow:focus-within .Rows_rowActions {\n    display: inline-flex;\n  }\n  .Rows_sessionRow:hover .Rows_rowResting,\n  .Rows_sessionRow.Rows_menuOpen .Rows_rowResting,\n  html[data-input-modality=keyboard] .Rows_sessionRow:focus-within .Rows_rowResting {\n    display: none;\n  }\n  .Rows_sessionRow:hover .Rows_title,\n  .Rows_sessionRow.Rows_menuOpen .Rows_title {\n    text-overflow: clip;\n  }\n}\n@media (hover: none) {\n  .Rows_projectRow .Rows_rowActions,\n  .Rows_searchResultRow .Rows_rowActions,\n  .Rows_sessionRow .Rows_rowActions {\n    display: inline-flex;\n  }\n  .Rows_sessionRow .Rows_timestamp,\n  .Rows_sessionRow:has(.Rows_pinnedAction) .Rows_pinIndicator,\n  .Rows_sessionRow .Rows_rowQuickActions > [data-slot] > :not(.Rows_pinnedAction),\n  .Rows_projectRow[aria-expanded=false] .Rows_rowActions {\n    display: none;\n  }\n  .Rows_sessionRow .Rows_pinnedAction {\n    order: -1;\n  }\n}\n.Rows_projectRow.Rows_menuOpen,\n.Rows_sessionRow.Rows_menuOpen {\n  background-color: var(--dsw-alias-interactive-bg-hover);\n}\n.Rows_sessionRow.Rows_dropBefore,\n.Rows_sessionRow.Rows_dropAfter {\n  position: relative;\n}\n.Rows_sessionRow.Rows_dropBefore::before,\n.Rows_sessionRow.Rows_dropAfter::after {\n  content: \"\";\n  position: absolute;\n  z-index: 1;\n  left: calc(-1 * var(--dsh-sidebar-paint-inset));\n  right: calc(4px - var(--dsh-sidebar-paint-inset));\n  height: 12px;\n  background:\n    linear-gradient(\n      55deg,\n      transparent calc(50% - 1px),\n      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),\n      transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat,\n    linear-gradient(\n      125deg,\n      transparent calc(50% - 1px),\n      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),\n      transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat,\n    linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;\n  pointer-events: none;\n}\n.Rows_sessionRow.Rows_dropBefore::before {\n  top: -7px;\n}\n.Rows_sessionRow.Rows_dropAfter::after {\n  bottom: -7px;\n}\n.Rows_hoverContent {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.Rows_hoverTitle {\n  font-size: 14px;\n  line-height: 20px;\n  color: var(--dsw-alias-hovercard-label-primary);\n  overflow-wrap: break-word;\n}\n.Rows_hoverPath {\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-hovercard-label-secondary);\n  word-break: break-all;\n}\n.Rows_hoverTime {\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-hovercard-label-secondary);\n}\n.Rows_hoverStatus {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  line-height: 20px;\n  color: var(--dsw-alias-hovercard-label-tertiary);\n}\n.Rows_hoverArchived svg {\n  flex-shrink: 0;\n  margin: 0 -4px;\n}\n.Rows_iconButton {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 24px;\n  height: 24px;\n  margin: -4px;\n  border: none;\n  border-radius: var(--dsw-radius-xs);\n  padding: 0;\n  background: transparent;\n  cursor: pointer;\n  color: var(--dsw-alias-label-tertiary);\n}\n.Rows_iconButton:focus-visible {\n  outline-offset: -2px;\n}\n@media (hover: hover) {\n  .Rows_iconButton:hover {\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.Rows_chevron {\n  color: var(--dsw-alias-label-caption);\n}\n@media (prefers-reduced-motion: reduce) {\n  .Rows_arrow {\n    animation: none;\n    transition: none;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/WorkspacePicker.module.css */\n.WorkspacePicker_modalAction {\n  min-width: 72px;\n}\n.WorkspacePicker_modalError,\n.WorkspacePicker_menuStatus {\n  margin-top: 8px;\n  font-size: 12px;\n  line-height: 18px;\n}\n.WorkspacePicker_modalError {\n  color: var(--dsw-alias-state-error-primary);\n}\n.WorkspacePicker_menuStatus,\n.WorkspacePicker_pathSuffix {\n  color: var(--dsw-alias-label-secondary);\n}\n.WorkspacePicker_disambiguated {\n  display: flex;\n  gap: 4px;\n  min-width: 0;\n}\n.WorkspacePicker_title,\n.WorkspacePicker_pathSuffix {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.WorkspacePicker_pathSuffix {\n  flex: none;\n  max-width: 75%;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/StatsPills.module.css */\n.StatsPills_anchor {\n  display: inline-flex;\n  min-width: 0;\n  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);\n  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));\n}\n.StatsPills_pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  max-width: 100%;\n  padding: 1px 8px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font: inherit;\n  font-variant-numeric: tabular-nums;\n  line-height: inherit;\n  white-space: nowrap;\n}\n.StatsPills_pill svg {\n  width: 14px;\n  height: 14px;\n  flex: none;\n}\nbutton.StatsPills_pill {\n  cursor: pointer;\n}\nbutton.StatsPills_pill[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n}\n@media (hover: hover) {\n  button.StatsPills_pill:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-secondary);\n  }\n}\n.StatsPills_label {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.StatsPills_sep {\n  color: var(--dsw-alias-separator-primary);\n  margin: 0 6px;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/stat-dialog.module.css */\n.stat_dialog_panel {\n  position: fixed;\n  z-index: 1100;\n  box-sizing: border-box;\n  width: max-content;\n  min-width: min(300px, calc(100vw - 24px));\n  max-width: min(440px, calc(100vw - 24px));\n  padding: 16px;\n  border: 0;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-specific-menu);\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);\n  box-shadow: var(--dsw-elevation-prominent);\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--dsw-alias-label-secondary);\n  cursor: default;\n  max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));\n  overflow-x: hidden;\n  overflow-y: auto;\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n  position-area: none;\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: max(12px, calc(anchor(top) + 8px));\n  left: max(12px, anchor(left));\n  right: 12px;\n  position-try-fallbacks:\n    --dsh-stat-window,\n    --dsh-stat-opposite,\n    --dsh-stat-wide-opposite,\n    --dsh-stat-tall,\n    --dsh-stat-viewport;\n  align-self: end;\n  justify-self: start;\n  height: fit-content;\n  min-height: 0;\n  margin: 0;\n}\n.stat_dialog_title {\n  display: flex;\n  justify-content: space-between;\n  gap: 16px;\n  margin-bottom: 8px;\n  color: var(--dsw-alias-label-primary);\n  font-weight: 500;\n}\n.stat_dialog_titleRule {\n  margin-bottom: 10px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n}\n.stat_dialog_titleValue {\n  font-variant-numeric: tabular-nums;\n}\n.stat_dialog_titleLabel {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n.stat_dialog_titleLabel svg {\n  width: 14px;\n  height: 14px;\n  flex: none;\n}\n.stat_dialog_details {\n  display: grid;\n  grid-template-columns: minmax(76px, auto) minmax(0, 1fr);\n  gap: 6px 16px;\n  margin: 0;\n  color: var(--dsw-alias-label-tertiary);\n}\n.stat_dialog_details dt,\n.stat_dialog_details dd {\n  min-width: 0;\n  margin: 0;\n}\n.stat_dialog_details dd {\n  color: var(--dsw-alias-label-secondary);\n  font-variant-numeric: tabular-nums;\n  text-align: right;\n}\n.stat_dialog_details .stat_dialog_route {\n  overflow-wrap: anywhere;\n}\n.stat_dialog_reasoning {\n  color: var(--dsw-alias-label-tertiary);\n  white-space: nowrap;\n}\n@position-try --dsh-stat-window {\n  position-area: none;\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: max(12px, calc(anchor(top) + 8px));\n  left: 12px;\n  right: 12px;\n  margin: 0;\n  align-self: safe end;\n  justify-self: safe end;\n}\n@position-try --dsh-stat-opposite {\n  top: max(12px, calc(anchor(bottom) + 8px));\n  bottom: 12px;\n  align-self: start;\n}\n@position-try --dsh-stat-wide-opposite {\n  top: max(12px, calc(anchor(bottom) + 8px));\n  bottom: 12px;\n  left: 12px;\n  right: 12px;\n  align-self: start;\n  justify-self: safe end;\n}\n@position-try --dsh-stat-tall {\n  position-area: none;\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: 12px;\n  left: max(12px, anchor(left));\n  right: 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: start;\n}\n@position-try --dsh-stat-viewport {\n  position-area: none;\n  inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: safe end;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/TurnUsagePanel.module.css */\n.TurnUsagePanel_root {\n  display: inline-flex;\n  min-width: 0;\n}\n.TurnUsagePanel_root + .TurnUsagePanel_root {\n  margin-left: -6px;\n}\n.TurnUsagePanel_trigger {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  height: calc(28px + var(--dsh-content-font-delta, 0px));\n  padding: 6px 8px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);\n  font-variant-numeric: tabular-nums;\n  line-height: calc(24px + var(--dsh-content-font-delta, 0px));\n  white-space: nowrap;\n  cursor: pointer;\n}\n.TurnUsagePanel_label {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.TurnUsagePanel_trigger svg {\n  width: calc(15px + var(--dsh-content-font-delta, 0px));\n  height: calc(15px + var(--dsh-content-font-delta, 0px));\n  flex: none;\n}\n.TurnUsagePanel_trigger[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-tertiary);\n}\n@media (hover: hover) {\n  .TurnUsagePanel_trigger:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-tertiary);\n  }\n}\n@media (max-width: 480px) {\n  .TurnUsagePanel_trigger {\n    justify-content: center;\n    width: calc(28px + var(--dsh-content-font-delta, 0px));\n    padding: 6px;\n  }\n  .TurnUsagePanel_trigger .TurnUsagePanel_label {\n    display: none;\n  }\n  .TurnUsagePanel_root + .TurnUsagePanel_root {\n    margin-left: 0;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-attachment/src/AttachmentRail.module.css */\n.AttachmentRail_root {\n  position: relative;\n  min-width: 0;\n}\n.AttachmentRail_rail {\n  display: flex;\n  align-items: stretch;\n  gap: 10px;\n  overflow-x: auto;\n  overflow-y: hidden;\n  scrollbar-width: none;\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n}\n.AttachmentRail_rail::-webkit-scrollbar {\n  display: none;\n}\n.AttachmentRail_item {\n  flex: none;\n  height: 64px;\n}\n.AttachmentRail_thumbnail {\n  width: 64px;\n  height: 64px;\n  padding: 0;\n  overflow: hidden;\n  border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);\n  border-radius: var(--dsw-radius-xl);\n  background: var(--dsw-alias-interactive-bg-hover);\n  cursor: zoom-in;\n}\n.AttachmentRail_thumbnail img {\n  display: block;\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n.AttachmentRail_remove {\n  position: absolute;\n  top: 4px;\n  right: 4px;\n  z-index: 1;\n  display: grid;\n  place-items: center;\n  width: 18px;\n  height: 18px;\n  padding: 0;\n  border: none;\n  border-radius: 50%;\n  corner-shape: round;\n  background: var(--dsw-alias-button-contrast-fill);\n  color: var(--dsw-alias-label-primary-inverted);\n  cursor: pointer;\n  opacity: 0;\n  transition: opacity 0.2s ease-in-out;\n}\n.AttachmentRail_remove:focus-visible {\n  opacity: 1;\n}\n@media (hover: hover) {\n  .AttachmentRail_item:hover .AttachmentRail_remove {\n    opacity: 1;\n  }\n}\n@media (hover: none), (pointer: coarse) {\n  .AttachmentRail_remove {\n    opacity: 1;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .AttachmentRail_remove {\n    transition: none;\n  }\n}\n.AttachmentRail_arrow {\n  position: absolute;\n  top: 50%;\n  z-index: 2;\n  display: grid;\n  place-items: center;\n  width: 24px;\n  height: 24px;\n  padding: 0;\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2-darkmode-thin);\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--dsw-specific-input-major);\n  color: var(--dsw-alias-label-secondary);\n  box-shadow: var(--dsw-elevation-panel);\n  cursor: pointer;\n  transform: translateY(-50%);\n}\n@media (hover: hover) {\n  .AttachmentRail_arrow:hover {\n    background: var(--dsw-alias-interactive-bg-hover-solid);\n  }\n}\n.AttachmentRail_arrowLeft {\n  left: 4px;\n}\n.AttachmentRail_arrowRight {\n  right: 4px;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/TurnNavigator.module.css */\n.TurnNavigator_slot {\n  position: absolute;\n  top: 0;\n  right: 0;\n  left: 0;\n  z-index: 7;\n  height: 0;\n  padding-inline: calc(var(--dsh-composer-side-clearance) + 16px);\n  container-type: inline-size;\n  pointer-events: none;\n}\n[data-conversation-scroll] .TurnNavigator_slot {\n  position: sticky;\n}\n.TurnNavigator_frame {\n  --turn-rail-band: calc( var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) );\n  --turn-preview-height: 100px;\n  position: absolute;\n  top: calc(var(--turn-rail-band) / 2);\n  right: 12px;\n  width: 28px;\n  max-height: min(max(0px, calc(var(--turn-rail-band) - 64px)), 420px);\n  contain: layout;\n  cursor: pointer;\n  pointer-events: auto;\n  transform: translateY(-50%);\n}\n.TurnNavigator_scroller {\n  position: relative;\n  max-height: inherit;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: none;\n}\n.TurnNavigator_scroller::-webkit-scrollbar {\n  display: none;\n}\n.TurnNavigator_fadeTop {\n  mask-image:\n    linear-gradient(\n      to bottom,\n      transparent 0,\n      #000 24px,\n      #000 100%);\n}\n.TurnNavigator_fadeBottom {\n  mask-image:\n    linear-gradient(\n      to bottom,\n      #000 0,\n      #000 calc(100% - 24px),\n      transparent 100%);\n}\n.TurnNavigator_fadeTop.TurnNavigator_fadeBottom {\n  mask-image:\n    linear-gradient(\n      to bottom,\n      transparent 0,\n      #000 24px,\n      #000 calc(100% - 24px),\n      transparent 100%);\n}\n.TurnNavigator_marks {\n  position: relative;\n}\n.TurnNavigator_mark {\n  position: absolute;\n  top: 0;\n  right: 0;\n  left: 0;\n  height: 10px;\n  padding: 0;\n  border: 0;\n  border-radius: 8px;\n  background: transparent;\n  cursor: pointer;\n}\n.TurnNavigator_mark::before {\n  position: absolute;\n  top: 50%;\n  right: 0;\n  width: 20px;\n  height: 2px;\n  border-radius: 2px;\n  background: var(--dsw-alias-border-l4);\n  content: \"\";\n  transform: translateY(-50%) scaleX(0.6);\n  transform-origin: right center;\n  transition: transform 140ms ease, background-color 140ms ease;\n}\n.TurnNavigator_markUnloaded::before {\n  transform: translateY(-50%) scaleX(0.4);\n  opacity: 0.6;\n}\n.TurnNavigator_markPreview::before {\n  transform: translateY(-50%) scaleX(0.9);\n  background: var(--dsw-alias-label-tertiary);\n}\n.TurnNavigator_markBusy::before {\n  animation: TurnNavigator_dsh-turn-mark-busy 1s ease-in-out infinite;\n}\n.TurnNavigator_markActive::before {\n  transform: translateY(-50%) scaleX(1);\n  background: var(--dsw-alias-label-primary);\n}\n.TurnNavigator_mark:focus-visible::before {\n  transform: translateY(-50%) scaleX(1);\n  background: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n}\n.TurnNavigator_mark:focus-visible {\n  outline: none;\n}\n.TurnNavigator_mark:focus-visible::after {\n  position: absolute;\n  inset: 0 0 0 auto;\n  width: 20px;\n  border-radius: inherit;\n  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n  content: \"\";\n}\n.TurnNavigator_preview {\n  position: absolute;\n  top: clamp(0px, calc(var(--turn-preview-center) - var(--turn-preview-height) / 2), calc(100% - var(--turn-preview-height)));\n  right: calc(100% + 10px);\n  box-sizing: border-box;\n  width: min(300px, calc(100cqw - 120px));\n  max-height: var(--turn-preview-height);\n  overflow: hidden;\n  padding: 10px 12px;\n  border: 0;\n  border-radius: var(--dsw-radius-lg);\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-bg-layer-1);\n  box-shadow: var(--dsw-elevation-panel);\n  pointer-events: none;\n  animation: TurnNavigator_dsh-turn-preview-enter 120ms ease-out;\n  transition: top 140ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.TurnNavigator_previewPrompt,\n.TurnNavigator_previewResponse {\n  display: -webkit-box;\n  overflow: hidden;\n  -webkit-box-orient: vertical;\n}\n.TurnNavigator_previewPrompt {\n  font: var(--dsw-font-xs-strong-13);\n  -webkit-line-clamp: 1;\n}\n.TurnNavigator_previewResponse {\n  margin-top: 4px;\n  color: var(--dsw-alias-label-caption);\n  font: var(--dsw-font-xxs-12);\n  -webkit-line-clamp: 3;\n}\n@keyframes TurnNavigator_dsh-turn-preview-enter {\n  from {\n    opacity: 0;\n    transform: translateX(4px);\n  }\n  to {\n    opacity: 1;\n    transform: translateX(0);\n  }\n}\n@keyframes TurnNavigator_dsh-turn-mark-busy {\n  0%, 100% {\n    opacity: 1;\n  }\n  50% {\n    opacity: 0.35;\n  }\n}\n@container (max-width: 900px) {\n  .TurnNavigator_frame {\n    display: none;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .TurnNavigator_frame,\n  .TurnNavigator_scroller,\n  .TurnNavigator_mark::before,\n  .TurnNavigator_markBusy::before,\n  .TurnNavigator_preview {\n    transition: none;\n    animation: none;\n    scroll-behavior: auto;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/ChatView.module.css */\n.ChatView_frame {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  flex: 1 1 auto;\n  container-type: inline-size;\n}\n.ChatView_root {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  flex: 1 1 auto;\n  overflow-x: visible;\n  overflow-y: clip;\n}\n.ChatView_scroll {\n  flex: 1 1 auto;\n  min-height: 0;\n  overflow-x: clip;\n  overflow-y: auto;\n  padding: 16px calc(var(--dsh-composer-side-clearance) + 16px);\n  container-type: inline-size;\n}\n.ChatView_scroll,\n[data-conversation-scroll]:has(.ChatView_root) {\n  overscroll-behavior-y: none;\n}\n.ChatView_root[data-chat-following-tail] .ChatView_scroll,\n[data-conversation-scroll]:has(.ChatView_root[data-chat-following-tail]) {\n  overflow-anchor: none;\n}\n[data-conversation-scroll] .ChatView_frame,\n[data-conversation-scroll] .ChatView_root {\n  flex: 0 0 auto;\n  min-height: auto;\n  height: auto;\n}\n[data-conversation-scroll] .ChatView_scroll {\n  overflow-x: clip;\n  overflow-y: visible;\n  flex: 0 0 auto;\n  min-height: auto;\n}\n.ChatView_column {\n  position: relative;\n  max-width: var(--dsh-chat-content-width);\n  width: 100%;\n  margin: 0 auto;\n  display: flex;\n  flex-direction: column;\n}\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > :not([hidden]):not(.ChatView_textInteraction):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))) ~ :not([hidden]):not(.ChatView_textInteraction):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))),\n.ChatView_column > .ChatView_older + [data-slot=\"conversation.chat.flow\"] > :not([hidden]):not(.ChatView_textInteraction):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))) {\n  margin-top: var(--dsh-chat-flow-gap, 4px);\n}\n.ChatView_flowItem[data-chat-group-part=response] {\n  --dsh-chat-flow-gap: 12px;\n}\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > [data-chat-group-part=response]:not([hidden]):not(:empty) + :not([hidden]):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))):not(.ChatView_running):not(:has(> [data-slot=\"conversation.chat.node\"] > [data-chat-steering-batch])) {\n  --dsh-chat-flow-gap: 12px;\n}\n.ChatView_flowItem {\n  min-width: 0;\n}\n.ChatView_turnSpacer {\n  height: 0;\n}\n.ChatView_column[data-chat-motion] > :not([data-chat-motion]),\n.ChatView_column[data-chat-motion] > [data-slot=\"conversation.chat.flow\"] > :not([data-chat-motion]) {\n  transition: margin-top 160ms cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ChatView_column[data-input-fold] > :not([data-chat-motion]),\n.ChatView_column[data-input-fold] > [data-slot=\"conversation.chat.flow\"] > :not([data-chat-motion]) {\n  transition: none;\n}\n.ChatView_column[data-chat-motion] > [data-chat-flow-kind=turn-process],\n.ChatView_column[data-chat-motion] > [data-slot=\"conversation.chat.flow\"] > [data-chat-flow-kind=turn-process] {\n  transition: none;\n}\n@media (prefers-reduced-motion: reduce) {\n  .ChatView_column[data-chat-motion] > :not([data-chat-motion]),\n  .ChatView_column[data-chat-motion] > [data-slot=\"conversation.chat.flow\"] > :not([data-chat-motion]) {\n    transition: none;\n  }\n}\n.ChatView_flowItem[data-chat-flow-kind=turn-process],\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > [data-chat-flow-kind=turn-process]:not(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty)) + :not([hidden]):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))):not(.ChatView_running):not(:has(> [data-slot=\"conversation.chat.node\"] > [data-chat-steering-batch])),\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > [data-chat-flow-kind=turn-process] + :not([hidden]):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty))):not(.ChatView_running):not([data-submission-echo], [data-pending-steering]):not(:has(> [data-slot=\"conversation.chat.node\"] > [data-chat-steering-batch])) {\n  --dsh-chat-flow-gap: 16px;\n}\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > .ChatView_flowItem:has(> [data-slot=\"conversation.chat.node\"] > [data-chat-steering-batch=start]) {\n  --dsh-chat-flow-gap: calc(44px + var(--dsh-content-font-delta, 0px));\n}\n.ChatView_running + [data-pending-steering] {\n  --dsh-chat-flow-gap: 0px;\n}\n.ChatView_flowItem[data-chat-flow-kind=turn-tail] + .ChatView_running {\n  display: none;\n}\n@media (prefers-reduced-motion: no-preference) {\n  :where(.ChatView_column > [data-slot=\"conversation.chat.flow\"] > .ChatView_flowItem[data-chat-flow-kind=steering]) + .ChatView_running {\n    animation: ChatView_running-enters-slot 140ms cubic-bezier(0.2, 0.8, 0.2, 1);\n  }\n  .ChatView_column[data-input-fold] .ChatView_running {\n    animation-duration: 0s;\n  }\n}\n@keyframes ChatView_running-enters-slot {\n  from {\n    opacity: 0;\n    translate: 0 calc(-44px - var(--dsh-content-font-delta, 0px));\n  }\n  40% {\n    opacity: 1;\n  }\n}\n.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty)) {\n  height: 0;\n}\n.ChatView_callRow {\n  border-radius: var(--dsw-radius-sm);\n}\n.ChatView_hint {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));\n}\n.ChatView_running {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  --dsh-chat-flow-gap: 12px;\n  --dsw-alias-label-shimmer: var(--dsw-alias-label-deep-diving-shimmer);\n  color: var(--dsw-alias-label-deep-diving);\n  font-size: calc(var(--dsh-content-font-size, 14px) - 2px);\n  line-height: calc(22px + var(--dsh-content-font-delta, 0px));\n}\n.ChatView_running[data-holding] {\n  visibility: hidden;\n  opacity: 0;\n}\n:is(.ChatView_column, [data-slot=\"conversation.chat.flow\"]) > :nth-last-child(2 of :not([hidden]):not([data-pending-steering]):not(.ChatView_flowItem:is(:empty, :has(> [data-slot=\"conversation.chat.node\"]:empty)))):is(.ChatView_flowItem:not([data-chat-flow-kind=user]):not([data-chat-flow-kind=steering]):not([data-chat-flow-kind=turn-trigger]), [data-chat-group-key]) ~ .ChatView_running > .ChatView_runningDivider {\n  opacity: 1;\n}\n.ChatView_runningDivider {\n  position: absolute;\n  top: -4px;\n  left: 0;\n  right: 0;\n  height: 0.5px;\n  background: color-mix(in srgb, var(--dsw-alias-border-l1) 75%, var(--dsw-alias-border-l2));\n  opacity: 0;\n  pointer-events: none;\n}\n@media (prefers-reduced-motion: no-preference) {\n  .ChatView_runningDivider {\n    transition: opacity 160ms ease;\n  }\n}\n.ChatView_runningContent {\n  display: inline-flex;\n  align-items: center;\n  min-width: 0;\n  gap: 6px;\n  margin-top: 4px;\n  height: calc(28px + var(--dsh-content-font-delta, 0px));\n}\n.ChatView_runningText {\n  min-width: 0;\n  font-variant-numeric: tabular-nums;\n}\n.ChatView_runningIcon {\n  position: relative;\n  display: inline-flex;\n  flex: none;\n  width: calc(14px + var(--dsh-content-font-delta, 0px));\n  height: calc(14px + var(--dsh-content-font-delta, 0px));\n  contain: strict;\n  overflow: hidden;\n}\n.ChatView_runningWhaleAnimated {\n  display: none;\n  position: absolute;\n  inset: 0;\n}\n.ChatView_runningWhaleStill {\n  display: initial;\n}\n@supports (mask-mode: alpha) and (mask-image: url()) {\n  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {\n    .ChatView_runningWhaleAnimated {\n      display: block;\n      background: currentColor;\n      mask: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAcCAQAAADYBBcfAAAACXBIWXMAAAAAAAAAAQCEeRdzAAAACGFjVEwAAAA8AAAAAO2clZcAAAAaZmNUTAAAAAAAAAAcAAAAHAAAAAAAAAAAAAEAFAAA0ML43AAAAZ1JREFUeNrdU80rRFEU/z0fjUhNLNRrMiYmNhbCZmxZm5WFZmVjISULKRul7A3+AKRGTcmsNEq9hY9SYxSjhHwkZESjkPH1m/G688ybxx1Lv9d959xzzu++c849T8EfUSi0FizBjk185HtEEG8kraMLFfnQCpDAIaZITT0bGIFLNuUXrFI6MQgNSZKTmEa5DHUbj7DpeikTjpG8zEx+xRwDh77lsEhLn1W4IrQmVpZ67wuLHdc4wiyaeUAUIexaHdLDgDPUGSzzerO+nggGUJWbOkz3LVrFvpKpNrLianRiEnFxhIaSbGovza/otijLg1EE0lS32e3FHR0+yyb66R3L7arBFR5yVuPAAmlhQ0uz0E+319BdN9poC+CZdr+5vgwmGOChdHPwE4a+XqDDfI8ZFOOSA6cycI30GI7ZzzhvdAs7bNwP8JEyTlmEdwbngTCJTsoyypA8TeV3NF2/wZ71f2hOVMGMrh+g1qr1ZmI714qun/JHU2WJ9bjHua6fcLnkiDYOdETs4ulBlyI2cEXF7il9KVJQOI8O/C98Ag5meU925KTLAAAAGmZjVEwAAAABAAAAAQAAAAEAAAAAAAAAAAABABQAANe0VH4AAAAPZmRBVAAAAAJ42mNkYAAAAAYAArYgHbAAAAAaZmNUTAAAAAMAAAABAAAAAQAAAAAAAAAAAAEAFAAAOiKHlwAAAA9mZEFUAAAABHjaY2RgAAAABgACWR24UAAAABpmY1RMAAAABQAAAAEAAAABAAAAAAAAAAAAAQAUAADX6PXtAAAAD2ZkQVQAAAAGeNpjZGAAAAAGAAK1JibPAAAAGmZjVEwAAAAHAAAAAQAAAAEAAAAAAAAAAAABABQAADp+JgQAAAAPZmRBVAAAAAh42mNkYAAAAAYAAlwX9dEAAAAaZmNUTAAAAAkAAAABAAAAAQAAAAAAAAAAAAEAFAAA1w0XWAAAAA9mZEFUAAAACnjaY2RgAAAABgACsCxrTgAAABpmY1RMAAAACwAAAAEAAAABAAAAAAAAAAAAAQAUAAA6m8SxAAAAD2ZkQVQAAAAMeNpjZGAAAAAGAAJfEc6uAAAAGmZjVEwAAAANAAAAAQAAAAEAAAAAAAAAAAABABQAANdRtssAAAAPZmRBVAAAAA542mNkYAAAAAYAArMqUDEAAAAaZmNUTAAAAA8AAAAZAAAAFwAAAAMAAAABAAEAFAAAeSllpQAAAY1mZEFUAAAAEHjajZM7LARRFIa/tRHZLRQ0Yi0hktVQUIhChVJEIqql0iGiFYVGpSFRUHlUJBQS1dIQBSHxCoVE1iMhYoVQENbj39nJ7NjX7LmZ3HvPmW9yzn/OuIB6Zlhlgh9ytiW++WWXbopzRR4JMyUotvYYpcoJyOODbe3lDLPFl7AosxRmhw74xGuevXRxLiyEOxsyp1dGbHc3K/IMZXrdpadWFbil25nlLeSBa+ZpEHrKGiepYFChWwI2z4IpR3wdqc6SZGhYgWcarXsRA9SpMj8dUvPRgrfwJKA+Q6tghvSbGFP/YpA9F9p5kqs3o0yTio4nO/3c85aatayMZQEb6mKKDSrQaVOuWin1K6UP+aet7v2z2OA0a6/QV19tmt3RZu9LwvIViuLTTG/SoikIE9G6ZF8yR9MXGDQLzNds7+Q20yEhFdo92tdzAUqV0LZ5jiitjKOfsB5VtmieL6SVyxlpNVKL25Xq8TkjAV64sRCodEIK1PtD6xYxRtMBqdFzbN3ejV8trf0BBGF5Pl9j8egAAAAaZmNUTAAAABEAAAAZAAAAFwAAAAMAAAABAAEAFAAAlSjStQAAAYlmZEFUAAAAEnjajZJLKERRGMd/IzIpKUoZI6KwYEWzk5SFjVlPZEWk7GWhlBRFdpOUYmlNeRQpFJFHJGVBjbwVFkqY699t3LnG3LnznU7ne/3P9/QANUyzygifpE0zGDqHtFGYLiTCPWNETeAeQ1S6Q54UAYrpY40PwaKKm58ass43eTHeS1AfGGyRlQoyKZcRm+xhVpoBJ3ePbgUH5BJg39J6ueOFMPWyn7BgJp5AQf16S61NEzab8XtO6cefCOqS4ZVGS85lkBA+ObYywbUJvOaCHatqUbuaYNDtUECAYbb5kkeDXd3Cg1S9jm0alXWDjL9Kn8b6/j9rsyFTAkSSzatHhlCCrpJOVWFoB+uSBR+XqUmvn3nebD170/TK4nOJUw43WpkircySKjtTIo86l+xqMg57HtJ/Y3oz1Zud9HZ6WZBys1iDxXQAPiW0GePvOXdys3e5Q5XNxfgLRfO4Q5p1V2L8lZbf7w6p0vZGLAiUukGyKeHIkp51C9wg1brHlvRhtjop/QCG1HijvqY2swAAABpmY1RMAAAAEwAAABgAAAAXAAAABAAAAAEAAQAUAACGZ5SHAAABlGZkQVQAAAAUeNqNU00oRFEU/t74SaFJDSlpZOGnUbKYhfzssDA7NUpZKBsiRUrKRhaaZmkr2VkYGysbpESIKCG/k4yhTAyhKcM3t/euN7yZ987tvXfuN+e793znnFGQjx0cYRCPsGhd+OZ6wjBc1ghzDJ/As6AFMYMmM0KAgXlcnVjCi6CtoTodYZIh7apvQz0WuQ+jJDWhAl/YSEKmSAmkCs+g3GJ0IIR9ia3DCzcu0YIG5CLORP+YA1F8yLQS1ie0aCsEH2q1nxTxbsQy7OjBvNQyxLuv6bmpqllgZyxGFkY1YiWueJbPMO0yTONBva33Fy7EKQF/Cq0KdcbwhnI9aMchKXWG4f141ZVfmofgiG5fgBq0YQCbIp3x/yeNEfbyW0T5kaRKbWmnK7rwTM5SDnv8iQUOygXu2IEw7omeYNtImEfWKYpjK3ObGEOXuDWOVfNwB8u2q/q3ommGZpNeN/s4q/rncHJnQmjls6L6N0yr1IxQhXeZSJCPMz0hmxOzJ9GIaFpaQuJPeSDRmOiKof0ApjR2SJVHJYoAAAAaZmNUTAAAABUAAAAYAAAAFwAAAAQAAAABAAEAFAAAa63m/QAAAY9mZEFUAAAAFnjajZNLKIRRFMd/w3hkogxSlEekkI1nWbGxkAUbEwuSkpSNJUVqLGdB7IRSWCIpZcHaKwvKq4iyUGTh/Rh/4+ubh3mdr9P933P//3vPPed+FsBFN9MM8k5UZhPxGzcn9JIcjaBZ5CnGeNP4xhqdJIYXtIs4oDGNIY6F3ZxSGU5QIMqSOctiXPNXysNJtngh32feqjtdER+cHCvfo58S5s3YEXYa+KSMeqF7nv/LppTGJBZzXuW5y9/3zYbqZ/cXJLGppVmfsjrUlzaacHLhkX2yThcVXkkcKwpvqiv/rY5FPozzRr1hKyMKbPsk5mvptOhubp3rZ06FGkPUskdrq4Hb5So4HYRcyIJWDn8TtvotVMvvjF441Ps/y9NGz8rexVPgTvt8UaSxzyzqA7ssM0xGsCxrRJjzoBMR8yO/2xkJaj3oUftGtBQ9uTMDn3MbihZjog4SmDDwJZmh/gqv4Lf+6wa+Vr2zIwlK9cgvDHwjjyCwkcOOGX2Qp4YXFMsPzOgrgS017QfmPW/FcBQEJgAAABpmY1RMAAAAFwAAABgAAAAYAAAABAAAAAAAAQAUAAB0xP09AAABiGZkQVQAAAAYeNqNkzlIA0EUhv+I4hG2UBFTSBQhGDUSURAstRK0UGwUAhY2ESuxsbCwFQuxiGm0srM1rQYUBUXEQhSWSAoP8EZUgnisf8Zhs1n2esPsvpn5vzc77836kLcWqNDg2UYpPkCzd+CUgIY3LHmDKinewQhuBXaIeQSdgRrK0nyXYZzy/70mnZEnShTpd2AdP4RmnIA1CuYM4whDfPNpa2H8IoeoYWaMIRbRih7UWSOzFGTRpI/9DKDJlsUKP1Q3n3xvIIYHdONKjuPoYt6quG8U9RzvYRlHuDGCSUY7R8Bi/14k8Cp2+8KCcSHO/Kisi5WVYxhbRHaLp6c4NW2TmhCecWcuagWBbQtxgNfmHR/oBEqLFvrEzcrbECb0lNainWdMsZgZc6Q0KxKSdSi0HPYxYPWVbVzcFN4xXgToYgkC/cK7x5m7XOGxVOlf4NFOVqJ7MV6IVelf8qCKGzDInpL+NXvQDYgwGxkD0OAM+NHI3BR+KaDaGQizn+iznzCXVLc/tKFt0oCr+UAAAAAaZmNUTAAAABkAAAAYAAAAGAAAAAQAAAAAAAEAFAAAmbfMYQAAAYlmZEFUAAAAGnjaY2QAATWGZwxfGIgGSQz/gcqTiddwneEzw2+gpr0MBsQoFwQqXcdgx/AASP9n2M3gx8CMX4McUNkWMMucoYfhHZB3E6gJD2Bi+MHwloENymMF+ugZUFMYPi1rgAqykPiiDK+BkA+3BlOghs8MqkgimUCRXAY9BmMGXuxa2oAKrjNIwvkS4ACAwCsMvQwqmP7YAZS6CwwxGKgAhtcMhgkM+xjeg7WtZXAHGoMEWBlWAoVPMwhgsd+eYTHDd7C2b0DHwgEjQxlYCxNWR/MDw+0sUH4FqnANUCgER9AUAuUuAzWiACGg4EosipXBQX8X5AsWFAlQWroCZgUzRDEIQ0VlGZSA5AKGEmAEo4GjDL8YpIB0MlKw/mf4wHCQwRqbK02AkgvBrCsMr8CmEgBzgBogJr1jOEdYOR8wEd6Gsm8yvMCdVmEgjoGdYSKUfZ9BnIGTkAYvIN4KZT8C5xMCGnSAEX8fyn5MWAM3MLTPwEVfA7Ewfg2aQIwImV8M6FEKBwCS9m5cEcDlsQAAABpmY1RMAAAAGwAAABgAAAAYAAAABAAAAAAAAQAUAAB0IR+IAAABn2ZkQVQAAAAceNqNk0sohFEUx39DI4wFIuVdFoSSWNqJUkQmC03KwoIyFrZKlFI2FqRslLCxIdkoxUbJbJSU5NEwKZRHInmN/3w+nxnN69y+e8/93/M/93znnGsD8mhgiXfilm387JAer3mxzAPjhD4c8RCGZNzKOK9an5ihNBZhSoZOram4WOVLu3nyoxF6ZDJq7QqY5YMbciITsnnmNuSXu+ViPZJ5Ii+aW0Rbs7B9mqjFQzPVpHHF539SikA//UHIoJm5wHhhkXo5NsVmzNVs6A430yaaRC+ZWouooEo7uGdFYZ7rdlNKOJO3yTBBJ6s+e9Z9rr+DHI4ETET413JGVKkPaoLBDA5Vh8qwhFy8ctf5H3YKHAhJeZUy5mZBqQ9NiynDgtuN8BZ5DMqUny3qgrP0I3Z8OirkjWU61Iw+7rhWyn0K1RMuzjaZj2lNUAAH8fTtqghlBuGLzdjmWWqBXVO/5DSSWYKldUmfM/VjPSt7LEKjvg1TvxCeH4tQyYOK8yNeo4+iEhzyaDWW0hmoe1RCufEOfuXdeClh5RtgrHdK0qK40wAAABpmY1RMAAAAHQAAABkAAAAYAAAAAwAAAAAAAQAUAABnMvgpAAABimZkQVQAAAAeeNqdk8krR1EUxz8/87ggkqEMmZfCysKws5CNhPwBbJQVKdkoG2XFhpKFHVmwIUqmLCgLO34SIbNChgxfD8+l9/x+nNvpnHvv+dx3zj33efiXVHPOJKl/QaZ55oUruv3FonlklhoOhb2wTDtJvpBkBU7IBtPIIk+aXcrzIRfs2X4UTdwK6/od6VNItTHP4VgrlW7hHmkMXu7J09c+pYQFJTlHge5ynXEjC1tadOo68cbKinUZn2OKOiK/IwEMasNLpr2STidV+n4+DYxY1b2PYRPr1cI1FY7ph6iyHvXvLSLM3GjmTj2qcKk6kPkf12RJIQ/sEu4A5LMqoMPprAFtFFteKEWUapTTyphafKaqHKVfSJZsLTfGjV2o7DizL18SxgFHSsLDidIbYodTtXWLbfd30KwT22QTZcf9e9VLCk2QjfAXSVPgzId/yKZbWIDh10tHP3wv2T/qdETKpDM2EuT2q5lIrn6ufRuBDF9IKCms2bMzaawvJE+6Yc8erVflKK8wQHZ7t6IvXQAAABpmY1RMAAAAHwAAABkAAAAXAAAAAwAAAAEAAQAUAgBKbYFrAAABgWZkQVQAAAAgeNqNks0rhFEUhx+mGUlsSL5KieQjSoMVWchYWFgIYWnJgqWNFVnZyMaSJmp8/AfCwoZsSEJIUSgihPD6uV5jxny953a75573PPee37lvEm5muGVM07G184HFDcNUOEWmBHzfYWmcadeQGJlVqps0uliwwVWq4iOjSvLafpI8v/aPNMZDepUyHhbplLrzeEg6p3zSHFHsCts8c8AyA+T8h+qF3NESEqkzml4FPRjP4pCAmjRC0W9KK/emb64g5NXwGHXVTHBigxaLf+eWcqTADKkxyq/CZ/rZHxrMYEOhPTKjItmsh9/xYx7mFPYTGfdxoS8napWpNdTc7FBuK2qlllydnmurCqhz19EK2OTNrJNBwRbHzNMW640KzXtAgdZruiU6XzfHtSGl9mmt0TodKyk5bNfBu7nlwYh2YHk6e8l4LinacoIMCumx/X1enBTWpLlm+0ekRP6MkUglT1wGEShJhHgo1kP+2pVmViKkTP5ucPdomhDVvgBvi3PNnkEo4AAAABpmY1RMAAAAIQAAABoAAAAXAAAAAgAAAAEAAQAUAQDtfDBJAAABl2ZkQVQAAAAieNqVkssrRVEUxn9c7+QZeXYHMpFMGMjEwEiKIsrM/2DAVCEjSvgDqJtHHqVkQDFBBsg7eRSDq4hSXl0c3zndrvu+x7dbZ6+91vrO2nutFQcU08kC1/wLLgw+6SXHLiFOckUB8aRI22eHA1a5jUXLUp51nIyyi0e6oe94rKxpvPOAw9JTaGBAmQ1OKYpOm1VQc4BlWJbF6KQK3nCTF2A7FG2GPd3ikSOmaCc3mNalkA0y/SwdsnxwwxYXqqxhrTs2OaP2L6hbxhtqAvI7vFoCjfSzJtKPoob8s7Xqj18MKiQSSnnhOegZ1CmXoU6lhaWUcS5vS6gjnRU5JkLsyQp+kmfybyL8kcoJ2VommqimkHx1rJpEVbiPETU+LA7UahNj3pqZa5sejVpElCvEpb1Iu1uFr5IWUppgQ6tkSeKUTGtWwiI+6Nymuy9rf7SebwslutScpSXyrZdgJ1O7ZN7SPFxqJmyR6iWbXv2CDJXbBqlSLXT7SGYtY5KSNCrHvtO9JC82yXzDke/0KnGEJ/0CiMJwi2GQPT4AAAAaZmNUTAAAACMAAAAZAAAAFgAAAAIAAAACAAEAFAEAK6+kfAAAAZJmZEFUAAAAJHjajZPLK4RRGIefcZlxj8h9QUlCSsRSbCxICinkv8DGylYJiVixsHFJiZUkO0LKRBmUIrmU24I0+Pya+Wb6jDEz7+l0zvl973O+c973PTZglWqmGeeJiMyGg3fc2PnmmnMO1Ta4Dw2VYTBBM7McCzPUPlkmNxSSLac1c26nmG5OpZyQGgra077WXaMYFDSlWQK1VJD+F2mUwx7xv7QjXqQZZrtikjYKpfu3Hpa8TrIF6ZXyyhYjiuWmwmP4W4/XIZZ9Lc6otEAFOqDP4mnQYedxcUe/T0xjTpCbIaL/vXMGj1wQZ5VauRS2Q2JQIF8ZM6gPlJNUCQYzf9wdytsDH9572AI+xuFUpryBaKKKHDIVpSrd9oYWDoKfeN+stVFLlHYYEPqPFcphQWOWiueWTiUyl5jQFdcnpEtjjcax4C5RAet23ljR+Oy5dASWp70XzeR+sRvJXzrUlzwztzJdEglSp75tzl2kKNxhkXKVxK0fQa8nDGKnSC/TZ3eeqgqDlKo7/av3IPH02A8cmXHtCPvvJAAAABpmY1RMAAAAJQAAABgAAAAXAAAAAwAAAAEAAQAUAABBAXmqAAABjGZkQVQAAAAmeNqNkksrRGEYx3+MQk0YUVNuC+OShcuGYoOsfAJpFGWlWDD5CBY+gJKyQtjIwkpNycKCJmWyQe6KJpFLBtP4n3E6nTHjzPxPb+9znvf5P/ccoJpbYmSNYRlfMUZ5toRN4uZ3xCLjtGYiHHOPj1l2ebOI/U6EHaJ4ElIOlfSwLsonvf8TpmQwnqQZUFW35JFPM/Vy8wdFXCiZliTdnJyE+Uok+EKQyeT3Dr65ptGm8fGutPZFXOLOrOyFPVFHfg2mpXjFb6NUUWzJbcxwbjXEhF+9irNBiUN75mURsNdiTORaZaZHl15DuOyqXE0jrkxdKcZ5KvtZlbaQ0rRt+qjRqkChZl6hhfHSTqfiXzKk4aZgVTFKdY/yYa1MnEfl78acrh0eNTGkbAtkEmNBkSI8cKIe/YOAvE3ortW9nM3mHsivkVCZCCuZzQ2/W6b8JHJa5NrkQZ01Uz6lKTOhWydoymdqqzcToUFbe2NFMFJ0JLg1pkPrL5Io3ZFQpxO2/qI6rnSEHwtTeKfI/H/kAAAAGmZjVEwAAAAnAAAAGQAAABcAAAADAAAAAQABABQBAGJuG1oAAAGPZmRBVAAAACh42o2TyytEcRTHP+M1kpApFoY8NrIkskPy2ChTFh4bioWNhT9BJJStjfJKkpWFyMRSykKzQooRE0WNBZHS9Z3br3GHeZ3br3Puud/Pr3N+53ddQCdlbPJF2pYrscWFwKx0kSYBL1oW7xwygw93KmRc4jH62OHWBi0eGU2O+CRaMnEJg6zypsxkMiRbZT1T6MiUqDOL+mTQsAQHZDgyzcqc4leJYY5ZpJvMv9C6JGsxbZ/YXQW5NP2FWKCfVlVgzM2W0udU8ZtpwWNHHgbY5dOgXxT87junxBsdCYrPU3GzUoQ1R4cNCfmmJ2HPR0J8f5N1GucTRXHkNToGi5V4O03rQ5cd5dCgdltpY4Jt+1LNayBxLNJRo3yvqrYcT0iwMVcMkMO99quQ5I5SljXkiD1yRkBdxrURiafk8+X307vVkTMply+Q30sH8Ep4bOIw14lkGTFzgQ0TX1Gd6JdzIu1afhMH9cWbGqnllQcT32hVpkLcavw8+hY53uJUSK1WIPr28W9mUfsBteV4Y87UdkEAAAAaZmNUTAAAACkAAAAYAAAAFwAAAAQAAAABAAEAFAAAaN+OnAAAAYtmZEFUAAAAKnjajZLLK0RRHMc/M14LpTw35LHxiqzJgo0oJfLYWVjIRqTEQlEekX9AyYaVLGShiJKyUBYS8kjyGJKFRxrk/Z3rumOYOzPndM/5ne/9fs85v+/vOIhnjB1GeCbE1skHnxzRRGpognnRB3jR+Mk2wxQEE6xyrTGOZkndhmwm8FljomSYcTglLGh9QIy9oF2EUR+kT8i4vSCRSxEqfLB9HulgkjkGKcbxV1IqwYNGb+sycvnp57Iix1dSpXRfabDWkTK7hVxZUU6/quSRXbOmfK3cCnAJ7LW5dibdLPEkRp0XTOXEqIhdK+KNPaJ/Q7Hs8k6eX3q8bvBI1l+4Wme0+dDy5V8rU9zrT+3/fXoE12hOMinevkLhN+W3xxGcqdbJelfT1Os5XnDLlarkkk8b/u5ZqZ2GjE3cooTQZiXI1uzUg18OTk+QQ+tm7OLYjua0okbFE2Z8SJoyCiIo07doxqfCU4IJsriTSz8CdEZAQRTpbFrojVH3gAJP0bcs9FVfmH/BF8qidimHwwo/AAAAGmZjVEwAAAArAAAAGAAAABcAAAAEAAAAAQABABQAAIVJXXUAAAGOZmRBVAAAACx42o2TSyhFURSGv+uVZzJQyGuiSEkyUyjKVBkwvCnFRMrAwKOUicTEUB4DxVwiyqPEgFsGYuBNHlGiPPL2n+M493Rv515rt9tr//v/11pn7X08wBwlDDDIN/+yIhGNsUE90f8RdIrcxiRfWh+YohZPaEG/iBVacxnm2sy1Sk4oQb0oHfaukFntr0l3FyTq+JA4B9InyYIbPZI37vASw6KNLVFONecqtIxkrngPFHnwKWazA/FanTPGOzMqO9ZPNixH8fPoVjG/FkGTYh+JXkIpVarjiRV22WfiT5hqZhkXNdjS6OLYytfuh5PYMiVulscNrxQ7oXjWJal0ac6yzuoC4XKBvQFYFPm0cKCTnuA4rYIbtaYwpmZ/O8YlDc4u/fnH6k0GL4xKdqSbMMwg7+jZPAbHr9bhkOndqoGe8O92WoIi0/tgLTw9WY/EZ/lnXLjR/BfVqN9nxPL39CVx4QQ1mvN2BsgKJyjkmRPLP9XMDi1IIJNNG703vymkoEBz20Y/A27IYT/B6HVDLs7LpAAAABpmY1RMAAAALQAAABgAAAAYAAAABAAAAAAAAQAUAACafOcmAAABkWZkQVQAAAAueNqNk0sohFEUx3/jUTMUFkTRbAnRYGNhYxZSlrJToySyUBa2HilZ2skjKTVlZUXKTnmUWFAUeS4opUnGM8Z/bt88mMc353a/e+7/nP+595xzPwfgoJ5jvslYlglxTlOm7gW8ixDSCbOUZELolvMEwzxrfWeJRjvCkByHtObSwQqf2q1TlY7QLJe56K6Icd54pTY1IZtTAhTHIR6CKkIaadMZi3+QGb7w0kAdruSUTVFG4vYdpm7h8cMuU3TijJgc5lvClqJNM8qHhfbg1lqmXDzkSXtTKdY44CyW7J7irZKTJMcuhYuc6IsZ8tkR4E+Rp5t+XmTvigedbAtqTUpwsi/b2H+4ReBkwpUqGeA2oZJGBgX3mYwWeIreOzweVAZHrEqRip1TSrle1Ty9XHJn0BD3nKgzwcT4XhlnjPbIxZ9QKcQvQr3RPlUxWymU26GlX+saKSQrqvn0wBcs/Uw9dtkR2jU3LP3OtMqGUKO/4MrSb+wJ+VToaUUkYHJKS6jWPIqi3/86FCe/J0tyewurm6sAAAAaZmNUTAAAAC8AAAAYAAAAGAAAAAQAAAAAAAEAFAEAbvEFjgAAAatmZEFUAAAAMHjalZMxaFNRGIW/NGmstMVKzVDaWLMpGYMdxEFEAgbp0KlEFGoXwaGZgrgI4lJxEqqT0uIgIoV2ErqUDkKpUEQ0EEHQVKJ0SEwVFCk8T25e8l7SvJf0v1zef88757/3nv+9ANBHhB0OEZ/4x12C3dInsMzY5irhbgTzIt/hvRH95iVTBPwFT0S8qAMlWaRiZBtE/QTXRcnY+RFu6EaWLBj2FgyyS57+xjrIQ0lWvehBOVRmhlFWbMRijctc4AuXSDDAD/ZbRQHeiXbPhczZzlXHH16RIuSQqxEzF70tx2rRy021M6/650hzXEiZN3wQ8rwuHOGjqj1ua2mM+xTt/WYdeNhIHnmac5Zfen/eDR0zd0m0pfeb1mZa4ZTArGs9RFwNvcVT3cFi4WCdrOC0nhGWKLmcsnjLpNulWoTk/VHGZOQLpvnMN/bUhSIFcmy2O+cVVXpgsooM6CKWJYibXS3WO9NP6CPZsvPvOpxH9DSya+rvMzvPcdLrZ3IESc3Xdl7QsaKdBKf5ydeGAMb9BWFOqc/1KJmm+QrOaDqCv017N8V/wFN5Jj/lbF4AAAAaZmNUTAAAADEAAAAYAAAAFwAAAAQAAAABAAEAFAAAaRRL9gAAAZBmZEFUAAAAMnjajVNPKARhFP+tYcOBJCkrf+JAIcnBvxymtii1B0opDo5OUmoP5LpHqeWoXHCRItYeONlSyH03rbCby2btQUP+/PYzMztrZ2bnfX3zvfd77/fmvffNuNCAc3xhCWdwKAv4xg/XPkadEUIMHsOlIMWxgYFihAg+IfEcxh4yghZEpR1hkyHdqi5BRpT2hUhhIf0MCBjscpwQWbN7xw4DZINdgRQeMYNlDkSGp5DggYI0RgzIluhFW1GsoFVzucTTiwO4MY1DFa1ibgUxVKMXQxgU2AvtG/g1Yg+SzOU3LbmLc8uob5vIwS14tqRkxUfvE2qNUD3ueSdtJsGlWKXnHX3/HbPMMq9bEho5dB8WWXu2nMnCTAHC42Juu3jLm1SIVMOUtCtLisI+cMTmokgINI0rhHFt1tYUM62LUhTcOvluj0lo51nG87R4eB1/o4iqJ1iQhZTo2hz1bVWPoTmvO1OClzus6g8sq6kYoQOvDPyTuLh5W4KbRdzpaIq7xp7QyZ0jKGK4pvILhIhzUM33x5YAAAAaZmNUTAAAADMAAAAZAAAAFwAAAAMAAAABAAEAFAAAelsNxAAAAZJmZEFUAAAANHjajZPLK0RRHMc/4/0oKaFEXomlpOSx8w+QlIStksdaiYXIwoKSsjQLNhLKRkohhSmPQsmbsjAiykgYX9e4cxsz7vxup3N+j889537P7zqASuYYZYh3wrZJvHpcNJAaLnLLFcN8GuAWveTZAQ5eWNecSRcrvAl7Z4Kk/yGXCuN96wTqOBS2RMR/iFMl3RY/khlFOkIfC0rY0FzMkRlN4o5zyVKqQ+6ywMFfsFVvvaLQEpkyxPh9XHSSFgj1KnFPmemnKFKvsmxqGcNtgJecSaAYP9RmaNUY4vgVDLLJh2ryrYlaHhRqCinTuLJ9gcEcHeGZ9CDlmcwKWDTkCrAeJWpML5kCdWA707wqPkJcsM37lSrXXMA8TxbNbqi23ovfErnGo0N4WaNKXXAqFd2csM1+qD5vVvGA5mhpsxVeTy8LyTZ28+rOw7AM/QCrvvVdsCb5MWu/tujLnL71sa7MYY98a7LkW18Sq11tkUIe1Zw/dqGRa4fEksWO6bmN1rRBijT2TM+jERUc+QK/OXmLuMt7VQAAABpmY1RMAAAANQAAABkAAAAXAAAAAwAAAAEAAQAUAQCOik7/AAABk2ZkQVQAAAA2eNqVk0soRVEUhr/rcS8GiJIiQp4TEiMpSWGAUkYGBkQykZSJiaTMzMy8BoxMKAOJicw8EhN5DdBNESHkdf2Oe46De9xr7fZea5/9/3vt9TguoI42RlnkH3LAKz6mqCY6NEKK4Cssa/XxxAKdxAej5Ao6IF3MINsG8YpeXH9RIvWsrzgS6cIr2tDffvb0oGzbPsHwVuYED9d8oZ5SJgT7lAfWaSeWfHpoIE+xnQjzQ2YFn8Rj+7JpRGWOOyOfyRQQZQJimNPBBmkWJYtWAaLJpIkxbizygWL3S5iK6eOWKocU1TLMmhCnuO0HHdzzTI1D1FHs8vY7KYU86p5APVDEjnz0BbprRAflhuWmhAqNSrqVnlcVuCWw+w9KgXSj4vrK2A3TJJmQ743h5ky35cjyEsc4R1xwrnXfuQ/adWO/dJL0fGhdvSpoilGnECnpAi75ba86z0HCbHaz5ozfPlTdXcEplZqml2MibO3jSMnlWoU0KZARjOIhlS1rd2n8N0EoHwXctnbPv2pmyTvVzHbUP0MzBgAAABpmY1RMAAAANwAAABgAAAAXAAAAAwAAAAEAAQAUAACt5SwPAAABj2ZkQVQAAAA4eNqNk8srRVEUxn8XxfXKuzyKSEqZGFBCYs6AmcSAopQBAwOlJDP/AZGJx8hAUjLASEmEgTwSkuSREHkdn+067uWee+/a7bPXXuv71lp773VcQANuJnkjRCnA0tikgvDQCC2CL/Oq7z2ztJESjNAmaLXyDLFvcr0zQmYgQqlAAx49h1bWtX+gzJngFuCEGC9Ls7I8kORMGRZlzMfSK8siK9xxxgKDFPkSIuSy6MNlW6IF/DrPLudmtdiQv5YeFW0kwVDmSbQpyZQTb7RsOoz3e5z8ACKZ1naVDIey06hjSYiZX5NLSd+4odiBks+zCk3wNVbxwY7O9FfC6eRK8Sv/x5mQudBoUZRQTzv9zCmvpeg1/hKPy5WltYkn+6AWt4wS91O5t8RxwZ5OEaGYYQIdq5BLDjh0esIuRevWmuV7H86ypqZINe8SEiFXsAWPfs2Wf1CYl96oOeXR93XvrmCEKs0lj36kLk4PRijgkVObAHmBCbH6z37rvjINGJCQr7lt715MQ/iRT76VdounKcE1AAAAGmZjVEwAAAA5AAAAGAAAABcAAAADAAAAAQABABQAAECWHVMAAAGYZmRBVAAAADp42o2TyyuEYRTGf4NIolwmI4kFoRRZWBA2SlnY2ykrxE6sWFj5D1yycsmChQVhclkobIhioRnKXe5CKJdnvvl84/bNzHl7e893ep73nOec93PgoBEPc4RttXxoTVIQLqFb8AuDdMYEHZSHIkwLmkE7s9wZtA9WKQlGGBKk2vQLaGGeNx4ptifUiDD+I1LBE0dE2xEcuEVp+hHrVGSBZe45ZIouioSy4OBkk1Sa6bUIqeySoHOLCDKJl3fDCts8MOMH5LOnO0eJsyhplFlfhfTgNRuy8wVIZEmfUyTZanUyKER/IBDFiAKn5NoQ8nll/1sNhp4eUdaI/AOOksIr3lVmQL1pbqok80BerHqTrkJcGmOpWnBAPYt/E48ph09HA8+mTN+6ps/oFb8zJHLCuhJHqwAY0K1XnOst79l1ok23terM0jkczstd1zvyFZRiTCWk5RiT8NstG/+DIr75dYZov3k0D0coQqX2gul71VZXKEKu/oNjKwNkByfEaEyBui+1k4MT8ozn/GUv2pH/ET4ByyhxT3GjkCMAAAAaZmNUTAAAADsAAAAZAAAAFwAAAAMAAAABAAEAFAAAeuJO4gAAAZlmZEFUAAAAPHjajZRNKERhFIafEeOnyE9JlJAmCxulLPyEKclKyobYzELJwsYWGxZsWNixHFJWSik1WZAdZSNkSAmFGI1i0njvzJ2ZO2P+zu2bOffc83z3nPd8Mzagjxrc/JC1FSs5yAVOcrNFugVc861PP/ssMIg9EzKj5BHqmedMnnHdM5oecSlp0fSrGdObDMyVDiklgJd8S8TJE7840kFz2nUrLtKvyBEe3njmgGU6scUjORwqZc2imI3zUHlX3Jr9eSXMkKSqiBXnUfhEvcSk7zIfVzLOnooPo34KIil5bCjwTkeK4ksYYFsZD6rJYpN8aT49KaAyiRKkNzHcopNwT2ESoE3jDrKUbK9VPWgPeXZa1W639p1mR6L7mErULWwrQpr1Pcyn2bBx+dikKian1exq74NGRZ+k2Tp3vGgyXhWV0ia042xI2CC72Z3qY6UasynKFqlT4oHpP3KZKs06mDEtt+nf0JBcn3jEGGLkLbc6cbWZEYcOzEMUQT+7DEi+/jROo3evWuWZkCat8+hd4N/MovYHndB3OCW2xN8AAAAaZmNUTAAAAD0AAAAZAAAAFwAAAAMAAAABAAEAFAEAjjMN2QAAAY9mZEFUAAAAPnjalZJJKEVRGMd/z1wkkY1MRVEiSSytxMKClERKrJSUrCgsbCTshbKRhaUylI2FTEki08ZQhshYT3rh+ns91/Xc6z3ndO/9hvM73/3+57iAYjro4YB/jBkMPHQRHzxyxwWHwgw26VNNVyDAhZtZIqhmkBVeBe5RGQha5Z5Qnx1NjRCDkb9rjWpJo8UPZVqRVuffghw29C5i14zGcKX+xslT1R1VXZLnN+q16yW5lsiIV46v+c4idWT8/Nk2JR4pMf1YRfIlewIVDHBswhvEfUMN2uudZocGCuhmUnmDQmu4jGuFWhxl6lR2zD+YxCnPpNgsj2BIwC5Rv1NNSjSYXhipUrKKdvYVd5NlV7xfqVJ9k5niyaLZE8PCzXP5HlHS302a2pyjXOdxzo3mCWu6fR77Bmu1X6/3/D2sB3en54Rkeps1mA8GSOSNZZ99xZHTshCL3Shvwmcfke50l63Ip1ILPvuEcNvz8UOyeODMRJByAZBI6b5lerd64gMh2Xq2Te/FK7Xt+AC1hHe5GCgxAwAAABpmY1RMAAAAPwAAABgAAAAXAAAABAAAAAEAAQAUAACEZ3qqAAABiWZkQVQAAABAeNqNk80rRGEUxn9jJPKRDZFIKaIsfJeSMhsL+QewMCFZWSoLsbGxohQ2MmWWllJiIwsL+YjyvZDIUEQ+EuPxutedZrpmztutc59znnPOe855PXhZ44teTklQGgjrvDBKDZ5ECMNyn+DK0O4I0BaPNi7HWlJoZ4FbQ9ul6T9Ch1wG//4qmeFTBVa5E7JVyIkyONJtsriIlzee6RJh9Q/boYV63aqJZjJV5ns0KZkjxeyPymGfD4J0kmabfjtSygrFjDBmoUmaSzYXil2jXD6FfGGdA86Yt4m5bCtaQK6xksMQ51a+IQfOYEvAomtzSrhReXWRUCobovhcCEuy+aPBRoHjMX0so49DWaZjowwI7jOzmeM+olNhQsI9Tpfsjh2TTwGPcu/RNS8NGlbt+0zxFBu/RcZJo4W07AlsblCEaqO9sxnfPUtN27P0C67d3JxB+TXPWUs/Is9ZBjdCq75lS/+5blE8QgWv2pWECekUajVseTCz+JdQbt6BLR9RE4qQb1QjdczlhZW3AAAAGmZjVEwAAABBAAAAGAAAABgAAAAEAAAAAAABABQAAJ22EDsAAAGXZmRBVAAAAEJ42pVTTShEURT+xk+aQfkZiikWNAuEBYsplCgLhYVsqCkW1mLBxlpZ2EjNihKykTTKVrFQfkZNLEgaFoOZlP+J5vnmuvO8GW/eG9/rvnvOuec757xzz7Mghhqc4R8YgwIvStN1z8IdCQrCmEZZOoRqOi9jhAQFUexiHHZjQj0dPdytGIVf5HpAnxHBShefqrmwJkj9RpQdOrRo9FZ84CXV92RyXWMYzVjCl7QF8IwevKKYbzuCiPylzTLHOnJUvVyU9fO8YQ7OX1eLbK0XXThGJx6lfQoOhJCHBjShgPoWFnDKPRgnZmOV0Q5RqFO2C4t4l/lmtLkmaDhhNj3kYwAHeGLhCZgkZShFLwd5doWSRGMRjZs6zhXsYZTf50RSAe1cfiH1MlM8mgNVLHiDQxpIjrSPT0YD3Jq2KryVPXToVdnIwxUh+XDPqKbwkNAmpJBmulLCxmG4kPI5M6RAhiq5SZmXcqx9uWaEbq5tKd+KVpoQ6nj9l1K+MSfYUMlJiiMsLtGQUMt1pFoj8k/RwTcRwXC5TVph5AAAABpmY1RMAAAAQwAAABgAAAAYAAAABAAAAAAAAQAUAABwIMPSAAABgmZkQVQAAABEeNqNkk0oBGEYx/+zVpKIkF3hYJuDklJcJCelHKQcOIkcOKCU5ODmJBc5OeyFm6+DAxdFziJlqY3WhnxlV0o+D+M/747X7DRfz/TOPO/z/H8z8z7Po0A3Ffd4g28bgEb5iH/glPIfQvto9CMvonQLLUjwqWEX3chxB6oo2xFeM+aR5i6OLjdAwQdSyDd2uRjEHaFeN2SVglHTvgxPeEaxM9AkqqSaIsOMTKCBmUJ7ZJaCc4TkPiQKkLnOeDLVCgR4bA2XKJGRadZrCQvYw4vANtGBsBkJipMcmZB/G0PS+No7f9ZUrSmGjm27oKAdc7hlfi07MeNS0HHmYtY/CDO4biOOYIOZpF6WYFaiTUyWbj3oQ7mchQjvy5hkdyx2iG9U8jlkKquGVxyg1amBK8KL4RG13nMbJZB5U5rV8jHmn7gw/DgenGQB6fUjD4uGf4UKOb+OQCfXtuFfc9V4AfVsfMLwb7yBAlRzkv4sxVXqDtRxncjoF6wtlfYLHx5vd5cupPQAAAAaZmNUTAAAAEUAAAAYAAAAGAAAAAQAAAAAAAEAFAAAneqxqAAAAZNmZEFUAAAARnjajVLPKwRhGH5mybIrLn6kKMVBWgkHN0rkx4UcXRBFOXBxdFJKlAtWe3Fwcd4k/gCSlMM6UFplI4vNqM2vTePZb2fGzM7OzD7TzPd9z/c87/vO+30SAB/GEMYz8sYGFLyiLV95IeJI0pLENkZQ5G6oojiIITxyVFjYCiqcDaWUhThK6GaOdK44BpwMEiWn+sqHBSTI9DlZwhT0GNZN+GIT/PaGBvzgFl4Ds8oQ42hHC0pyW6YoOGA5GjpFAzLPOZZQ+S8tEN9LRppEL3YpSOOBkneWGmFxAfRjHvVcy/g2/vo+xccoztGUUWb/FdleaNbhxRqpQ5v/rMEsYtxfNtNBUsM2lhD3jngvTGgluZ4l9KCRTYlw58Ra8DTpOY7ljJcwdErBGxYz90wyGa5Ry0fGDmZwh3uVfcIVtmixoIuRNlVJNCtUTuzR0CFmnzhzl5chxdQZRJnDBh59NsGWBdX5DaoNF8XGMMhXO7YY3zo3QwAf7EzeBj/beaGzsjgLR0OzuLMaUpYT0vEH2yF0qFx53McAAAAaZmNUTAAAAEcAAAAYAAAAGAAAAAQAAAAAAAEAFAEAaWdTAAAAAZ9mZEFUAAAASHjajZRLKERhFMd/nkMijyR5TFhQWCCykIWSsiMLsbFQykIkS7Y02bG0sJXySFFKNpRHiY3IwiOPmCw8kueM/4w7D9O9M3O+vnvOPd/5f+ee/zndGCAFO8dELQnc4WaJjGgBbQr3LCcDxEcDmFdwA3P8SN8wRk4kwKYC86Qz6WNb9icTpIYDTCqoxf9W7s14gM0aUIlLJQfLoCCTVuFxPIjUTo448ft26KZO3LUqn41bwUMkl3eeVHhApgzmPOuJaWoDRzHeZzMLJNLBiuFNo1+XnOqqChqpkeeCPc7YZ9kHrNKnuRkx/ex6Zngx8jUG3CXqgpthi1pjGeVLOdKDnTlc8kGBSXgi4+LykeLQg17l6AqaMrvYamdI1bh5pdq8iU3SxSzy/I8ph3ca/Cz9SbI4/xQzLjYEO+ZaA+nknF11/sussE7d5fA285vDaOZ2TQBPWUnSq5HDszXgW4Z9rzIt+fVJj+xZwz6j6F91poBm7XXDvhCl+ZEApbxx5QegHoQF2CjUaPnkUTsrPKBMO0Dlh7bFD+EXwN54ZXHSrK0AAAAaZmNUTAAAAEkAAAAYAAAAFwAAAAMAAAABAAEAFAAARsuOtwAAAZdmZEFUAAAASnjajZNLKERxFMZ/4zWU9yORBTHMRkLJxiNlZWGhlGxkpxCRlCzEUrJXNvLIwsprwcLaozx2CCmvxqsoeY3PdO81w8yYczudxz3f+Z/z/e+1AYP0Mk0fT4Qk4dzziZszukgMBVCh4kn6eZZ9Y4U2EoID6lTYJxtHB3vy3bjoDAbIUsm8FaUxzIfRIqCsa4s0r7iaF21VEGhl2KSbXK9TTrmgngyKlK/FQSwnOtNHxpUYwWbFkVx6tjGfc0apEhmpngMk0SwqvUqyBSmlSb3tFNLCgtgzoRtmQQRTCm8o9jt4LA2Mse+5LUtsDPCu2ygJQE0Oj+Kv0jdZox675pw+1HRyq3ftf/vMKu3weDGUa5A2hlgW7W6uafR38Ixepcu26i5+WLpjgiRzcm+J54oDyojSAOgLO5G95lA2gPSoW5dstuxsKF/utnj4votUAeb+L89X2ZLhP7DjvyjMy2+Wmn0Pcf7azw+gSrpm+MeiNeM/gEODXBr+kTQvOMBOJltW5JKmBAc4pXtW9Gr8K3/kC/6peAMvV5UTAAAAGmZjVEwAAABLAAAAGAAAABgAAAADAAAAAQABABQCAM3j/EEAAAGcZmRBVAAAAEx42o2TOyxkYRTHfyODyWQkNGI9spqdFY9o7EYhElrFyha2UmyrHpWCRCHRSBQrgiBRKNYgEq/EColCIbEoPDIKBYkNGuLt+s91Z7hr5t45X27O+c75/3O+87gefAywxAgpSxOGziKVqRJ6BV8wSacM8x2/G2FQUB9faGOGc9mXtBNwIoQEqrFsD1WM8sQeBckJDSL02DyNPLCZnOBjS5RvNl+fPBOsc8UBU3pD0E75pHdf2igV3IrywAYXZjsMjpmkS3V+fgF85cx8mDdOKaaaDNMqo1N5DOvMxwCF/NV1LGl/SqnnSIjQq8uv4RlE+JCQkM2son/UxzfiZUjO6XdgL3UcKvKPvP9DaSozOsaoBKilhV+scmMtz8dEqZd5JF26VT2KFRphnB+JS8tXeE46R/BzumlW/xx3q0OEn9KV0v2pbO4u92SZUzC0ua5SLljYKv6OtcSgNNuvBL9NK7qvJe4ZVpQhNraw7Gy3DEF15sSy982ldCQENMed+O1UX64zIbrz2/Hbtb5M5wo82tgi90KfAZqUdzp1Ss69AAAAGmZjVEwAAABNAAAAGQAAABcAAAACAAAAAQABABQBAEngQf0AAAGXZmRBVAAAAE542pWUzStEYRTGfz7GpJQINUghWSAxYytsULKxUZKFsqL8A2wslWJhIytkISwslCRfyUIzpJQQKSFFhHxfT7c708WdD+d2Ouc97/O87znnPd04IJFKdvjiHzKCwTldpMcGj5P6yeeZbHkBttllibPIpATe2cJNG3MiGvo+GCMz8j03PJBs+m5qGOBItGPyIpHGBOn8EelTZFk2BR+5TpRCHpWS90dsRSS/maahLGboMGu1Sbs2rqmwRer55Il1hpjn1qJescEhjUHIlEJPNNtIxbgsL55q+lnkVMcYjAcBSQyaJw2rBeEklQteKLCH6nStwR5pjgSPJsSg53fYbSY4+QeeRAOX2lkLvr5dXOpTqRWtp0p9ytL5PpFgQnfcOyWwyZsKRr0yQt8J0zSFKzFPgAXZHPM9WimX54o8cb2Cdsh6ZUedIfG/1i0aylnZO7PoGMSjs+et+X5VU2OQblHaLP9AzxZDYrXSVcs/0it5olPKNGcXIQoURaO4BAmEVtfSjGiUEul+aPVo/nsc5BsnLnO0qKGG/QAAABpmY1RMAAAATwAAABgAAAAYAAAAAwAAAAEAAQAUAgDNv13SAAABk2ZkQVQAAABQeNqNk80rhFEUxn8zhYh8Ng2REBM2FlNYCAv5DywolmLBVhb+AFHWNopSQhZkY6GGhXyEfJWUzxJlY/IV4vHOO68Xr3nn3E733HPPc+49zz3Xg5cgW7wTtwzwwTW9+OIFLAoQGQeM0UOFG+CMG4oYJMSTCZyiOBZgjRcyDMtDPo3MCHKnuv6VXgV0/fC0iYJTkZFEFSV/ASkcEf5181El2ePVuOA9S0paGd3ySCvYVB1NnFiAALva2WaDbBrINXxh9lXlWCSgVoB7WmxnFJJm2UGGuDAJ2Yw681jXcpb0GPRMKKL7e5nIvByX/1LarN3Vny4vI3KGHIIT6OdRoyhStF1C1Ol61wZ7VbJ8+KlWjWnK3snh31xzOuPrGbv0nNGWOWeadud7ZvHGiuZknsXaMB3U2NhykD6Th1LN4/F07o6aIlOzX4BJ9/CAwhZMO6xP5Shem90qnTLtY8rdAfXSZdM+UeE+N0CAB64sAE6tbQekqtQda3UrzYkNKJPuWasXoyFiytcHLXCn8hO/am9fWDftHAAAABpmY1RMAAAAUQAAABgAAAAXAAAAAwAAAAEAAQAUAABHAEvdAAABk2ZkQVQAAABSeNqNk0sohFEUx38zQ1iIPBOykIZJKQtRZGEvJStZ2chKpIgoa0rJwkLZecRCWXjNwkay0xQJJSKPYcorij7/mfnMGDPfmHO7nXPP9/+fc+6557MBlVzwRMJSh8E7k7gSJQzywZlIBjesMEDjf4R5QUuoZ0qFGYG1p6xxZFqQVtN20c0mn1pt1oQmEbYiPLW8iJJjRbAppsFQhK9Xnl128HHNOmMq0RGGQz4eculnPETIUBuypQ+VqUQnlHNXqGe2g4AKThRzlcwQJZcG0k3byQhHZkOufgCZbOjoVjYryWJCiMWww86MHF6qLAiFmoZ78iKdw6J4SI4CO+jU9Q2ao+Msyx0cklRq9D5djLLGo7y3tMRKPKdPRdIdvJnX9C8fsz8NsUXA0zVPx1STpJh2gc51pztO1WQL6VG0Puli6aVEJnefL72Av8kJEUoFWzftBw5ig+y/7HbtBdM+pezP/WIQ/L+OO0RIo+A/gpNXLk37LFBiXEKKHj9ct1c7Oz6hXNsTOn0GBiKGfAMTT3QRacc+9QAAABpmY1RMAAAAUwAAABkAAAAXAAAAAwAAAAEAAQAUAAB9dBhsAAABlmZkQVQAAABUeNqNkssrRVEUxn/eUa6QR0g3RZh7RIQBA0VGJCllIBNlwsBIKP8AJmYYYkYoGVAGFHklj0SEuAzUzev6nM65nXu7r7Vb56z9ne9bZ++1VhTQSC7zfBKxJfONh1OaiI1UUi/BGW49P1hlnBbiwkmGRO6ggFEOFf2va+1DWp9IM2acQzcbhqwrlCSdH1zk25BWleILZyjRhLLuk2hDeoVssalUD6wxSZW/JJZdUTZx2JBT43gn3Jj3O2eMNupIsygZ7Ag+Is8rclBLqhFl08OK0Yj/9UqMRYlnQYCLiiCHT6GZZW658IUH1B03NUFEOUr4S6U/XK5aXfkUwrJq41YjgXJN60O5ESVQpuvW0cAgi8r/pjpGBZJMSVKod7vGx+Nd78yRaVF8dYncqxOlQp9IYlaj88Ijl/6Xtlu/Mg4bhfWwFNlUb4uaZXTFo5JGYE4R1834meNgtGhb3ClfMONzigLXx1dSL7f+cqU5yw0vKVbt78z4Ul4QTpKgodzz7l7kaeEkJfID7+5LHhNY8geQFXgMIqA+bgAAABpmY1RMAAAAVQAAABkAAAAXAAAAAwAAAAEAAQAUAQCJpVtXAAABlWZkQVQAAABWeNqVlEsoRGEUx39D3s/YSQ02iKSwR0pNWchKFlasSNZKdpIFtiIbJTZSZiGRycJbSLFCeS0QeU15jb9r3Bncccf5+u55fOd/vu88ug6gmhaGmOIftMUrPsZxkRAeIE3uy7j19fHMDK2k20Ey5TogXkQn67xJu6ODiL8gDh5ZMrVUmjkVrP/vezaVS1GQnsiKQFWh74AGRtmhjCfTmsceHuYowcuu1rwe+4NGFHWMuCDLolGOr+XVqYsM3W/WNEYl9rFNjgnJUk4FCpJNHYNcm+BjYgMP7DOiVVs+P1KZdbPABS8qUBA1ci9TTYiso9hQ0Paf5kIeOCfJApDPqgCTVrF6dFBpSNGUUq5VQRsTmgsfByRbQXp1VCxey+23ml1pNlICfQlQNCcqgVPSudIc5tKwnrGmvr1ap9ikeF3+UXWHN9UeuWaKx4tPhwNwynHeL1+yH8oteMjrtUf98oEmwWEP+ZjdWb98pNY57SG53GiGPulQO9sOEqPEN03twqibDSTf+HF8kfdXz0x6B1MKeh6KQiN+AAAAGmZjVEwAAABXAAAAGAAAABcAAAAEAAAAAQABABQAAIPxLCQAAAGXZmRBVAAAAFh42o1STStEURh+7viYfJVSPga58pGFlViwouykyIZS1ha+/oBsfKysFIqF7GxklmQySsIkZCw0psFikhFDlAnj6bj3zr1j7p37ns553/uc93nvOc95JTRjGz4M4wY2bQlxjg/Mo84e4Q5hzOFH0E4whdp0hFcccC3HCDyIkfSNVRRaEY7xDocS56AHVyR5kGFOWGPCgO47E14iY2bpEppwiE+uAQ2rpGJBFmrhEc/hhj+ZNM6KIcNl14UE6vBhFCVGygzhJ1ZUrQiT6EcpZPRiARFBu6U4e8jW/+XLcBf9sdtY8oj6xdGYgPvwTGDQVJxl7m4aIRkPeENximQZW0z3Iz95Y4Jwt4iyqFs7RwcfdIMqxvn/mv+VFrnRSt9FCfQ6RTGNMvVCCSvgkaJwMSHAt1jBo0DD7LALCpLChpg6S59Lv2+nb3eZWEWfR+9On+5ii3uVOIJLszSH7kAS++fPrtkoUjpCJ+eOEofgVFUxJ9TjBfdKHOSstiY4UYFTDY2IBrQkNHCeaWhMvHVK+wXnpnsqgZYO7gAAABpmY1RMAAAAWQAAABgAAAAXAAAABAAAAAEAAQAUAABugh14AAABlWZkQVQAAABaeNqNk0srhGEUx3+DSBRFyRSNCEkkFJMVO0p8AKQsWMzCcuwsfAOSZGNlYeGyERulWFDDwqUphtxvk1sR04y/8c7FmNt5Ou85z3nO/7zPuTwmmljkkCFxkjSFFx+fTFCVHOCSN1pxCuRjlzEqEgGe2dPXRAcrfAj0hZ3UeIB1PGQaegbd3Ag0Hw/SI4f+sH0eDllGYrmbxFvU0MhB0FaIi3NGMfOi2h1xGwmqV8QrKsMsM/4SBJaDYQUJ+wMMMK3k29k0rLnYeNJ/8qmjmlpdEy60dzEYAPYpkpfeGNduVrm3VBwfDSFzJ48R6f+lSZ0uGzcyyMI1rxREcS7S+PjYJzvywCZzV3CXQxlW2eb8DXVT8j/SuA6skmUsqKShOrmVQ0F4lX4pmzv1uVQOG7SoLyc8aB2zreHxxOq5XTJdcieZuV2To0UyS3IpsbtZfdgw9HtVJAalBLVe5TNr6E5lYkoEaBOvGvqZBt2cCFCu6Tkz9FNxSXxABsV6oAF68L+LuICflxwCvIvTogO+AcMheSeEVUckAAAAGmZjVEwAAABbAAAAFwAAAA4AAAAEAAAAAQABABQAAPKb0H8AAAEcZmRBVAAAAFx42mNk0GQ4wHCdIROIiQJdDP8Y/jP8YpjEoEWM8isMnxlcGG4BtfxnuMDQwqCGX/lToCIGBkYGb4adDD+AWn4zlDMw4Va+H6iAA8pmZwhieAHUsoqBGZfy6UDpBCS+MMNFoEgZdsWMDDoMZxj+Mhgx3ISLSTHcBzpxFoMZMAAuMWwBYhSQCTTtMYMGkshcsMdh8BxDAYMEsoYGoOB7Bis4X5ChjiECqESBIRAYwG/Amh4xHGRYCFOQDRT4xxCLw8FWDK0Mxxn+ANXAQQDDWyA3kQFfkGxBFlBgeA6MMnEsSmUZNgIVX2PgQRXOBQoGwHn8DKpAZ+QyrABH33sGZXRTpgCFQR5WYdjA8AkpbN4B3Q4OGwDLSFpHN70W8wAAABpmY1RMAAAAXQAAABgAAAAWAAAABAAAAAEAAQAUAADXJWcDAAABi2ZkQVQAAABeeNqNk00oRGEUhp8RIVOSREOGTEPZyMJCdqxFWdiM2ElNWVpRFlNWCitZYMVOshoLMYUyESIU+UmK8TNs/F9vY2bMMNfMuX33nO/73vd0znvPtVDNErv0cEiKNswnBs+MUJUa4ZA7mjgWyWCTQSqTEa7x622hGS8vIn0yRf5/BB9vZIbjLNqUwGCVDHPChACdMfsCSWDQZwa3UMM6H9TGqFSiji4Zp45XdljQ+mXdyngRp9FkSILIs0UvRfGUAR3fUx/d59FPu0B2WiV3IEQ7Z1lyZEcgPSF9XCZl1+NhTYUbKj1qrdzqoMtUnFHdLogcY2Vc8URhAnAJs4IfYP194dZxS3SXi0PFuJnR4BgEcf7NNKaLBnkHczzG6BRkCFukoR+z6isHKVbzPtH2OZE+AX2TDbZ5T9SWS7k88umi+FOZ20UR7PI58vPJ4TblXQnHN+yZwdKiUYf6mQ7HR1TEK56I0KjlDcdnGnhbMoKTB83Lt51qlf9PyKRUUxmxgJbJX/cFGE150h8UTg0AAAAaZmNUTAAAAF8AAAAXAAAADQAAAAQAAAABAAEAFAAA47oblQAAAQpmZEFUAAAAYHjaY2TQZdjPcIEhg+EOA1FgCsN/IPzBMIFBnRjl9xleM7Qx/ANrOsfQREjTe4YzQFKKIYdhD8NPoJZ/DAsZhHArP8bwm4EdyuZg8GM4D9RyiIEZl/K5QOkEJD4j0Jb/DCXYFTMyGDCcYPjLYMRwEy4mBfTPI6Axpgx/GC4ybGG4hKolA2jaYwYNJJH5YI/D4DmGQgYJZA31QMH3DFZwvgBDHUMU0BZ5hkCGSQxvwJoeMRxlOAxTkAMU+MMQg8PBVsCgPs7wDhgocBAINP8/Qyze6NyCLKDA8ILhM6oroUCWYQ1Q8Q0GHlThXKBgAJzHz6AKdEYuwwpgEvnP8JFBjYEBAPpnUQ7C9pg6AAAAGmZjVEwAAABhAAAAGAAAAA4AAAAEAAAAAQABABQAAF+8XKoAAAEmZmRBVAAAAGJ42mNkMGXYxjCDoYnhNwORYAbDfyC8zBDHIEachocMzxk6GP6BtZ1haGRQI6ThA8NJICnNkMuwl+EnUNNfhrkMgvg0HAO6nhvK5mQIADruP8MBBmbcGuYBFVQj8ZkY9gNFinEpZ2QwYDgBVGQMNBkGpBnuA302Fxh+fxguMmxhuISuKR1o4mMGdSSRReAggMFzDAUMEqhaaoHC7xks4XxhhjqGMGAwyzMEMkxieAPW9ojhKMMhoC+hIBMo9IchBoezrRjaGI4Dw+8/gyFC2B9ox39g9OECU4GyW4GakYACwwuGz+iuBQNZhjVA5bcYeNAlcoHCAXAeP4Mq0DG5DCsYfgDFPzFoYJo0BShhA6RVGDYAFSDC6SNDJzCwwQAAa3RaNqC90Q4AAAAaZmNUTAAAAGMAAAAXAAAADAAAAAQAAAABAAEAFAAAWTOoHAAAAPBmZEFUAAAAZHjaY2SwYNjMMI2hheE3A1FgLsN/IDzPEMUgRozyxwxPGLoY/oE1nWaoZ1DBr/wjwzEgKcOQz7Cf4RdQy1+gfQK4lR8DupobyuZkCGC4DNSyj4EZl/I5QOlqJD4Tw0qgSD52xYwMegwngUoMGa7BxXgYXgH9M4/BlOEPw0WGLQyXULWkAk17xKCOJLIQ7HEYPMdQwCCOrKEWKPiewRzOF2aoYwgDBqw8QyDDJIY3YE0PGe4yHIQpyAIK/GOIxeFgK4Y2oJP/AtXAQSDDWyA3EWcITgHKbkUWUGB4zvAZ1ZVQIAMOrVsMPAAIpUl1+bIKBAAAABpmY1RMAAAAZQAAABkAAAAPAAAAAwAAAAEAAQAUAQAB2YJLAAABPGZkQVQAAABmeNqNkjtLA1EQhb+QJmKQIPhAgwRUtFRBhOiPMI2FxMpOCEmtYGmh3WJjp51io6CdIMHCRyCgYBpRiCA+SBAfiGg0OSy6u7jZmLnF7MyZc3fumfEBo2xjsECJum2Nsk6WSVrqpdxywxLfJvGEebr/I/h440g+TJJ9PkQrsUKoNinDJ40/3w3EyIm2h78WZVUlc47Yz6YySe+2YJBD+SHOrWwT9+R11bCaPGWHMzdxWrde0+dS8fdkSdH2lzQroMiIFTdLuQla6dLbDAomMc8laQI2acbUKu7RflSjPuZLNQNOIMajUlOeMhlCd83XOyzCHS+0VykPsyHCBUE3lBAwbkUherWBCdZ5V/6V/mo/XxYUle9hi2eHZk8s0mnPxbYgDwI7VHLAmLbgSloVpFNG07H2vAJfaGUwsD2/EwAAABpmY1RMAAAAZwAAABkAAAAXAAAAAwAAAAEAAQAUAAB+vzMrAAABjWZkQVQAAABoeNqNkkkoRVEYx3/PkKkQoWSel6QsrCxYoyTJzsJK7JRiYSE7vd7KDlmQLNgZFijJkChDKfJIyBNRyPzvut13Pa73vtPpG3/nfvc7xwVUMYmbAd4IWcb41FqniZRQkStOGDSwT9boIS8Y4OKRZelMOlnkVdgbQyT+D23yQoxpx9LAvrAFwv9DhlXSZfPDmVKkw7ktKGNVupQDKxqv//PqqHI+2GGG3d9gq049pcAWGTXH8b229J9pgVC3EjdUWH4SvTSSShb1ePAZoJdjloj2Q23GrJod2q+kXxfwrpoie6KWW4VaHMfkUbYvMJjDJQ+/u5ZkMCFg1hhXgLQrUWd5CRSqpXbGeVbcbf8Pv7iVqpQuZJp728zOqbHfi18iudCTSVfJisB9TcindcSGbsfhnbeouF86Qle4EdqbnhOSLR0nPRMKkK6zl0z7mj2nsrAfbbkYMe1D8v8aaCBSrT1v2l6i9NWgSDF3nJn2iXZuMCRKT3DL8nzaycGQEu1ty3syRv2nfAG5/3mGpcodXwAAABpmY1RMAAAAaQAAABkAAAANAAAAAwAAAAEAAQAUAACwoeAuAAABB2ZkQVQAAABqeNpjZGBgcGZYxdDF0M3wj4FosJLhPxCeZAhjECZOAxPDO4b7DBPB2v4zHGeoYVAkrOUXw0EgLcdQBKR/A7X9YZjKwIdf0zmGnwwcUDYXQyjDNaC2XUCj8IBFQCVlSHxmhjVAkWxcyhmB2JDhGJA2ZLgOF+VjeM1wj2EhgzFQ6wWGLQyXMDUmAaUeMaggiSyBBgcEnmMoYBBH11QBlHjLYArnCzPUAQNdAhgogQyTGd7ANR+E+xoI0sFhFYnD+VYMDQwrwJpUkSUCGN4DhWJwBtMkoGwzuqACw0uGzwxiWJTLgNPILnBwoYE8oEQAnCcAdIY1Qy7QST+A4pMg/gAAodxPKwH8AyIAAAAaZmNUTAAAAGsAAAASAAAADQAAAAMAAAABAAEAFAAA98Co6wAAAN1mZEFUAAAAbHjaY2RgYDBhmM6wiqGX4R8DHrCG4S/Df4ZjDGEMQriUMDF8YrjDMAWoDASPM1QzKGIqYmb4xbAPSMszFDEcZPgNVPibYSoDL7qy8wzfGNihbC6gpdeACncAbUABi4GCZShmrweKZCMEGIHYEOgSEHkdLirA8JLhLsMiBmOg4gsMmyCCSUDOIwYVJNOWQj0CgVBQAWS+ZTCFKxIGWqcLdKEcgz/DZITedKCyPwxRDARAAMN7oMIYQsoUGF4wfGYQxwxKZPCB4SfQDUcZbsB9KcugyRAAAM+jPZaw4UfAAAAAGmZjVEwAAABtAAAAAQAAAAEAAAAAAAAAAAABABQAANB+o2MAAAAPZmRBVAAAAG542mNkYAAAAAYAApt4PDkAAAAaZmNUTAAAAG8AAAABAAAAAQAAAAAAAAAAAAEAFAAAPehwigAAAA9mZEFUAAAAcHjaY2RgAAAABgACflEC2wAAABpmY1RMAAAAcQAAAAEAAAABAAAAAAAAAAAAAQAUAADR6ceaAAAAD2ZkQVQAAAByeNpjZGAAAAAGAAKSapxEAAAAGmZjVEwAAABzAAAAAQAAAAEAAAAAAAAAAAABABQAADx/FHMAAAAPZmRBVAAAAHR42mNkYAAAAAYAAn1XOaQAAAAaZmNUTAAAAHUAAAABAAAAAQAAAAAAAAAAAAEAFAAA0bVmCQAAAA9mZEFUAAAAdnjaY2RgAAAABgACkWynOwAAAABJRU5ErkJggg==) center / 100% 100% no-repeat;\n      mask-mode: alpha;\n      will-change: transform;\n    }\n    .ChatView_runningWhaleStill {\n      display: none;\n    }\n  }\n}\n.ChatView_openError {\n  color: var(--dsw-alias-state-error-primary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));\n}\n.ChatView_older {\n  overflow-anchor: none;\n  display: flex;\n  justify-content: center;\n}\n.ChatView_older button {\n  display: grid;\n  line-height: 18px;\n  white-space: nowrap;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 4px 12px;\n  font-size: 12px;\n  color: var(--dsw-alias-label-secondary);\n  background: var(--dsw-alias-interactive-bg-hover-solid);\n  cursor: pointer;\n}\n.ChatView_older button > span {\n  grid-area: 1 / 1;\n}\n.ChatView_historyHidden {\n  visibility: hidden;\n}\n.ChatView_older button:disabled {\n  cursor: default;\n  opacity: 0.6;\n}\n.ChatView_toBottomSlot {\n  position: absolute;\n  right: 0;\n  bottom: 16px;\n  left: 0;\n  z-index: 8;\n  height: 0;\n  display: flex;\n  justify-content: flex-end;\n  padding-right: max(calc(var(--dsh-composer-side-clearance) + 16px), calc((100% - var(--dsh-chat-content-width)) / 2));\n  pointer-events: none;\n}\n[data-conversation-scroll] .ChatView_toBottomSlot {\n  position: sticky;\n  bottom: calc(var(--dsh-composer-height, 152px) + 16px);\n}\n.ChatView_toBottom {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 34px;\n  height: 34px;\n  margin-top: -34px;\n  padding: 0;\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);\n  border-radius: 100px;\n  corner-shape: round;\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-button-floating-fill);\n  box-shadow: var(--dsw-elevation-panel);\n  cursor: pointer;\n  pointer-events: auto;\n}\n@media (hover: hover) {\n  .ChatView_toBottom:hover {\n    background: var(--dsw-alias-button-floating-hover);\n  }\n}\n.ChatView_modalAction {\n  min-width: 72px;\n}\n.ChatView_column > .ChatView_textInteraction {\n  position: absolute;\n  z-index: 6;\n  visibility: hidden;\n  margin: 0;\n  width: max-content;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-chat/src/client/chat/accessibility.module.css */\n.accessibility_visuallyHidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css */\n.ConversationRoot_root {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-width: 0;\n  background: var(--dsw-alias-bg-base);\n}\n.ConversationRoot_root[data-phase=hero] {\n  isolation: isolate;\n}\n.ConversationRoot_header {\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr);\n  flex: none;\n  box-sizing: border-box;\n  min-height: 76px;\n  padding: 10px 28px 0 20px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n.ConversationRoot_header:where(:not(:has(.ConversationRoot_tabs))) {\n  min-height: 0;\n  padding-bottom: 10px;\n}\n.ConversationRoot_headerBlank {\n  min-height: 0;\n  padding-bottom: 0;\n  border-bottom: none;\n}\n.ConversationRoot_headerBlank .ConversationRoot_headerCorner {\n  margin-left: auto;\n}\n[data-platform=darwin] .ConversationRoot_headerLeading,\n[data-platform=darwin] .ConversationRoot_headerActions,\n[data-platform=darwin] .ConversationRoot_headerUtilities,\n[data-platform=darwin] .ConversationRoot_headerCorner {\n  -webkit-app-region: no-drag;\n}\n.ConversationRoot_titleRow {\n  grid-column: 2;\n  container-type: inline-size;\n  display: flex;\n  align-items: center;\n  gap: 0;\n  min-height: 30px;\n  padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));\n}\n.ConversationRoot_titleCluster {\n  display: flex;\n  flex: 1;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  --title-cluster-fade: 20px;\n  margin: -4px calc(-1 * var(--title-cluster-fade)) -4px -4px;\n  padding: 4px var(--title-cluster-fade) 4px 4px;\n  overflow: clip;\n  mask-image:\n    linear-gradient(\n      to left,\n      transparent calc(0.3 * var(--title-cluster-fade)),\n      #000 var(--title-cluster-fade));\n}\n.ConversationRoot_titleCluster:has(+ .ConversationRoot_headerUtilities:empty) {\n  --title-cluster-fade: 8px;\n}\n.ConversationRoot_headerLeading {\n  grid-column: 1;\n  grid-row: 1;\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 8px;\n}\n.ConversationRoot_crumbs {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n}\n.ConversationRoot_crumbSeg {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n}\n.ConversationRoot_crumbSep {\n  color: var(--dsw-alias-label-caption);\n  font-size: 14px;\n  line-height: 20px;\n}\n.ConversationRoot_crumb {\n  display: inline-block;\n  max-width: 220px;\n  overflow: hidden;\n  padding: 4px 8px;\n  border: none;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  font-size: 14px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-tertiary);\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n@media (hover: hover) {\n  button.ConversationRoot_crumb:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.ConversationRoot_crumbCurrent {\n  font-weight: 500;\n  color: var(--dsw-alias-label-primary);\n  cursor: default;\n}\n.ConversationRoot_headerActions {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 10px;\n}\n@container (max-width: 460px) {\n  .ConversationRoot_headerActions {\n    gap: 8px;\n  }\n}\n.ConversationRoot_headerUtilities {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 8px;\n  margin-left: 20px;\n}\n.ConversationRoot_headerUtilities:empty {\n  display: none;\n}\n.ConversationRoot_headerMenuButton {\n  flex: none;\n  width: 28px;\n  padding: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n.ConversationRoot_headerMenuButton svg {\n  width: 15px;\n  height: 15px;\n}\n.ConversationRoot_headerCorner {\n  display: flex;\n  flex: none;\n  align-items: center;\n  margin-left: 8px;\n  margin-right: -16px;\n}\n.ConversationRoot_headerCorner:empty {\n  display: none;\n}\n.ConversationRoot_tabs {\n  grid-column: 1 / -1;\n  position: relative;\n  z-index: 1;\n  display: flex;\n  gap: 16px 20px;\n  width: 100%;\n  min-width: 0;\n  box-sizing: border-box;\n  align-items: flex-start;\n  flex-wrap: wrap;\n  margin-top: 10px;\n  padding-left: 8px;\n}\n@media (max-width: 767px) {\n  html:not([data-platform]) .ConversationRoot_tabs {\n    padding-left: 0;\n  }\n}\n.ConversationRoot_viewTabs {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 32px;\n  min-width: 0;\n  min-height: 25px;\n}\n.ConversationRoot_tab {\n  --dsh-tab-hit-inline: 10px;\n  position: relative;\n  box-sizing: border-box;\n  min-height: 35px;\n  margin: -10px calc(-1 * var(--dsh-tab-hit-inline)) 0;\n  padding: 10px var(--dsh-tab-hit-inline) 9px;\n  border: none;\n  background: transparent;\n  font-size: 13px;\n  line-height: 16px;\n  font-weight: 500;\n  color: var(--dsw-alias-label-tertiary);\n  cursor: pointer;\n}\n.ConversationRoot_tab::after {\n  content: \"\";\n  position: absolute;\n  right: var(--dsh-tab-hit-inline);\n  bottom: -1px;\n  left: var(--dsh-tab-hit-inline);\n  height: 2px;\n  border-radius: 2px;\n  background: transparent;\n}\n.ConversationRoot_tabActive {\n  color: var(--dsw-alias-state-business-primary);\n}\n.ConversationRoot_tabActive::after {\n  background: var(--dsw-alias-state-business-primary);\n}\n.ConversationRoot_viewsMoreAnchor {\n  flex: none;\n}\n.ConversationRoot_viewsMore {\n  width: 22px;\n  height: 22px;\n  margin-top: -3px;\n  padding: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n.ConversationRoot_viewsMoreActive {\n  color: var(--dsw-alias-state-business-primary);\n}\n.ConversationRoot_tabLabel {\n  display: block;\n  max-width: 88px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ConversationRoot_viewsMore[aria-expanded=true] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.ConversationRoot_viewsMoreMenu {\n  width: 288px;\n  max-width: calc(100vw - 24px);\n}\n.ConversationRoot_viewArea {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n}\n.ConversationRoot_widthHandle {\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  z-index: 0;\n  width: min(10px, calc((100% - var(--dsh-chat-content-width)) / 2 - 24px - 24px));\n  cursor: col-resize;\n}\n.ConversationRoot_widthHandle[data-side=left] {\n  right: calc(50% + var(--dsh-chat-content-width) / 2 + 24px);\n}\n.ConversationRoot_widthHandle[data-side=right] {\n  left: calc(50% + var(--dsh-chat-content-width) / 2 + 24px);\n}\n.ConversationRoot_widthHandle::after {\n  content: \"\";\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  width: 2px;\n  border-radius: 2px;\n  background:\n    linear-gradient(\n      to bottom,\n      transparent calc(var(--dsh-width-handle-pointer-y, 50%) - 36px),\n      var(--dsw-alias-scrollbar-bg-l1) calc(var(--dsh-width-handle-pointer-y, 50%) - 8px),\n      var(--dsw-alias-scrollbar-bg-l1) calc(var(--dsh-width-handle-pointer-y, 50%) + 8px),\n      transparent calc(var(--dsh-width-handle-pointer-y, 50%) + 36px));\n  opacity: 0;\n  pointer-events: none;\n}\n.ConversationRoot_widthHandle[data-side=left]::after {\n  right: 4px;\n}\n.ConversationRoot_widthHandle[data-side=right]::after {\n  left: 4px;\n}\n.ConversationRoot_widthHandle[data-dragging]::after {\n  opacity: 1;\n}\n@media (hover: hover) {\n  .ConversationRoot_widthHandle:hover::after {\n    opacity: 1;\n  }\n}\n.ConversationRoot_root:has([data-conversation-composer-overlay]) .ConversationRoot_widthHandle {\n  display: none;\n}\n.ConversationRoot_composerStack {\n  --dsh-composer-stack-gap: 6px;\n  display: flex;\n  flex-direction: column;\n  gap: var(--dsh-composer-stack-gap);\n}\n.ConversationRoot_composerSeat {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  --dsh-composer-text-max-height: 336px;\n}\n.ConversationRoot_root[data-phase=active] {\n  overflow: hidden;\n}\n.ConversationRoot_root[data-phase=active] .ConversationRoot_header {\n  flex: none;\n}\n.ConversationRoot_body {\n  position: relative;\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n  --dsh-chat-content-width: var( --dsh-chat-user-width, clamp(680px, calc(var(--dsh-conversation-column-width, 0px) * 0.64), 920px) );\n  --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);\n  --dsh-composer-side-clearance: 16px;\n  --dsh-composer-dock-inset: 8px;\n}\n.ConversationRoot_embeddedBody {\n  overflow: hidden;\n  --dsh-chat-content-width: min(calc(100% - 32px), 920px);\n  --dsh-composer-card-max-width: min(calc(100% - 16px), 952px);\n  --dsh-composer-side-clearance: 8px;\n  --dsh-composer-dock-inset: 8px;\n}\n.ConversationRoot_scrollBody {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n  margin-right: 2px;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n}\n.ConversationRoot_scrollBody::-webkit-scrollbar-track {\n  margin: 2px;\n}\n.ConversationRoot_root[data-phase=active] .ConversationRoot_viewArea,\n.ConversationRoot_embeddedBody[data-content-phase=active] .ConversationRoot_viewArea {\n  flex: 1 0 auto;\n  min-height: auto;\n}\n.ConversationRoot_root[data-phase=active] .ConversationRoot_composerSeat,\n.ConversationRoot_embeddedBody[data-content-phase=active] .ConversationRoot_composerSeat {\n  position: sticky;\n  bottom: 0;\n  margin-top: auto;\n  z-index: 9;\n  will-change: transform;\n  overflow-anchor: none;\n  background:\n    linear-gradient(\n      180deg,\n      color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,\n      var(--dsw-alias-bg-base) 36px);\n}\n.ConversationRoot_scrollBody:has([data-conversation-composer-overlay]) {\n  position: relative;\n  overflow-x: hidden;\n  overflow-y: auto;\n  scrollbar-gutter: auto;\n}\n.ConversationRoot_scrollBody:has([data-conversation-composer-overlay]) > [data-slot=\"conversation.session\"] > .ConversationRoot_viewArea {\n  flex: 1 1 0;\n  min-height: 0;\n  overflow: hidden;\n}\n.ConversationRoot_scrollBody:has([data-conversation-composer-overlay]) > .ConversationRoot_composerSeat {\n  position: absolute;\n  right: var(--dsh-scrollbar-width);\n  bottom: 0;\n  left: 0;\n}\n.ConversationRoot_composerHero {\n  align-self: center;\n  gap: 8px;\n  padding-bottom: 32px;\n  width: min(calc(var(--dsh-composer-card-max-width) + 2 * var(--dsh-composer-side-clearance)), 100%);\n  z-index: 1;\n}\n.ConversationRoot_heroWorkspaceRow {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  margin-top: 4px;\n  padding: 0 16px 0 20px;\n}\n.ConversationRoot_heroOptions {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n  margin-left: auto;\n}\n.ConversationRoot_heroOptions:empty {\n  display: none;\n}\n.ConversationRoot_root[data-phase=hero] .ConversationRoot_scrollBody,\n.ConversationRoot_embeddedBody[data-content-phase=hero] .ConversationRoot_scrollBody {\n  justify-content: center;\n  overflow-y: auto;\n}\n.ConversationRoot_root[data-phase=settling] .ConversationRoot_composerSeat,\n.ConversationRoot_embeddedBody[data-content-phase=settling] .ConversationRoot_composerSeat {\n  visibility: hidden;\n}\n\n/* user-message.module.css */\n.user_message_bubble {\n  padding: 10px 14px;\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-alias-bg-module-platform);\n  white-space: pre-wrap;\n  line-height: 1.65;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/InputBar.module.css */\n.InputBar_root {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  padding: 0 var(--dsh-composer-side-clearance) 4px;\n}\n.InputBar_dock {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 12px;\n  max-width: 100%;\n  padding-top: 4px;\n}\n.InputBar_root:not(.InputBar_hero) > .InputBar_dock {\n  min-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));\n}\n.InputBar_hero .InputBar_dock:empty {\n  display: none;\n}\n.InputBar_hero {\n  padding: 0 var(--dsh-composer-side-clearance);\n}\n.InputBar_notice {\n  width: 100%;\n  max-width: var(--dsh-composer-card-max-width);\n  margin-bottom: 6px;\n  padding: 4px 8px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n.InputBar_card {\n  box-sizing: border-box;\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  width: 100%;\n  max-width: var(--dsh-composer-card-max-width);\n  padding-top: 8px;\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-panel);\n  background: var(--dsw-specific-input-major);\n  box-shadow: var(--dsw-elevation-soft);\n  font-size: var(--dsh-content-font-size, 14px);\n  line-height: calc(24px + var(--dsh-content-font-delta, 0px));\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n}\n@media (pointer: coarse) {\n  .InputBar_card {\n    font-size: max(16px, var(--dsh-content-font-size, 14px));\n  }\n}\n.InputBar_cardWorkspaceTrigger {\n  --dsw-elevation-stroke-color: transparent;\n  cursor: pointer;\n}\n.InputBar_cardWorkspaceTrigger::after {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  box-sizing: border-box;\n  border: 1px dashed currentColor;\n  border-radius: var(--dsw-radius-panel);\n  color: var(--dsw-alias-border-l4);\n  transition: color 100ms ease;\n  pointer-events: none;\n}\n.InputBar_cardWorkspaceTrigger :disabled {\n  pointer-events: none;\n}\n@media (hover: hover) {\n  .InputBar_cardWorkspaceTrigger:hover::after {\n    color: var(--dsw-alias-state-business-primary);\n  }\n}\n.InputBar_accessory {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 12px 0;\n}\n.InputBar_overlayAnchor {\n  position: absolute;\n  inset: 0 0 auto;\n  height: 0;\n}\n.InputBar_scroll {\n  max-height: var(--dsh-composer-text-max-height);\n  overflow-y: auto;\n  margin-right: 4px;\n}\n.InputBar_scroll::-webkit-scrollbar-track {\n  margin-top: 8px;\n}\n.InputBar_grow {\n  position: relative;\n}\n.InputBar_pending {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  corner-shape: round;\n  background: var(--dsw-alias-state-business-primary);\n  animation: InputBar_input-pending 1s ease-in-out infinite alternate;\n}\n@keyframes InputBar_input-pending {\n  from {\n    opacity: 0.35;\n  }\n  to {\n    opacity: 1;\n  }\n}\n.InputBar_input {\n  box-sizing: border-box;\n  min-height: 36px;\n  padding: 4px 8px 0 14px;\n  font-family: var(--dsw-font-family);\n  font-size: inherit;\n  line-height: inherit;\n  white-space: pre-wrap;\n  word-break: break-word;\n  overflow-wrap: anywhere;\n  outline: none;\n  color: var(--dsw-alias-label-primary);\n  caret-color: var(--dsw-alias-state-business-primary);\n}\n.InputBar_input p {\n  margin: 0;\n}\n.InputBar_input p:last-child::after {\n  content: var(--dsh-composer-hint);\n  color: var(--dsw-alias-label-caption);\n}\n.InputBar_input[data-composer-composing] p:last-child::after {\n  content: none;\n}\n.InputBar_input[data-composer-chip-selected] {\n  caret-color: transparent;\n}\n.InputBar_input[data-composer-composing] + .InputBar_placeholder {\n  visibility: hidden;\n}\n.InputBar_placeholder {\n  position: absolute;\n  inset: 4px 8px auto 14px;\n  color: var(--dsw-alias-label-caption);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  pointer-events: none;\n  user-select: none;\n}\n.InputBar_inputDisabled {\n  color: var(--dsw-alias-label-tertiary);\n  cursor: not-allowed;\n}\n.InputBar_input[aria-haspopup=menu] {\n  cursor: pointer;\n}\n.InputBar_hero .InputBar_input {\n  min-height: 52px;\n}\n.InputBar_hero .InputBar_placeholder {\n  white-space: normal;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n  line-clamp: 2;\n}\n.InputBar_row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 2px 8px 6px;\n  min-width: 0;\n  container-type: inline-size;\n}\n.InputBar_row[data-model-compact] {\n  --dsh-composer-model-text-display: none;\n  --dsh-composer-model-icon-display: block;\n}\n.InputBar_tools,\n.InputBar_modes,\n.InputBar_trailing {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n}\n.InputBar_tools {\n  gap: 12px;\n}\n.InputBar_modes {\n  gap: 12px;\n}\n.InputBar_trailing {\n  flex: none;\n  margin-left: auto;\n  gap: 12px;\n}\n@container (max-width: 560px) {\n  .InputBar_tools,\n  .InputBar_modes,\n  .InputBar_trailing {\n    gap: 8px;\n  }\n}\n.InputBar_add {\n  display: grid;\n  place-items: center;\n  flex: none;\n  width: 28px;\n  height: 28px;\n  border: none;\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--dsw-specific-selector);\n  color: var(--dsw-alias-label-primary);\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .InputBar_add:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover-solid);\n  }\n}\n.InputBar_add:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n.InputBar_select {\n  max-width: 220px;\n  height: 28px;\n  padding: 0 20px 0 8px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  outline: none;\n  background-color: transparent;\n  background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\");\n  background-repeat: no-repeat;\n  background-position: right 4px center;\n  background-size: 12px 12px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  line-height: 20px;\n  font-weight: 500;\n  white-space: nowrap;\n  cursor: pointer;\n  appearance: none;\n}\n@media (hover: hover) {\n  .InputBar_select:hover:not(:disabled) {\n    background-color: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.InputBar_select:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n.InputBar_primary {\n  display: grid;\n  place-items: center;\n  flex: none;\n  width: 34px;\n  height: 34px;\n  border: none;\n  border-radius: 999px;\n  corner-shape: round;\n  background: var(--dsw-alias-button-info-fill);\n  color: var(--dsw-alias-label-on-color);\n  cursor: pointer;\n  transition: background-color 100ms ease;\n  transform: translateY(-2px);\n}\n.InputBar_continueIcon {\n  transform: scale(1.5);\n}\n@media (hover: hover) {\n  .InputBar_primary:hover:not(:disabled) {\n    background: var(--dsw-alias-button-info-hover);\n  }\n}\n.InputBar_primary:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n.InputBar_primary[data-sending]:disabled {\n  opacity: 1;\n  cursor: progress;\n}\n.InputBar_sendingSpinner {\n  animation: InputBar_input-sending 800ms linear infinite;\n}\n@media (prefers-reduced-motion: reduce) {\n  .InputBar_sendingSpinner {\n    animation-duration: 2400ms;\n  }\n}\n@keyframes InputBar_input-sending {\n  to {\n    transform: rotate(360deg);\n  }\n}\n.InputBar_retry {\n  margin-left: 8px;\n  padding: 1px 8px;\n  border: 1px solid currentColor;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n.InputBar_standardControls {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  min-width: 0;\n}\n.InputBar_tools[hidden],\n.InputBar_standardControls[hidden] {\n  display: none;\n}\n.InputBar_trailingActive {\n  flex: 1;\n  margin-left: 0;\n}\n.InputBar_activity {\n  display: flex;\n  align-items: center;\n  flex: none;\n}\n.InputBar_activity:empty {\n  display: none;\n}\n.InputBar_activityExpanded {\n  flex: 1;\n  min-width: 0;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/TodoPanel.module.css */\n.TodoPanel_root {\n  box-sizing: border-box;\n  flex: none;\n  overflow: hidden;\n  margin: 0 auto;\n  width: calc(100% - var(--dsh-composer-side-clearance) - var(--dsh-composer-side-clearance) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset));\n  max-width: calc(var(--dsh-composer-card-max-width) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset));\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);\n  border-radius: var(--dsw-radius-lg);\n  background: var(--dsw-specific-menu);\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\n  box-shadow: var(--dsw-elevation-panel);\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n}\n.TodoPanel_body {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 6px 12px;\n}\n.TodoPanel_header {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n  padding: 0;\n  border: none;\n  background: transparent;\n  text-align: left;\n  cursor: pointer;\n}\n.TodoPanel_lead {\n  display: grid;\n  flex: none;\n  place-items: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n.TodoPanel_title {\n  flex: none;\n  font-size: 13px;\n  line-height: 24px;\n  font-weight: 500;\n  color: var(--dsw-alias-label-primary);\n}\n.TodoPanel_progress {\n  flex: 1 1 auto;\n  min-width: 0;\n  overflow: hidden;\n  font-size: 13px;\n  line-height: 20px;\n  font-weight: 400;\n  color: var(--dsw-alias-label-tertiary);\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.TodoPanel_chevron {\n  display: grid;\n  flex: none;\n  place-items: center;\n  color: var(--dsw-alias-label-tertiary);\n}\n.TodoPanel_list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  max-height: 180px;\n  overflow-y: auto;\n}\n.TodoPanel_item {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-secondary);\n}\n.TodoPanel_glyph {\n  display: grid;\n  flex: none;\n  place-items: center;\n  width: 16px;\n  height: 16px;\n}\n.TodoPanel_content {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/WorktreeToggle.module.css */\n.WorktreeToggle_root {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  gap: 2px;\n  min-width: 0;\n}\n.WorktreeToggle_toggle,\n.WorktreeToggle_base,\n.WorktreeToggle_current {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  height: 28px;\n  padding: 0 8px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 20px;\n  white-space: nowrap;\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .WorktreeToggle_toggle:hover:not([data-disabled]),\n  .WorktreeToggle_base:hover:not(:disabled) {\n    background: var(--dsw-alias-interactive-bg-hover);\n  }\n}\n.WorktreeToggle_toggle[data-disabled] {\n  color: var(--dsw-alias-label-dimmed);\n  cursor: default;\n}\n.WorktreeToggle_base {\n  gap: 4px;\n  max-width: 200px;\n  padding-right: 4px;\n}\n.WorktreeToggle_current {\n  box-sizing: content-box;\n  max-width: 200px;\n  font-family: inherit;\n}\n.WorktreeToggle_current svg {\n  flex: none;\n}\n.WorktreeToggle_base:focus-visible,\n.WorktreeToggle_current:focus-visible,\n.WorktreeToggle_toggle:has(.WorktreeToggle_checkbox:focus-visible) {\n  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: 2px;\n}\n.WorktreeToggle_base:disabled {\n  cursor: progress;\n}\n.WorktreeToggle_checkbox {\n  flex: none;\n  width: 14px;\n  height: 14px;\n  margin: 0;\n  accent-color: var(--dsw-alias-brand-primary);\n  cursor: inherit;\n}\n.WorktreeToggle_checkbox:focus-visible {\n  outline: none;\n}\n.WorktreeToggle_baseLabel {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.WorktreeToggle_chevron {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  transition: transform 120ms ease;\n}\n.WorktreeToggle_chevronOpen {\n  transform: rotate(180deg);\n}\n.WorktreeToggle_option {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n.WorktreeToggle_optionName {\n  min-width: 0;\n  overflow: hidden;\n  font-family: var(--ds-font-family-code);\n  font-size: 12px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.WorktreeToggle_optionNote {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n}\n@media (max-width: 600px) {\n  .WorktreeToggle_root {\n    flex-direction: column;\n    align-items: flex-end;\n    gap: 0;\n  }\n  .WorktreeToggle_base,\n  .WorktreeToggle_current {\n    max-width: 120px;\n  }\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.module.css */\n.MenuView_menu {\n  position: absolute;\n  bottom: calc(100% + 4px);\n  left: 0;\n  right: 0;\n  z-index: 100;\n  box-sizing: border-box;\n  max-height: 400px;\n  overflow: hidden;\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n  --dsh-scrollbar-width: 6px;\n  --dsh-scrollbar-thumb-border: 2px;\n  --dsh-scrollbar-track-margin: 12px;\n  padding: 4px;\n  display: flex;\n  flex-direction: column;\n  border: 0;\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);\n  box-shadow: var(--dsw-elevation-prominent);\n}\n.MenuView_menu[data-overflow-below]::after {\n  content: \"\";\n  position: absolute;\n  right: 14px;\n  bottom: 4px;\n  left: 4px;\n  height: 16px;\n  background:\n    linear-gradient(\n      to bottom,\n      transparent,\n      var(--dsw-specific-menu));\n  pointer-events: none;\n}\n.MenuView_viewport {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  overflow-y: auto;\n}\n.MenuView_item {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-height: 34px;\n  padding: 6px 8px;\n  border: none;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  cursor: pointer;\n  font-size: 13px;\n  line-height: 20px;\n  color: var(--dsw-alias-label-primary);\n  text-align: left;\n}\n.MenuView_item.MenuView_active {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n.MenuView_sectionTitle {\n  flex: none;\n  min-height: 23px;\n  padding: 5px 8px 2px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 16px;\n}\n.MenuView_sectionTitle:not(:first-child) {\n  margin-top: 3px;\n}\n.MenuView_itemIcon {\n  display: inline-flex;\n  flex: none;\n  width: 14px;\n  height: 14px;\n  align-items: center;\n  justify-content: center;\n  color: var(--dsw-alias-menu-icon);\n}\n.MenuView_itemIcon svg {\n  width: 14px;\n  height: 14px;\n}\n.MenuView_itemName {\n  flex: none;\n  max-width: 40%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.MenuView_itemAlias {\n  flex: none;\n  max-width: 20%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n.MenuView_itemDescription {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  text-align: right;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n}\n.MenuView_trailing {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  margin-left: auto;\n}\n.MenuView_drillHintText {\n  display: none;\n  color: var(--dsw-alias-label-caption);\n  font-size: 10px;\n  line-height: 16px;\n  white-space: nowrap;\n}\n.MenuView_drillHint {\n  display: none;\n  padding: 0 4px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-caption);\n  font-family: inherit;\n  font-size: 10px;\n  line-height: 16px;\n}\n.MenuView_item.MenuView_active .MenuView_drillHintText,\n.MenuView_item.MenuView_active .MenuView_drillHint {\n  display: inline-flex;\n}\n.MenuView_drill {\n  flex: none;\n  display: inline-grid;\n  place-items: center;\n  width: 18px;\n  height: 18px;\n  border-radius: var(--dsw-radius-xs);\n  color: var(--dsw-alias-menu-icon);\n}\n@media (hover: hover) {\n  .MenuView_drill:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.MenuView_groupTitle {\n  padding: 6px 8px;\n  font-size: 11px;\n  line-height: 15px;\n  color: var(--dsw-alias-label-tertiary);\n}\n.MenuView_skeletonRow {\n  display: flex;\n  align-items: center;\n  box-sizing: border-box;\n  min-height: 34px;\n  padding: 6px 8px;\n}\n.MenuView_skeletonBar {\n  height: 18px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-bg-skeleton);\n  animation: MenuView_dsh-menu-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;\n}\n@keyframes MenuView_dsh-menu-skeleton {\n  0% {\n    opacity: 1;\n  }\n  40% {\n    opacity: 0.6;\n  }\n  80%, 100% {\n    opacity: 1;\n  }\n}\n.MenuView_crumbs {\n  flex: none;\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 2px;\n  padding: 3px 3px 5px;\n  margin-bottom: 2px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\n}\n.MenuView_crumb {\n  flex: 0 1 auto;\n  max-width: 40%;\n  overflow: hidden;\n  padding: 2px 5px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  cursor: pointer;\n  font-family: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n@media (hover: hover) {\n  .MenuView_crumb:hover {\n    background: var(--dsw-alias-interactive-bg-hover);\n    color: var(--dsw-alias-label-primary);\n  }\n}\n.MenuView_crumbCurrent {\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  cursor: default;\n}\n@media (hover: hover) {\n  .MenuView_crumbCurrent:hover {\n    background: transparent;\n    color: var(--dsw-alias-label-primary);\n    cursor: default;\n  }\n}\n.MenuView_crumbSeparator {\n  flex: none;\n  display: inline-flex;\n  color: var(--dsw-alias-menu-icon);\n}\n\n/* ../node_modules/@deepseek-ai/dsh-client-ui-jobs/src/client/JobListAction.module.css */\n.JobListAction_trigger {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-height: 28px;\n  padding: 3px 2px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n  line-height: 18px;\n  cursor: pointer;\n}\n.JobListAction_trigger:focus-visible {\n  color: var(--dsw-alias-label-secondary);\n}\n@media (hover: hover) {\n  .JobListAction_trigger:hover {\n    color: var(--dsw-alias-label-secondary);\n  }\n}\n.JobListAction_activitySlot {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 14px;\n  height: 14px;\n}\n.JobListAction_trigger .JobListAction_compactIcon {\n  display: none;\n}\n@container (max-width: 460px) {\n  .JobListAction_trigger .JobListAction_compactIcon {\n    display: block;\n  }\n  .JobListAction_trigger .JobListAction_textModeActivity {\n    display: none;\n  }\n  .JobListAction_trigger .JobListAction_count {\n    display: none;\n  }\n  .JobListAction_trigger {\n    box-sizing: border-box;\n    width: 28px;\n    height: 28px;\n    padding: 0;\n    justify-content: center;\n    color: var(--dsw-alias-label-secondary);\n  }\n  .JobListAction_trigger .JobListAction_activitySlot,\n  .JobListAction_trigger .JobListAction_activitySlot > svg {\n    width: 15px;\n    height: 15px;\n  }\n  .JobListAction_trigger:focus-visible {\n    color: var(--dsw-alias-label-secondary);\n  }\n  .JobListAction_trigger:active {\n    background: var(--dsw-alias-interactive-bg-active);\n  }\n  @media (hover: hover) {\n    .JobListAction_trigger:hover {\n      color: var(--dsw-alias-label-secondary);\n      background: var(--dsw-alias-interactive-bg-hover);\n    }\n  }\n}\n.JobListAction_menu {\n  position: fixed;\n  z-index: 100;\n  box-sizing: border-box;\n  display: flex;\n  flex-direction: column;\n  width: 500px;\n  max-width: min(560px, calc(100vw - 32px));\n  max-height: min(480px, calc(100dvh - 140px));\n  overflow: hidden;\n  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);\n  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);\n  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);\n  box-shadow: var(--dsw-elevation-prominent);\n  position-area: none;\n  top: max(12px, calc(anchor(bottom) + 5px));\n  bottom: 12px;\n  left: max(12px, anchor(left));\n  right: 12px;\n  position-try-fallbacks:\n    --dsh-jobs-window,\n    --dsh-jobs-opposite,\n    --dsh-jobs-wide-opposite,\n    --dsh-jobs-tall,\n    --dsh-jobs-viewport;\n  align-self: start;\n  justify-self: start;\n  height: fit-content;\n  min-height: 0;\n  margin: 0;\n}\n.JobListAction_menuBody {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  min-height: 0;\n  margin: 0;\n  padding: 4px;\n  overflow: auto;\n  list-style: none;\n}\n.JobListAction_sectionHeader {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  margin: 4px 4px 1px;\n  padding: 4px 0 3px;\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n.JobListAction_sectionHeader:first-child {\n  margin-top: 0;\n  border-top: 0;\n}\n.JobListAction_sectionToggle,\n.JobListAction_sectionClear {\n  display: inline-flex;\n  gap: 3px;\n  align-items: center;\n  padding: 2px 4px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n  cursor: pointer;\n}\n.JobListAction_sectionToggle:focus-visible,\n.JobListAction_sectionClear:focus-visible {\n  background: var(--dsw-alias-fill-l1);\n  color: var(--dsw-alias-label-secondary);\n}\n@media (hover: hover) {\n  .JobListAction_sectionToggle:hover,\n  .JobListAction_sectionClear:hover {\n    background: var(--dsw-alias-fill-l1);\n    color: var(--dsw-alias-label-secondary);\n  }\n}\n.JobListAction_sectionChevron {\n  transform: rotate(-90deg);\n  transition: transform 120ms ease;\n}\n.JobListAction_sectionChevronOpen {\n  transform: none;\n}\n.JobListAction_item {\n  display: flex;\n  flex-direction: column;\n}\n.JobListAction_rowLine {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n.JobListAction_rowLineLive {\n  padding: 4px 8px 4px 2px;\n  border-radius: var(--dsw-radius-md);\n  background: var(--dsw-alias-fill-l2);\n}\n@media (hover: hover) {\n  .JobListAction_rowLineLive:hover {\n    background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent);\n  }\n}\n.JobListAction_rowLineLive .JobListAction_kind {\n  background: var(--dsw-specific-menu);\n}\n.JobListAction_rowLine .JobListAction_row {\n  flex: 1;\n  min-width: 0;\n}\n@media (hover: hover) {\n  .JobListAction_rowLineLive .JobListAction_row:hover {\n    background: transparent;\n  }\n}\n.JobListAction_rowLineLive .JobListAction_row {\n  border-radius: var(--dsw-radius-sm);\n}\n.JobListAction_rowLineLive .JobListAction_row:focus-visible {\n  background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);\n}\n.JobListAction_chevronBox {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  align-self: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-specific-menu);\n}\n.JobListAction_stop {\n  display: inline-flex;\n  flex: none;\n  align-items: center;\n  align-self: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm);\n  background: var(--dsw-specific-menu);\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n}\n.JobListAction_stop:focus-visible {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);\n  color: var(--dsw-alias-state-error-primary);\n}\n@media (hover: hover) {\n  .JobListAction_stop:hover {\n    border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);\n    color: var(--dsw-alias-state-error-primary);\n  }\n}\n.JobListAction_stopArmed,\n.JobListAction_stopArmed:focus-visible {\n  gap: 4px;\n  width: auto;\n  padding: 0 7px;\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);\n  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);\n  color: var(--dsw-alias-state-error-primary);\n}\n@media (hover: hover) {\n  .JobListAction_stopArmed:hover {\n    gap: 4px;\n    width: auto;\n    padding: 0 7px;\n    border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);\n    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);\n    color: var(--dsw-alias-state-error-primary);\n  }\n}\n.JobListAction_stopLabel {\n  font-size: 11px;\n  line-height: 18px;\n  white-space: nowrap;\n}\n.JobListAction_stopFailed {\n  color: var(--dsw-alias-state-error-primary);\n}\n.JobListAction_row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 28px;\n  padding: 4px 7px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-size: 12px;\n  line-height: 17px;\n  text-align: left;\n  cursor: pointer;\n}\n.JobListAction_row:focus-visible {\n  background: var(--dsw-alias-fill-l1);\n}\n@media (hover: hover) {\n  .JobListAction_row:hover {\n    background: var(--dsw-alias-fill-l1);\n  }\n}\n.JobListAction_rowStatic {\n  cursor: default;\n}\n@media (hover: hover) {\n  .JobListAction_rowStatic:hover {\n    background: transparent;\n  }\n}\n.JobListAction_rowSettled {\n  color: var(--dsw-alias-label-tertiary);\n}\n.JobListAction_row .JobListAction_rowDot {\n  flex: none;\n}\n.JobListAction_main {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n.JobListAction_primary {\n  display: flex;\n  align-items: baseline;\n  gap: 8px;\n  min-width: 0;\n}\n.JobListAction_secondary {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n.JobListAction_kind {\n  flex: none;\n  padding: 0 5px;\n  border-radius: var(--dsw-radius-xs);\n  background: var(--dsw-alias-fill-l2);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 10px;\n  line-height: 16px;\n}\n.JobListAction_label {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  font-family: var(--dsw-font-mono);\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.JobListAction_status {\n  flex: none;\n  max-width: 60%;\n  overflow: hidden;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 10px;\n  line-height: 16px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.JobListAction_duration {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n}\n.JobListAction_chevron {\n  flex: none;\n  color: var(--dsw-alias-label-tertiary);\n}\n.JobListAction_chevronOpen {\n  transform: rotate(180deg);\n}\n.JobListAction_panel {\n  margin: 0 8px 8px;\n  --dsl-terminal-command-whitespace: pre-wrap;\n  --dsl-terminal-line-whitespace: pre-wrap;\n  --dsl-terminal-output-max-height: 288px;\n}\n.JobListAction_panel [data-terminal] {\n  --dsl-terminal-gutter: 12px;\n}\n.JobListAction_notice {\n  margin: 0 8px 6px;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11px;\n  line-height: 16px;\n}\n.JobListAction_noticeError {\n  color: var(--dsw-alias-state-error-primary);\n}\n@position-try --dsh-jobs-window {\n  position-area: none;\n  top: max(12px, calc(anchor(bottom) + 5px));\n  bottom: 12px;\n  left: 12px;\n  right: 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: safe end;\n}\n@position-try --dsh-jobs-opposite {\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: max(12px, calc(anchor(top) + 5px));\n  align-self: end;\n}\n@position-try --dsh-jobs-wide-opposite {\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: max(12px, calc(anchor(top) + 5px));\n  left: 12px;\n  right: 12px;\n  align-self: end;\n  justify-self: safe end;\n}\n@position-try --dsh-jobs-tall {\n  position-area: none;\n  top: max(12px, var(--dsh-frame-overlay-top, 12px));\n  bottom: 12px;\n  left: max(12px, anchor(left));\n  right: 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: start;\n}\n@position-try --dsh-jobs-viewport {\n  position-area: none;\n  inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;\n  margin: 0;\n  align-self: safe start;\n  justify-self: safe end;\n}\n";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -7047,9 +7047,9 @@ function planOpenIn(state, mint, intent, destination) {
 }
 function counting(from) {
   let counter = from;
-  const mint = ((prefix2) => {
+  const mint = ((prefix3) => {
     counter += 1;
-    return `${prefix2}${counter}`;
+    return `${prefix3}${counter}`;
   });
   return { mint, used: () => counter };
 }
@@ -7672,6 +7672,7 @@ function AgyPendingReviewCard({
   disabled,
   t
 }) {
+  const tabsId = (0, import_react18.useId)();
   const [selectedPath, setSelectedPath] = (0, import_react18.useState)("");
   const [reviseOpen, setReviseOpen] = (0, import_react18.useState)(false);
   const [feedback, setFeedback] = (0, import_react18.useState)("");
@@ -7752,28 +7753,36 @@ function AgyPendingReviewCard({
           )
         ] })
       ] }),
-      artifacts.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("div", { className: "dchat-agy-review-tabs", role: "tablist", "aria-label": t("agy.reviewDocuments"), children: artifacts.map((item) => {
-        const selected = item.path === active.path;
-        return /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(
-          "button",
-          {
-            type: "button",
-            role: "tab",
-            "aria-selected": selected,
-            className: "dchat-agy-review-tab",
-            onClick: () => setSelectedPath(item.path),
-            children: item.name
-          },
-          item.path
-        );
-      }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "dchat-agy-review-summary", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "dchat-agy-review-title-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("h4", { className: "dchat-agy-review-title", children: info.title }),
-          info.title !== active.name && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("span", { className: "dchat-agy-review-file", children: active.name })
-        ] }),
-        (info.summary || info.subtitle) && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("p", { className: "dchat-agy-review-desc", children: info.summary || info.subtitle })
-      ] }),
+      artifacts.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("div", { className: "dchat-agy-review-tabs", children: /* @__PURE__ */ (0, import_jsx_runtime22.jsx)(
+        import_dsh_client_ui_primitives19.SegmentedTabs,
+        {
+          label: t("agy.reviewDocuments"),
+          value: active.path,
+          onChange: setSelectedPath,
+          items: artifacts.map((item, index2) => ({
+            value: item.path,
+            label: item.name,
+            id: tabsId + "-tab-" + index2,
+            panelId: tabsId + "-panel"
+          }))
+        }
+      ) }),
+      /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)(
+        "div",
+        {
+          className: "dchat-agy-review-summary",
+          id: tabsId + "-panel",
+          role: artifacts.length > 1 ? "tabpanel" : void 0,
+          "aria-labelledby": artifacts.length > 1 ? tabsId + "-tab-" + artifacts.indexOf(active) : void 0,
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "dchat-agy-review-title-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("h4", { className: "dchat-agy-review-title", children: info.title }),
+              info.title !== active.name && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("span", { className: "dchat-agy-review-file", children: active.name })
+            ] }),
+            (info.summary || info.subtitle) && /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("p", { className: "dchat-agy-review-desc", children: info.summary || info.subtitle })
+          ]
+        }
+      ),
       /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "dchat-agy-review-footer", children: [
         /* @__PURE__ */ (0, import_jsx_runtime22.jsx)("div", { className: "dchat-agy-review-feedback", role: error ? "alert" : "status", children: error }),
         /* @__PURE__ */ (0, import_jsx_runtime22.jsxs)("div", { className: "dchat-agy-review-actions", children: [
@@ -9295,15 +9304,19 @@ var PreviewErrorBoundary = class extends import_react19.default.Component {
     return this.props.children;
   }
 };
-function WorkspaceFiles({ target, selected, controller, getTriggerProps, openIn, t }) {
+function WorkspaceFiles({ target, selected, location, controller, getTriggerProps, openIn, t }) {
   const [revision, refresh] = (0, import_react19.useState)(0);
   const [expanded, setExpanded] = (0, import_react19.useState)(() => /* @__PURE__ */ new Set());
+  (0, import_react19.useLayoutEffect)(() => {
+    if (location) setExpanded((previous) => /* @__PURE__ */ new Set([...previous, ...location.folders]));
+  }, [location]);
   const id = target?.id;
   if (!id || !target.cwd) return /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("p", { className: "dchat-preview-status", role: "status", children: t("files.noWorkspace") });
   const files = {
     id,
     revision,
     expanded,
+    location,
     visible: !selected,
     t,
     trigger(entry) {
@@ -9355,6 +9368,7 @@ function WorkspaceFiles({ target, selected, controller, getTriggerProps, openIn,
 }
 function WorkspaceDirectory({ files, path }) {
   const { id, revision, expanded, visible, t } = files;
+  const located = (0, import_react19.useRef)(null);
   const [read, setRead] = (0, import_react19.useState)(null);
   const result = read?.revision === revision ? read.value : null;
   (0, import_react19.useEffect)(() => {
@@ -9374,6 +9388,9 @@ function WorkspaceDirectory({ files, path }) {
     }).then(settle, () => settle({ error: "files.failed" }));
     return () => request3.abort();
   }, [id, path, revision, visible, result]);
+  (0, import_react19.useLayoutEffect)(() => {
+    if (visible && files.location && located.current) located.current.scrollIntoView({ block: "nearest" });
+  }, [result, visible, files.location]);
   if (!result) return /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("p", { className: "dchat-files-note", role: "status", children: [
     /* @__PURE__ */ (0, import_jsx_runtime23.jsx)(import_dsh_client_ui_primitives20.StateDot, { state: "ongoing" }),
     t("files.loading")
@@ -9382,8 +9399,8 @@ function WorkspaceDirectory({ files, path }) {
   if (!result.entries.length) return /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("p", { className: "dchat-files-note", role: "status", children: t("files.empty") });
   return /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)(import_jsx_runtime23.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime23.jsx)("ul", { className: "dchat-files-list", children: result.entries.map((entry) => {
-      const open = entry.directory && expanded.has(entry.path);
-      const activate = () => entry.directory ? files.toggle(entry.path) : files.open(entry.path);
+      const open = entry.directory && expanded.has(entry.path.replaceAll("\\", "/"));
+      const activate = () => entry.directory ? files.toggle(entry.path.replaceAll("\\", "/")) : files.open(entry.path);
       return /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)("li", { className: "dchat-files-entry", children: [
         /* @__PURE__ */ (0, import_jsx_runtime23.jsxs)(
           "button",
@@ -9391,6 +9408,8 @@ function WorkspaceDirectory({ files, path }) {
             type: "button",
             className: "dchat-files-row",
             title: entry.path,
+            ref: entry.path.replaceAll("\\", "/") === files.location?.path ? located : void 0,
+            "aria-current": entry.path.replaceAll("\\", "/") === files.location?.path ? "location" : void 0,
             "aria-expanded": entry.directory ? open : void 0,
             ...files.trigger(entry),
             onClick: activate,
@@ -9599,17 +9618,90 @@ var filesCopy = {
   }
 };
 
-// workspace-diff-view.mjs
-function createWorkspaceDiffController() {
+// workspace-sidebar-storage.mjs
+var prefix = "dsh-direct-chat.sidebar.v1";
+function readSidebarValue(scope, type, storage = () => globalThis.localStorage) {
+  if (!scope) return void 0;
+  try {
+    const value = storage()?.getItem(`${prefix}.${type}.${scope}`);
+    if (value != null) return JSON.parse(value);
+  } catch {
+  }
+}
+function writeSidebarValue(scope, type, value, storage = () => globalThis.localStorage) {
+  if (!scope) return;
+  try {
+    storage()?.setItem(`${prefix}.${type}.${scope}`, JSON.stringify(value));
+  } catch {
+  }
+}
+function workspaceTerminalIds(tabs) {
+  return Object.values(tabs ?? {}).flatMap((tab) => tab.kind === "terminal" ? [tab.contentId] : []);
+}
+function terminalsToRestore(terminals, tabs, alreadySeen = []) {
+  const known = /* @__PURE__ */ new Set([...workspaceTerminalIds(tabs), ...alreadySeen]);
+  return terminals.filter((terminal) => {
+    if (typeof terminal?.id !== "string" || !terminal.id || known.has(terminal.id)) return false;
+    known.add(terminal.id);
+    return true;
+  });
+}
+function createWorkspaceTabDetails(scope) {
+  const saved3 = readSidebarValue(scope, "details");
+  let details = saved3 && typeof saved3 === "object" && !Array.isArray(saved3) ? saved3 : {};
   const listeners = /* @__PURE__ */ new Set();
+  const publish = (next) => {
+    details = next;
+    writeSidebarValue(scope, "details", details);
+    for (const listener of listeners) listener();
+  };
+  return {
+    getSnapshot: () => details,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    prune(tabs) {
+      const retained = Object.entries(details).filter(([id]) => tabs[id]);
+      if (retained.length !== Object.keys(details).length) publish(Object.fromEntries(retained));
+    },
+    update(tabId2, patch) {
+      const previous = details[tabId2] ?? {};
+      if (Object.entries(patch).every(([name, value]) => previous[name] === value)) return;
+      publish({ ...details, [tabId2]: { ...previous, ...patch } });
+    }
+  };
+}
+
+// workspace-diff-view.mjs
+function createWorkspaceDiffController(storage) {
+  const visibility = /* @__PURE__ */ new Map();
+  const listeners = /* @__PURE__ */ new Set();
+  const workspaces = /* @__PURE__ */ new Map();
+  const views = /* @__PURE__ */ new Map();
   let snapshot = { open: false, view: "changes", target: null, file: null, layoutSeat: false };
   const publish = (next) => {
     snapshot = next;
     for (const listener of listeners) listener();
   };
-  const toggle = (view) => publish({ ...snapshot, view, open: !snapshot.open || snapshot.view !== view });
+  const readVisibility = (target) => {
+    if (!target?.id) return void 0;
+    const key = workspaceSessionKey(target);
+    return visibility.get(key) ?? readSidebarValue(key, "open", storage);
+  };
+  const setVisibility = (next) => {
+    if (next.target?.id) {
+      const key = workspaceSessionKey(next.target);
+      views.set(key, next.view);
+      visibility.set(key, next.open);
+      writeSidebarValue(key, "open", next.open, storage);
+    }
+    publish(next);
+  };
+  const toggle = (view) => setVisibility({ ...snapshot, view, open: !snapshot.open || snapshot.view !== view });
   return {
     getSnapshot: () => snapshot,
+    knownCwd: (id) => workspaces.get(id),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -9618,24 +9710,24 @@ function createWorkspaceDiffController() {
       toggle("changes");
     },
     openGuide() {
-      publish({ ...snapshot, view: "guide", open: true, file: null });
+      setVisibility({ ...snapshot, view: "guide", open: true, file: null });
     },
     toggleFiles() {
       const open = !snapshot.open || snapshot.view !== "files" || Boolean(snapshot.file);
-      publish({ ...snapshot, view: "files", open, file: null });
+      setVisibility({ ...snapshot, view: "files", open, file: null });
     },
     browseFiles() {
-      publish({ ...snapshot, view: "files", open: true, file: null });
+      setVisibility({ ...snapshot, view: "files", open: true, file: null });
     },
     openFile(id, requested) {
       const target = snapshot.target;
       if (!id || target?.id !== id || typeof requested?.path !== "string" || !requested.path) return;
-      publish({ ...snapshot, view: "files", open: true, file: { id, cwd: target.cwd, requested } });
+      setVisibility({ ...snapshot, view: "files", open: true, file: { id, cwd: target.cwd, requested } });
     },
     openPlan(id, plan) {
       const target = snapshot.target;
       if (!id || target?.id !== id || typeof plan?.markdown !== "string" || !plan.markdown.trim()) return;
-      publish({
+      setVisibility({
         ...snapshot,
         view: "plan",
         open: true,
@@ -9651,7 +9743,12 @@ function createWorkspaceDiffController() {
       });
     },
     close() {
-      if (snapshot.open) publish({ ...snapshot, open: false });
+      if (snapshot.open) setVisibility({ ...snapshot, open: false });
+    },
+    revealRestoredTerminals(key) {
+      const target = snapshot.target;
+      if (snapshot.open || !target?.id || workspaceSessionKey(target) !== key || readVisibility(target) === false) return;
+      setVisibility({ ...snapshot, open: true, view: "guide", file: null });
     },
     addReviewToInput(target, format) {
       return target === snapshot.target && target?.addReviewToInput?.(format) === true;
@@ -9661,9 +9758,18 @@ function createWorkspaceDiffController() {
     },
     bindTarget(target) {
       const file = snapshot.file;
-      publish({ ...snapshot, target, file: file?.id === target?.id && file?.cwd === target?.cwd ? file : null });
+      const savedVisibility = readVisibility(target);
+      const scope = target?.id ? workspaceSessionKey(target) : void 0;
+      if (scope) workspaces.set(target.id, target.cwd);
+      publish({
+        ...snapshot,
+        open: savedVisibility === true,
+        view: views.get(scope) ?? "changes",
+        target,
+        file: file?.id === target?.id && file?.cwd === target?.cwd ? file : null
+      });
       return () => {
-        if (snapshot.target === target) publish({ ...snapshot, target: null });
+        if (snapshot.target === target) publish({ ...snapshot, open: false, target: null });
       };
     }
   };
@@ -9675,13 +9781,270 @@ function appendReviewQuote(draft, format) {
   return draft + separator + format(last + 1);
 }
 function workspaceSessionKey(target) {
-  return JSON.stringify([target?.id, target?.cwd]);
+  return "direct-chat:" + JSON.stringify([target?.id, target?.cwd]);
 }
 function workspaceTabMenuGroup(surface2, paneId2, tabId2) {
   const tabs = surface2?.layout.nodes[paneId2]?.tabs;
   const index2 = tabs?.indexOf(tabId2) ?? -1;
   if (index2 < 0) return null;
   return { others: tabs.filter((id) => id !== tabId2), right: tabs.slice(index2 + 1) };
+}
+function workspaceFileLocation(cwd, path) {
+  if (!cwd || !path) return null;
+  const root = cwd.replaceAll("\\", "/").replace(/\/+$/, "");
+  let relative = path.replaceAll("\\", "/");
+  if (/^(?:\/|[a-z]:\/)/i.test(relative)) {
+    const prefix3 = root + "/";
+    const windows = /^[a-z]:|^\/\//i.test(root);
+    if (!(windows ? relative.toLowerCase().startsWith(prefix3.toLowerCase()) : relative.startsWith(prefix3))) return null;
+    relative = relative.slice(prefix3.length);
+  }
+  const parts = [];
+  for (const part of relative.split("/")) {
+    if (part === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+    } else if (part && part !== ".") parts.push(part);
+  }
+  if (!parts.length) return null;
+  return { path: parts.join("/"), folders: parts.slice(1).map((_, index2) => parts.slice(0, index2 + 1).join("/")) };
+}
+
+// terminal-session.mjs
+function terminalUrl(sessionId) {
+  return `/api/direct-chat/sessions/${encodeURIComponent(sessionId)}/terminal`;
+}
+function newTerminalIdentity() {
+  return globalThis.crypto?.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2);
+}
+function postTerminal(sessionId, payload) {
+  return fetch(terminalUrl(sessionId), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(payload)
+  });
+}
+async function createTerminal(sessionId, termId) {
+  const response = await postTerminal(sessionId, { action: "create", termId });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+  return result.terminal;
+}
+async function listTerminals(sessionId, signal) {
+  const response = await fetch(`${terminalUrl(sessionId)}?list=1`, { credentials: "same-origin", signal });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const { terminals } = await response.json();
+  return terminals;
+}
+function createPtyTerminalModel(sessionId, termId, initialCwd, onTitle) {
+  const listeners = /* @__PURE__ */ new Set();
+  const pendingFrames = [];
+  let revision = 0;
+  let renderPending = false;
+  let attachment = null;
+  let state = {
+    phase: "connecting",
+    writable: false,
+    environment: {
+      cwd: initialCwd || "~",
+      maxInputBytes: 65536,
+      maxCols: 500,
+      maxRows: 200,
+      scrollback: 1e3
+    },
+    info: void 0,
+    render: void 0
+  };
+  const patch = (next) => {
+    state = { ...state, ...next };
+    for (const listener of listeners) listener();
+  };
+  const renderNext = (changes) => {
+    if (!renderPending && pendingFrames.length) {
+      renderPending = true;
+      patch({ ...changes, render: { revision: ++revision, frame: pendingFrames.shift() } });
+    } else if (changes) {
+      patch(changes);
+    }
+  };
+  const disconnect = () => {
+    const current = attachment;
+    attachment = null;
+    current?.source.close();
+  };
+  const connect = () => {
+    if (!sessionId) return;
+    disconnect();
+    pendingFrames.length = 0;
+    renderPending = false;
+    patch({ phase: "connecting", writable: false, issue: void 0, error: void 0, render: void 0 });
+    const id = newTerminalIdentity();
+    const query = new URLSearchParams({ termId, attach: "1", attachmentId: id });
+    const source2 = new EventSource(`${terminalUrl(sessionId)}?${query}`);
+    const current = { id, source: source2, writes: Promise.resolve(), resize: null };
+    attachment = current;
+    source2.onmessage = ({ data }) => {
+      if (attachment !== current) return;
+      let frame;
+      try {
+        frame = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (frame.type === "missing") {
+        disconnect();
+        pendingFrames.length = 0;
+        renderPending = false;
+        patch({ phase: "failed", writable: false, issue: "missingTerminal", info: void 0, render: void 0 });
+        return;
+      }
+      if (frame.type === "output") {
+        const pending = pendingFrames.at(-1);
+        if (pending?.type === "output") pending.data += frame.data || "";
+        else pendingFrames.push({ type: "output", data: frame.data || "" });
+        renderNext();
+        return;
+      }
+      if (frame.type !== "snapshot" && frame.type !== "state" || !frame.info) return;
+      const info = frame.info;
+      if (info.title) onTitle?.(info.title);
+      const changes = {
+        phase: "connected",
+        writable: info.state === "running" && info.controllerId === id,
+        info
+      };
+      if (frame.type === "snapshot") {
+        changes.environment = frame.environment ?? state.environment;
+        pendingFrames.push({ type: "snapshot", screen: frame.screen || "", info });
+        renderNext(changes);
+      } else {
+        patch(changes);
+      }
+    };
+    source2.onerror = () => {
+      if (attachment !== current) return;
+      disconnect();
+      patch({ phase: state.info?.state === "exited" ? "closed" : "disconnected", writable: false });
+    };
+  };
+  const post = (payload, current) => {
+    current.writes = current.writes.then(async () => {
+      if (attachment !== current || !state.writable) return;
+      try {
+        const response = await postTerminal(sessionId, { termId, attachmentId: current.id, ...payload });
+        if (attachment !== current) return;
+        if (response.status === 409) patch({ writable: false });
+        else if (!response.ok) patch({ phase: "failed", writable: false, error: `HTTP ${response.status}` });
+      } catch {
+        if (attachment === current) patch({ phase: "disconnected", writable: false });
+      }
+    });
+  };
+  return {
+    getSnapshot: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    mount() {
+      connect();
+      return disconnect;
+    },
+    connect,
+    refresh: connect,
+    write(data) {
+      if (attachment && state.writable && data) post({ action: "write", data }, attachment);
+    },
+    resize(cols, rows) {
+      const current = attachment;
+      if (!current || !state.writable) return;
+      const size = `${cols}:${rows}`;
+      if ((current.resize ?? `${state.info?.cols}:${state.info?.rows}`) === size) return;
+      current.resize = size;
+      post({ action: "resize", cols, rows }, current);
+    },
+    acknowledge(appliedRevision) {
+      if (!renderPending || state.render?.revision !== appliedRevision) return;
+      renderPending = false;
+      renderNext();
+    }
+  };
+}
+function createTerminalRetention() {
+  const windowId = newTerminalIdentity();
+  const sessions = /* @__PURE__ */ new Map();
+  const flush = (sessionId, retained) => {
+    const termIds = retained.termIds;
+    retained.pending = retained.pending.then(async () => {
+      if (termIds !== retained.termIds) return;
+      try {
+        const response = await postTerminal(sessionId, { action: "retain", windowId, termIds });
+        if (response.ok && termIds.length === 0 && retained.termIds === termIds) sessions.delete(sessionId);
+      } catch {
+      }
+    });
+  };
+  const set = (sessionId, ids) => {
+    const termIds = [...new Set(ids)].sort();
+    let retained = sessions.get(sessionId);
+    if (retained && retained.termIds.length === termIds.length && termIds.every((id, i) => id === retained.termIds[i])) return;
+    if (!retained) {
+      if (!termIds.length) return;
+      retained = { pending: Promise.resolve() };
+      sessions.set(sessionId, retained);
+    }
+    retained.termIds = termIds;
+    flush(sessionId, retained);
+  };
+  let timer;
+  return {
+    start() {
+      timer ??= setInterval(() => {
+        for (const [sessionId, retained] of sessions) flush(sessionId, retained);
+      }, 45e3);
+    },
+    set,
+    dispose() {
+      clearInterval(timer);
+      timer = void 0;
+      for (const sessionId of sessions.keys()) set(sessionId, []);
+    }
+  };
+}
+
+// terminal-clipboard.mjs
+function terminalSelection(terminal, view) {
+  if (!view.DataTransfer || !view.ClipboardEvent) return "";
+  const clipboardData = new view.DataTransfer();
+  terminal.dispatchEvent(new view.ClipboardEvent("copy", { clipboardData, cancelable: true }));
+  return clipboardData.getData("text/plain");
+}
+function handleTerminalClipboardKeyDown(event2) {
+  if (event2.defaultPrevented || event2.altKey || event2.nativeEvent?.isComposing || event2.isComposing) return;
+  const target = event2.target;
+  if (!target.matches?.("textarea.xterm-helper-textarea")) return;
+  const { ownerDocument } = target;
+  const view = ownerDocument.defaultView;
+  const mac = view.navigator.platform.startsWith("Mac");
+  if (mac ? !event2.metaKey || event2.ctrlKey : !event2.ctrlKey || event2.metaKey) return;
+  const key = event2.key.toLowerCase();
+  if (key === "v") {
+    event2.stopPropagation();
+    return;
+  }
+  if (key !== "c") return;
+  const terminal = target.closest(".xterm");
+  if (!terminal) return;
+  const selection2 = terminalSelection(terminal, view);
+  if (!selection2 && !event2.shiftKey) return;
+  event2.stopPropagation();
+  if (!event2.shiftKey) return;
+  event2.preventDefault();
+  if (selection2 && !ownerDocument.execCommand?.("copy")) {
+    void view.navigator.clipboard?.writeText(selection2).catch(() => {
+    });
+  }
 }
 
 // WorkspaceDiff.jsx
@@ -9811,8 +10174,58 @@ function workspaceTabTitle(kind, t, requested) {
       return requested?.path.split(/[/\\\\]/).at(-1) || t("files.preview");
   }
 }
+function createWorkspaceSidebar() {
+  const dockStore = createSidebarRightStore(() => ({ kind: GUIDE_KIND, title: "" }));
+  const retention = createTerminalRetention();
+  const sessions = /* @__PURE__ */ new Map();
+  return {
+    get(key, sessionId) {
+      let session = sessions.get(key);
+      if (!session) {
+        const scope = sessionId ? key : void 0;
+        session = {
+          key,
+          sessionId,
+          dock: dockStore.create(scope),
+          details: createWorkspaceTabDetails(scope),
+          closing: /* @__PURE__ */ new Map(),
+          creating: /* @__PURE__ */ new Map()
+        };
+        sessions.set(key, session);
+      }
+      return session;
+    },
+    track(session) {
+      if (!session.sessionId || session.unsubscribe) return;
+      const sync = () => {
+        const tabs = session.dock.getSnapshot().bySession[session.key]?.layout.tabs;
+        if (tabs) session.details.prune(tabs);
+        const ids = [];
+        for (const other of sessions.values()) {
+          if (other.sessionId === session.sessionId) {
+            ids.push(...workspaceTerminalIds(other.dock.getSnapshot().bySession[other.key]?.layout.tabs));
+          }
+        }
+        retention.set(session.sessionId, ids);
+      };
+      session.unsubscribe = session.dock.subscribe(sync);
+      sync();
+    },
+    start() {
+      retention.start();
+      return () => {
+        for (const session of sessions.values()) {
+          session.unsubscribe?.();
+          session.unsubscribe = void 0;
+        }
+        retention.dispose();
+      };
+    }
+  };
+}
 function WorkspaceDiffPane({
   controller,
+  workspaceSidebar,
   layout: layout2,
   panelSource,
   panelId: panelId2,
@@ -9830,61 +10243,52 @@ function WorkspaceDiffPane({
   const menuSource = contextMenus?.active ?? noMenuTarget;
   const menuTarget = (0, import_react20.useSyncExternalStore)(menuSource.subscribe, menuSource.getSnapshot);
   const { getTriggerProps } = useContextMenu();
-  const [dock] = (0, import_react20.useState)(() => createSidebarRightStore(() => ({ kind: GUIDE_KIND, title: "" })).create());
+  const sessionKey2 = workspaceSessionKey(target);
+  const sessionId = target?.id;
+  const sidebar = workspaceSidebar.get(sessionKey2, sessionId);
+  const { dock, details, closing, creating } = sidebar;
   const { bySession } = (0, import_react20.useSyncExternalStore)(dock.subscribe, dock.getSnapshot);
-  const [tabDetails, setTabDetails] = (0, import_react20.useState)({});
+  const tabDetails = (0, import_react20.useSyncExternalStore)(details.subscribe, details.getSnapshot);
+  const [terminalError, setTerminalError] = (0, import_react20.useState)(null);
   const [expanded, setExpanded] = (0, import_react20.useState)(false);
   const previousView = (0, import_react20.useRef)({});
   const titleId = (0, import_react20.useId)();
   const fallback = layout2 === void 0;
-  const shown = open && activePanelId === panelId2 && (fallback ? !layoutSeat : layoutSeat);
+  const activeSeat = activePanelId === panelId2 && (fallback ? !layoutSeat : layoutSeat);
+  const shown = open && activeSeat;
   const autoFullscreen = !fallback && (!canShow || viewportWidth < 768);
   const fullscreen = !fallback && (expanded || autoFullscreen);
   const requestedFile = view === "files" && target?.id === file?.id ? file?.requested : null;
   const requestedPlan = view === "plan" && target?.id === file?.id ? file?.requested : null;
-  const sessionKey2 = workspaceSessionKey(target);
   const surface2 = bySession[sessionKey2];
   const dockLayout = surface2?.layout;
   const actions = dock.actions;
   const readSurface = (0, import_react20.useCallback)(() => dock.getSnapshot().bySession[sessionKey2], [dock, sessionKey2]);
   const updateTabDetails = (0, import_react20.useCallback)((tabId2, patch) => {
-    if (patch !== null && !readSurface()?.layout.tabs[tabId2]) return;
-    const key = JSON.stringify([sessionKey2, tabId2]);
-    setTabDetails((current) => {
-      if (patch === null) {
-        if (!(key in current)) return current;
-        const next = { ...current };
-        delete next[key];
-        return next;
-      }
-      const previous = current[key] ?? {};
-      if (Object.entries(patch).every(([name, value]) => previous[name] === value)) return current;
-      return { ...current, [key]: { ...previous, ...patch } };
-    });
-  }, [sessionKey2, readSurface]);
-  const openTab = (0, import_react20.useCallback)((kind, { paneId: paneId2, replaceTab, requested, destination } = {}) => {
+    if (readSurface()?.layout.tabs[tabId2]) details.update(tabId2, patch);
+  }, [details, readSurface]);
+  const openContent = (0, import_react20.useCallback)((kind, { paneId: paneId2, replaceTab, requested, destination, termId, title } = {}) => {
     const current = readSurface()?.layout;
     if (!current) return;
-    const pane = paneId2 ? (0, import_dsh_client_ui_dockkit4.getPane)(current, paneId2) : (0, import_dsh_client_ui_dockkit4.getPane)(current, (0, import_dsh_client_ui_dockkit4.activeDockPaneId)(current));
-    const dockPane = pane.host === "dock" ? pane : (0, import_dsh_client_ui_dockkit4.getPane)(current, (0, import_dsh_client_ui_dockkit4.activeDockPaneId)(current));
+    const activePane = (0, import_dsh_client_ui_dockkit4.getPane)(current, (0, import_dsh_client_ui_dockkit4.activeDockPaneId)(current));
+    const pane = paneId2 && current.nodes[paneId2]?.kind === "pane" ? (0, import_dsh_client_ui_dockkit4.getPane)(current, paneId2) : activePane;
+    const dockPane = pane.host === "dock" ? pane : activePane;
     const active = current.tabs[dockPane.activeTabId];
     const replace = replaceTab ?? (active?.kind === GUIDE_KIND ? active.id : void 0);
     let contentId = kind;
     if (requested) {
       contentId = requested.planKey ? "plan:" + requested.planKey : requested.attachmentId ? "attachment:" + requested.attachmentId : "file:" + requested.path;
     }
-    if (kind === "terminal") {
-      contentId = "terminal:" + (globalThis.crypto?.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2));
-    }
+    if (kind === "terminal") contentId = termId;
     let openedTab;
     actions.openContent(sessionKey2, {
       kind,
       contentId,
-      title: workspaceTabTitle(kind, t, requested),
+      title: title || workspaceTabTitle(kind, t, requested),
       paneId: dockPane.id,
       replaceTab: replace,
       destination,
-      revealIfOpened: kind !== "browser" && kind !== "terminal"
+      revealIfOpened: kind !== "browser"
     }, (tabId2) => {
       openedTab = tabId2;
     });
@@ -9893,7 +10297,7 @@ function WorkspaceDiffPane({
     }
     if (destination === "float" && openedTab) {
       const floated = (0, import_dsh_client_ui_dockkit4.findTabPane)(readSurface().layout, openedTab);
-      if (current.floats.includes(floated.id)) return;
+      if (current.floats.includes(floated.id)) return openedTab;
       const rect = floated.rect;
       const width2 = Math.min(rect.width, window.innerWidth);
       const height = Math.min(rect.height, window.innerHeight);
@@ -9903,7 +10307,66 @@ function WorkspaceDiffPane({
         actions.resizeFloat(sessionKey2, floated.id, { x, y, width: width2, height });
       }
     }
+    return openedTab;
   }, [actions, sessionKey2, readSurface, t, updateTabDetails]);
+  const retireTerminal = (0, import_react20.useCallback)((termId) => {
+    const pending = closing.get(termId);
+    if (pending) return pending;
+    const request3 = postTerminal(sessionId, { action: "close", termId }).then(async (response) => {
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || `HTTP ${response.status}`);
+      }
+    }).finally(() => closing.delete(termId));
+    closing.set(termId, request3);
+    return request3;
+  }, [closing, sessionId]);
+  const openTab = (0, import_react20.useCallback)((kind, options = {}) => {
+    if (kind !== "terminal") return openContent(kind, options);
+    if (!sessionId) return;
+    const request3 = options.replaceTab ?? options.paneId ?? "";
+    if (creating.has(request3)) return;
+    const termId = "terminal:" + newTerminalIdentity();
+    creating.set(request3, termId);
+    setTerminalError(null);
+    void createTerminal(sessionId, termId).then(async (terminal) => {
+      const replaced = readSurface()?.layout.tabs[options.replaceTab];
+      let replaceTab = options.replaceTab;
+      if (replaced?.kind === "terminal") {
+        try {
+          await retireTerminal(replaced.contentId);
+        } catch (error) {
+          setTerminalError({ sessionKey: sessionKey2, message: error.message });
+          replaceTab = void 0;
+        }
+      }
+      openContent("terminal", { ...options, replaceTab, termId, title: terminal?.title });
+    }).catch((error) => {
+      setTerminalError({ sessionKey: sessionKey2, message: error.message });
+    }).finally(() => creating.delete(request3));
+  }, [creating, openContent, readSurface, retireTerminal, sessionId, sessionKey2]);
+  (0, import_react20.useEffect)(() => {
+    if (!activeSeat || !sessionId) return;
+    workspaceSidebar.track(sidebar);
+    const abort = new AbortController();
+    const remembered = workspaceTerminalIds(readSurface()?.layout.tabs);
+    if (remembered.length) controller.revealRestoredTerminals(sessionKey2);
+    const alreadySeen = [...remembered, ...closing.keys(), ...creating.values()];
+    void listTerminals(sessionId, abort.signal).then((terminals) => {
+      if (abort.signal.aborted || workspaceSessionKey(controller.getSnapshot().target) !== sessionKey2) return;
+      const previous = readSurface()?.layout;
+      const restored = terminalsToRestore(terminals, previous?.tabs, [...alreadySeen, ...closing.keys(), ...creating.values()]);
+      if (!restored.length) return;
+      const activeTab = previous && (0, import_dsh_client_ui_dockkit4.getPane)(previous, previous.activePaneId).activeTabId;
+      actions.setExpanded(sessionKey2, true);
+      for (const { id, title } of restored) openContent("terminal", { termId: id, title });
+      const updated = readSurface().layout;
+      if (activeTab && updated.tabs[activeTab]) actions.focusTab(sessionKey2, activeTab);
+      controller.revealRestoredTerminals(sessionKey2);
+    }).catch(() => {
+    });
+    return () => abort.abort();
+  }, [actions, activeSeat, closing, controller, creating, openContent, readSurface, sessionId, sessionKey2, sidebar, workspaceSidebar]);
   (0, import_react20.useLayoutEffect)(() => {
     if (!shown) return;
     const previous = previousView.current;
@@ -9930,19 +10393,19 @@ function WorkspaceDiffPane({
     const current = readSurface();
     if (!current || !canCloseTab(current, tabId2)) return;
     const tab = current.layout.tabs[tabId2];
-    actions.closeTab(sessionKey2, tabId2);
-    updateTabDetails(tabId2, null);
-    if (tab.kind === "terminal" && target?.id) {
-      void fetch("/api/direct-chat/sessions/" + encodeURIComponent(target.id) + "/terminal", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ action: "close", termId: tab.contentId })
-      }).catch(() => {
-      });
+    const remove = () => {
+      actions.closeTab(sessionKey2, tabId2);
+      if (!readSurface().layout.expanded && workspaceSessionKey(controller.getSnapshot().target) === sessionKey2) {
+        controller.close();
+      }
+    };
+    if (tab.kind !== "terminal") {
+      remove();
+      return;
     }
-    if (!readSurface().layout.expanded) controller.close();
-  }, [actions, controller, sessionKey2, readSurface, target?.id, updateTabDetails]);
+    setTerminalError(null);
+    void retireTerminal(tab.contentId).then(remove, (error) => setTerminalError({ sessionKey: sessionKey2, message: error.message }));
+  }, [actions, controller, sessionKey2, readSurface, retireTerminal]);
   (0, import_react20.useEffect)(() => {
     if (!shown || !contextMenus) return;
     const dispose = contextMenus.register({
@@ -9984,7 +10447,6 @@ function WorkspaceDiffPane({
   }, [shown, contextMenus, controller, sessionKey2, readSurface, closeTab, t]);
   const panelRef = (0, import_react20.useRef)(null);
   const [motion, setMotion] = (0, import_react20.useState)(null);
-  const activeSeat = activePanelId === panelId2 && (fallback ? !layoutSeat : layoutSeat);
   const phase = motion?.key === sessionKey2 ? motion.phase : null;
   (0, import_react20.useLayoutEffect)(() => {
     if (!activeSeat || !dockLayout) return;
@@ -10010,7 +10472,7 @@ function WorkspaceDiffPane({
   }, [shown, phase, activeSeat]);
   if (!activeSeat || !dockLayout || !phase) return null;
   const close = controller.close;
-  const detailsFor = (tabId2) => tabDetails[JSON.stringify([sessionKey2, tabId2])] ?? {};
+  const detailsFor = (tabId2) => tabDetails[tabId2] ?? {};
   const duplicateTab = (tabId2) => {
     const tab = dockLayout.tabs[tabId2];
     if (!tab) return;
@@ -10036,8 +10498,8 @@ function WorkspaceDiffPane({
     description: () => t(description)
   }));
   const renderTabTitle = (tab) => {
-    const details = detailsFor(tab.id);
-    const title = details.title || workspaceTabTitle(tab.kind, t, details.requested);
+    const details2 = detailsFor(tab.id);
+    const title = details2.title || tab.kind === "terminal" && tab.title || workspaceTabTitle(tab.kind, t, details2.requested);
     switch (tab.kind) {
       case GUIDE_KIND:
         return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(GuideTitle, { useTabInfo: () => ({ tab: { title } }) });
@@ -10068,12 +10530,12 @@ function WorkspaceDiffPane({
         ] });
       default:
         return /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(import_jsx_runtime24.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(import_dsh_client_ui_primitives21.FileTypeIcon, { path: details.requested?.path || "", size: 14 }),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(import_dsh_client_ui_primitives21.FileTypeIcon, { path: details2.requested?.path || "", size: 14 }),
           title
         ] });
     }
   };
-  const renderTabBody = (tab, details, paneId2) => {
+  const renderTabBody = (tab, details2, paneId2) => {
     switch (tab.kind) {
       case GUIDE_KIND:
         return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
@@ -10083,7 +10545,7 @@ function WorkspaceDiffPane({
               openTab: (kind) => openTab(kind, { paneId: paneId2, replaceTab: tab.id }),
               close: () => {
                 const current = readSurface().layout;
-                if (current.tabs[tab.id] && (0, import_dsh_client_ui_dockkit4.getPane)(current, paneId2).tabs.length > 1) closeTab(tab.id);
+                if (!creating.has(tab.id) && current.tabs[tab.id] && (0, import_dsh_client_ui_dockkit4.getPane)(current, paneId2).tabs.length > 1) closeTab(tab.id);
               }
             } } }),
             useGuideEntries: (select) => select(guideEntries),
@@ -10099,6 +10561,7 @@ function WorkspaceDiffPane({
         return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
           WorkspaceFiles,
           {
+            location: details2.location,
             getTriggerProps,
             target,
             selected: null,
@@ -10113,19 +10576,36 @@ function WorkspaceDiffPane({
           }
         );
       case "file":
-        return details.requested && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+        return details2.requested && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
           WorkspaceFiles,
           {
             target,
-            selected: details.requested,
-            controller: { ...controller, browseFiles: () => openTab("files", { paneId: paneId2 }), closeIfOverlay: () => {
+            selected: details2.requested,
+            controller: { ...controller, browseFiles: () => {
+              const current = readSurface()?.layout;
+              if (!current?.tabs[tab.id]) return;
+              const pane = (0, import_dsh_client_ui_dockkit4.getPane)(current, paneId2);
+              const existing = pane.tabs.find((id) => current.tabs[id]?.kind === "files");
+              let filesTab = existing;
+              if (existing) actions.focusTab(sessionKey2, existing);
+              else actions.openContent(sessionKey2, {
+                kind: "files",
+                contentId: pageAddress("files"),
+                title: t("files.title"),
+                paneId: paneId2,
+                replaceTab: pane.host === "float" ? tab.id : void 0
+              }, (id) => {
+                filesTab = id;
+              });
+              if (filesTab) updateTabDetails(filesTab, { location: details2.requested.attachmentId ? null : workspaceFileLocation(target.cwd, details2.requested.path) });
+            }, closeIfOverlay: () => {
               if (fullscreen || fallback) close();
             } },
             t
           }
         );
       case "plan":
-        return details.requested && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(PlanSidebarPreview, { plan: details.requested, target, controller, t });
+        return details2.requested && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(PlanSidebarPreview, { plan: details2.requested, target, controller, t });
       case "changes":
         return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(ForgeChanges, { target, controller, t: forgeT, onQuote: (format) => {
           if (!controller.addReviewToInput(target, format)) return false;
@@ -10141,20 +10621,20 @@ function WorkspaceDiffPane({
             initialCwd: target?.cwd,
             terminalHost,
             onTitle: (title) => updateTabDetails(tab.id, { title }),
-            onReplaceTerminal: () => openTab("terminal", { paneId: paneId2 }),
+            onReplaceTerminal: () => openTab("terminal", { paneId: paneId2, replaceTab: tab.id }),
             t
           }
         );
       case "browser":
-        return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(RightbarBrowser, { tab: details, t, onNavigate: (url) => updateTabDetails(tab.id, { url }) });
+        return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(RightbarBrowser, { tab: details2, t, onNavigate: (url) => updateTabDetails(tab.id, { url }) });
       default:
         return null;
     }
   };
   const renderTab = (tab) => {
-    const details = detailsFor(tab.id);
+    const details2 = detailsFor(tab.id);
     const paneId2 = (0, import_dsh_client_ui_dockkit4.findTabPane)(dockLayout, tab.id).id;
-    return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: SidebarRight_default.tabBody, "data-sidebar-right-tab": tab.id, children: renderTabBody(tab, details, paneId2) });
+    return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: SidebarRight_default.tabBody, "data-sidebar-right-tab": tab.id, children: renderTabBody(tab, details2, paneId2) });
   };
   return /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
     "aside",
@@ -10177,6 +10657,7 @@ function WorkspaceDiffPane({
       },
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("h2", { id: titleId, className: "dchat-diff-visually-hidden", children: t("files.sidebar") }),
+        terminalError?.sessionKey === sessionKey2 && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("p", { className: "dchat-preview-status", role: "alert", children: t("guide.terminalFailed", { message: terminalError.message }) }),
         /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: SidebarRight_default.panelBody, children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
           import_dsh_client_ui_dockkit4.DockLayout,
           {
@@ -10251,133 +10732,12 @@ var TerminalErrorBoundary = class extends React2.Component {
     return this.props.children;
   }
 };
-function createPtyTerminalModel(sessionId, termId, initialCwd, onTitle) {
-  const listeners = /* @__PURE__ */ new Set();
-  let revision = 0;
-  let source2 = null;
-  let state = {
-    phase: "connecting",
-    writable: false,
-    environment: {
-      cwd: initialCwd || "~",
-      maxInputBytes: 65536,
-      maxCols: 500,
-      maxRows: 200,
-      scrollback: 1e3
-    },
-    info: void 0,
-    render: void 0
-  };
-  const notify = (next) => {
-    state = next;
-    for (const listener of listeners) listener();
-  };
-  const connect = () => {
-    if (!sessionId) return;
-    source2?.close();
-    notify({ ...state, phase: "connecting", error: void 0 });
-    const query = new URLSearchParams({
-      termId,
-      cols: String(state.info?.cols || 80),
-      rows: String(state.info?.rows || 24)
-    });
-    const es = new EventSource(`/api/direct-chat/sessions/${encodeURIComponent(sessionId)}/terminal?${query}`);
-    source2 = es;
-    es.onmessage = ({ data }) => {
-      try {
-        const frame = JSON.parse(data);
-        if (frame.type === "snapshot") {
-          if (frame.info?.title) onTitle?.(frame.info.title);
-          const nextInfo = frame.info ?? state.info ?? {
-            id: termId,
-            title: "bash",
-            cwd: initialCwd || "~",
-            cols: 80,
-            rows: 24,
-            state: "running",
-            exitCode: null
-          };
-          notify({
-            ...state,
-            phase: "connected",
-            writable: nextInfo.state === "running",
-            environment: frame.environment ?? state.environment,
-            info: nextInfo,
-            render: {
-              revision: ++revision,
-              frame: { type: "snapshot", screen: frame.screen || "", info: nextInfo }
-            }
-          });
-        } else if (frame.type === "output") {
-          notify({
-            ...state,
-            phase: "connected",
-            render: {
-              revision: ++revision,
-              frame: { type: "output", data: frame.data || "" }
-            }
-          });
-        } else if (frame.type === "state") {
-          if (frame.info?.title) onTitle?.(frame.info.title);
-          notify({
-            ...state,
-            info: frame.info ?? state.info,
-            writable: frame.info?.state === "running"
-          });
-        }
-      } catch {
-      }
-    };
-    es.onerror = () => {
-      if (source2 === es) {
-        es.close();
-        source2 = null;
-        notify({ ...state, phase: "disconnected", writable: false });
-      }
-    };
-  };
-  const post = (payload) => {
-    if (!sessionId) return;
-    void fetch(`/api/direct-chat/sessions/${encodeURIComponent(sessionId)}/terminal`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify({ termId, ...payload })
-    }).catch(() => {
-    });
-  };
-  return {
-    getSnapshot: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    mount() {
-      connect();
-      return () => {
-        source2?.close();
-        source2 = null;
-      };
-    },
-    connect,
-    refresh: connect,
-    write(data) {
-      post({ action: "write", data });
-    },
-    resize(cols, rows) {
-      if (state.info && (state.info.cols !== cols || state.info.rows !== rows)) {
-        state = { ...state, info: { ...state.info, cols, rows } };
-      }
-      post({ action: "resize", cols, rows });
-    },
-    acknowledge() {
-    }
-  };
-}
 function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onReplaceTerminal, t }) {
   const [NativeTerminalBody, setNativeTerminalBody] = (0, import_react20.useState)(null);
   const [loadError, setLoadError] = (0, import_react20.useState)("");
-  const model = (0, import_react20.useMemo)(() => createPtyTerminalModel(id, termId, initialCwd, onTitle), [id, termId]);
+  const terminalTitle = (0, import_react20.useRef)(onTitle);
+  terminalTitle.current = onTitle;
+  const model = (0, import_react20.useMemo)(() => createPtyTerminalModel(id, termId, initialCwd, (title) => terminalTitle.current(title)), [id, termId, initialCwd]);
   (0, import_react20.useEffect)(() => {
     let active = true;
     let modules;
@@ -10437,11 +10797,12 @@ function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onRep
       case "disconnected":
         return t("disconnected");
       case "reconnect":
-      case "control":
       case "retry":
         return t("reconnect");
+      case "control":
+        return t("guide.terminalControl");
       case "readonly":
-        return t("session.readOnly");
+        return t("guide.terminalReadOnly");
       case "closed":
         return t("guide.terminalClosed");
       case "exited":
@@ -10463,7 +10824,7 @@ function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onRep
       t("connecting")
     ] });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dchat-files-pane dchat-native-terminal-host", children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(TerminalErrorBoundary, { children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dchat-files-pane dchat-native-terminal-host", onKeyDownCapture: handleTerminalClipboardKeyDown, children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(TerminalErrorBoundary, { children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
     NativeTerminalBody,
     {
       useTabInfo,
@@ -10559,6 +10920,8 @@ var diffCopy = {
     "guide.terminalTabTitle": "Terminal",
     "guide.terminalDesc": "Run commands in the session workspace",
     "guide.terminalClosed": "Terminal closed.",
+    "guide.terminalReadOnly": "Another window controls this terminal.",
+    "guide.terminalControl": "Take control",
     "guide.terminalExited": "Process exited ({code})",
     "guide.terminalFailed": "Terminal error: {message}",
     "guide.terminalMissing": "This terminal no longer exists. Open a new terminal.",
@@ -10576,6 +10939,8 @@ var diffCopy = {
     "guide.terminalTabTitle": "\u7EC8\u7AEF",
     "guide.terminalDesc": "\u5728\u4F1A\u8BDD\u5DE5\u4F5C\u533A\u8FD0\u884C\u547D\u4EE4",
     "guide.terminalClosed": "\u7EC8\u7AEF\u5DF2\u5173\u95ED\u3002",
+    "guide.terminalReadOnly": "\u6B64\u7EC8\u7AEF\u7531\u53E6\u4E00\u7A97\u53E3\u63A7\u5236\u3002",
+    "guide.terminalControl": "\u63A5\u7BA1\u7EC8\u7AEF",
     "guide.terminalExited": "\u8FDB\u7A0B\u5DF2\u9000\u51FA\uFF08{code}\uFF09",
     "guide.terminalFailed": "\u7EC8\u7AEF\u9519\u8BEF\uFF1A{message}",
     "guide.terminalMissing": "\u6B64\u7EC8\u7AEF\u5DF2\u4E0D\u5B58\u5728\uFF0C\u8BF7\u65B0\u5EFA\u7EC8\u7AEF\u3002",
@@ -14887,7 +15252,17 @@ function AccountLimits({ limits, t }) {
           ] }),
           remaining !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("span", { className: "dchat-quota-percent", children: t("status.accountRemaining", { value: remaining }) })
         ] }),
-        remaining !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("div", { className: "dchat-quota-bar", "aria-hidden": "true", children: remaining > 0 && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("div", { className: "dchat-quota-fill", style: { width: `${remaining}%` } }) })
+        remaining !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)(
+          "meter",
+          {
+            className: "dchat-quota-bar",
+            min: 0,
+            max: 100,
+            value: remaining,
+            "aria-label": [group.name, limit.windowLabel].filter(Boolean).join(" \xB7 "),
+            "aria-valuetext": t("status.accountRemaining", { value: remaining })
+          }
+        )
       ] }, index2);
     }) })
   ] }, group.key)) });
@@ -15729,26 +16104,39 @@ button.dchat-stat-pill:focus-visible {
 }
 
 .dchat-quota-bar {
+  display: block;
+  width: 100%;
   height: 5px;
-  overflow: hidden;
+  appearance: none;
+  border: none;
   border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  --dchat-quota-color: var(--dsw-alias-state-business-primary);
+}
+
+.dchat-quota-window[data-tone='warning'] .dchat-quota-bar {
+  --dchat-quota-color: var(--dsw-alias-state-warn-label);
+}
+
+.dchat-quota-window[data-tone='critical'] .dchat-quota-bar {
+  --dchat-quota-color: var(--dsw-alias-state-error-primary);
+}
+
+.dchat-quota-bar::-webkit-meter-bar {
+  height: 100%;
+  border: none;
+  border-radius: inherit;
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.dchat-quota-fill {
-  min-width: 2px;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--dsw-static-blue-450, #3b82f6);
-  transition: width 160ms ease;
+.dchat-quota-bar::-webkit-meter-optimum-value {
+  border-radius: inherit;
+  background: var(--dchat-quota-color);
 }
 
-.dchat-quota-window[data-tone='warning'] .dchat-quota-fill {
-  background: var(--dsw-alias-state-warn-label, #f59e0b);
-}
-
-.dchat-quota-window[data-tone='critical'] .dchat-quota-fill {
-  background: var(--dsw-alias-state-error-primary, #ef4444);
+.dchat-quota-bar::-moz-meter-bar {
+  border-radius: inherit;
+  background: var(--dchat-quota-color);
 }
 
 .dchat-quota-meta {
@@ -15895,6 +16283,42 @@ button.dchat-stat-pill:focus-visible {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+@media (min-width: 768px) {
+  body[data-bloom-variant] .dchat-input-region:not([data-centered]) .dchat-session-footer:not(:empty) {
+    justify-self: center;
+    padding-inline: 10px;
+    border-radius: var(--dsw-radius-panel);
+    background-color: color-mix(in oklch, var(--dsw-alias-bg-layer-1) var(--bloom-surface-opacity, 78%), transparent);
+    background-image: var(--bloom-surface-image);
+    box-shadow: var(--bloom-surface-edge);
+    backdrop-filter: var(--bloom-surface-filter);
+  }
+}
+
+/* CLI accounts share the EVA composer controls' palette and warning stripe. */
+html[data-eva-magi] .dchat-composer-options .dchat-session-account {
+  background: var(--eva-control) repeating-linear-gradient(45deg, var(--eva-secondary) 0 3px, transparent 3px 6px) left center / 5px 100% no-repeat;
+  color: var(--eva-accent);
+  font-weight: 700;
+  letter-spacing: .06em;
+  box-shadow: inset 0 0 0 1px var(--eva-accent);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--eva-accent) 45%, transparent);
+}
+
+html[data-eva-magi] .dchat-composer-options .dchat-session-account:is(:hover, [aria-expanded="true"]):enabled {
+  background-color: var(--eva-control-hover);
+  box-shadow: inset 0 0 0 1px var(--eva-accent), 0 0 12px color-mix(in srgb, var(--eva-accent) 32%, transparent);
+}
+
+html[data-eva-magi] .dchat-composer-options .dchat-session-account:active:enabled {
+  background-color: var(--eva-control-active);
+}
+
+html[data-eva-magi] .dchat-composer-options .dchat-session-account:focus-visible {
+  outline: 1px solid var(--eva-accent);
+  outline-offset: 2px;
 }
 `;
 
@@ -18062,8 +18486,11 @@ var RunningStatus = (0, import_react36.memo)(function RunningStatus2({ startTime
   ] });
 });
 
-// ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationWidthControls.tsx
-var import_react37 = require("react");
+// ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/contract/snapshot.ts
+function conversationPhase(session, conversation) {
+  const active = conversation.activeTargets.size > 0 || !session.blank && !session.awaitingFirstTurn || session.running;
+  return active ? "active" : session.promptAttempted ? "engaging" : "blank";
+}
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css
 var ConversationRoot_default = {
@@ -18103,8 +18530,21 @@ var ConversationRoot_default = {
   heroOptions: "ConversationRoot_heroOptions"
 };
 
-// ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationWidthControls.tsx
+// ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationHeader.tsx
 var import_jsx_runtime41 = require("react/jsx-runtime");
+function ConversationHeader({ sessionId, useSession, useConversation, renderSlot }) {
+  const session = useSession((s) => s);
+  const conversation = useConversation((s) => s);
+  const blank = session === void 0 || conversation === void 0 || session.blank && conversationPhase(session, conversation) === "blank";
+  return /* @__PURE__ */ (0, import_jsx_runtime41.jsxs)("header", { className: clsx_default(ConversationRoot_default.header, blank && ConversationRoot_default.headerBlank), "data-window-drag": true, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime41.jsx)("div", { className: ConversationRoot_default.headerLeading, "data-conversation-header-leading": "", children: renderSlot("conversation.header.leading", {}) }),
+    sessionId === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime41.jsx)("div", { className: ConversationRoot_default.titleRow }) : renderSlot("conversation.session.header", { hideChrome: blank })
+  ] });
+}
+
+// ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationWidthControls.tsx
+var import_react37 = require("react");
+var import_jsx_runtime42 = require("react/jsx-runtime");
 var WIDTH_PREF_KEY = "dsh.conversation.contentWidth";
 var CONTENT_MIN = 640;
 var CONTENT_EDGE_BUDGET = 176;
@@ -18196,7 +18636,7 @@ function WidthHandle(props) {
     if (event2.ctrlKey || event2.deltaY === 0) return;
     scrollport.scrollBy({ top: wheelDeltaY(event2, scrollport) });
   }, []);
-  return /* @__PURE__ */ (0, import_jsx_runtime41.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime42.jsx)(
     "div",
     {
       className: ConversationRoot_default.widthHandle,
@@ -18248,7 +18688,7 @@ function ConversationWidthControls({ container, phase }) {
     if (container !== null) publishWidths(container);
   }, [container, publishWidths]);
   if (container === null || phase !== "active") return null;
-  return ["left", "right"].map((side) => /* @__PURE__ */ (0, import_jsx_runtime41.jsx)(
+  return ["left", "right"].map((side) => /* @__PURE__ */ (0, import_jsx_runtime42.jsx)(
     WidthHandle,
     {
       side,
@@ -18260,6 +18700,11 @@ function ConversationWidthControls({ container, phase }) {
     side
   ));
 }
+
+// user-message.module.css
+var user_message_default = {
+  bubble: "user_message_bubble"
+};
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/InputBar.module.css
 var InputBar_default = {
@@ -18315,7 +18760,7 @@ var TodoPanel_default = {
 };
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/TodoPanel.tsx
-var import_jsx_runtime42 = require("react/jsx-runtime");
+var import_jsx_runtime43 = require("react/jsx-runtime");
 function assertNever3(value) {
   throw new Error(`unreachable todo status: ${String(value)}`);
 }
@@ -18358,8 +18803,8 @@ function progressLabel(todos, t) {
 function TodoPanel({ todos, t }) {
   const [collapsed, setCollapsed] = (0, import_react38.useState)(true);
   if (todos.length === 0) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime42.jsx)("section", { className: TodoPanel_default.root, "data-testid": "todo-panel", "aria-label": t("todo.title"), children: /* @__PURE__ */ (0, import_jsx_runtime42.jsxs)("div", { className: TodoPanel_default.body, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime42.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("section", { className: TodoPanel_default.root, "data-testid": "todo-panel", "aria-label": t("todo.title"), children: /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)("div", { className: TodoPanel_default.body, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)(
       "button",
       {
         type: "button",
@@ -18369,16 +18814,16 @@ function TodoPanel({ todos, t }) {
           setCollapsed((v) => !v);
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime42.jsx)("span", { className: TodoPanel_default.lead, "aria-hidden": true, children: /* @__PURE__ */ (0, import_jsx_runtime42.jsx)(import_dsh_client_ui_primitives35.IconChecklistOutlineRegular, {}) }),
-          /* @__PURE__ */ (0, import_jsx_runtime42.jsx)("span", { className: TodoPanel_default.title, children: t("todo.title") }),
-          /* @__PURE__ */ (0, import_jsx_runtime42.jsx)("span", { className: TodoPanel_default.progress, children: progressLabel(todos, t) }),
-          /* @__PURE__ */ (0, import_jsx_runtime42.jsx)("span", { className: TodoPanel_default.chevron, "aria-hidden": true, children: collapsed ? /* @__PURE__ */ (0, import_jsx_runtime42.jsx)(import_dsh_client_ui_primitives35.IconChevronUpOutlineRegular, {}) : /* @__PURE__ */ (0, import_jsx_runtime42.jsx)(import_dsh_client_ui_primitives35.IconChevronDownOutlineRegular, {}) })
+          /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: TodoPanel_default.lead, "aria-hidden": true, children: /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(import_dsh_client_ui_primitives35.IconChecklistOutlineRegular, {}) }),
+          /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: TodoPanel_default.title, children: t("todo.title") }),
+          /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: TodoPanel_default.progress, children: progressLabel(todos, t) }),
+          /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: TodoPanel_default.chevron, "aria-hidden": true, children: collapsed ? /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(import_dsh_client_ui_primitives35.IconChevronUpOutlineRegular, {}) : /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(import_dsh_client_ui_primitives35.IconChevronDownOutlineRegular, {}) })
         ]
       }
     ),
-    !collapsed && /* @__PURE__ */ (0, import_jsx_runtime42.jsx)("ul", { className: TodoPanel_default.list, children: todos.map((item) => /* @__PURE__ */ (0, import_jsx_runtime42.jsxs)("li", { className: TodoPanel_default.item, "data-status": item.status, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime42.jsx)("span", { className: TodoPanel_default.glyph, role: "img", "aria-label": statusLabel(item.status, t), children: /* @__PURE__ */ (0, import_jsx_runtime42.jsx)(import_dsh_client_ui_primitives35.StateDot, { state: statusDotState(item.status) }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime42.jsx)("span", { className: TodoPanel_default.content, children: item.content })
+    !collapsed && /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("ul", { className: TodoPanel_default.list, children: todos.map((item) => /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)("li", { className: TodoPanel_default.item, "data-status": item.status, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: TodoPanel_default.glyph, role: "img", "aria-label": statusLabel(item.status, t), children: /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(import_dsh_client_ui_primitives35.StateDot, { state: statusDotState(item.status) }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: TodoPanel_default.content, children: item.content })
     ] }, item.content)) })
   ] }) });
 }
@@ -18405,6 +18850,76 @@ function createWorktreePrompt(cwd, from, api = { createSession, createWorktree, 
   };
 }
 
+// eva-composer-layout.mjs
+function avoidComposerOverlap(region) {
+  if (!region) return;
+  const doc = region.ownerDocument;
+  const win = doc.defaultView;
+  let stack, card, offset = 0, frame = 0;
+  const schedule = () => {
+    if (!frame) frame = win.requestAnimationFrame(update);
+  };
+  const resize = new win.ResizeObserver(schedule);
+  const attributes = new win.MutationObserver(schedule);
+  function release() {
+    if (!stack) return;
+    resize.unobserve(stack);
+    attributes.disconnect();
+    stack.style.removeProperty("--dchat-eva-offset");
+    offset = 0;
+  }
+  function update() {
+    frame = 0;
+    const next = doc.documentElement.hasAttribute("data-eva-magi") ? doc.querySelector(".eva-corner-stack") : null;
+    if (next !== stack) {
+      release();
+      stack = next;
+      if (stack) {
+        resize.observe(stack);
+        attributes.observe(stack, { attributes: true, attributeFilter: ["style", "data-fit"] });
+        if (stack.parentElement) attributes.observe(stack.parentElement, { attributes: true, attributeFilter: ["style"] });
+      }
+    }
+    if (!stack) return;
+    const nextCard = region.querySelector("[data-composer-card]");
+    if (nextCard !== card) {
+      if (card) resize.unobserve(card);
+      card = nextCard;
+      if (card) resize.observe(card);
+    }
+    const editor = card?.getBoundingClientRect();
+    const input = editor?.width && editor.height ? editor : region.getBoundingClientRect();
+    const hud = stack.getBoundingClientRect();
+    const intersects = input.width && input.height && hud.width && hud.height && input.left < hud.right && input.right > hud.left && input.bottom > hud.top + offset && input.top < hud.bottom + offset && stack.dataset.fit !== "minimal";
+    const shift = intersects ? Math.ceil(hud.bottom + offset - input.top + 8) : 0;
+    if (shift === offset) return;
+    offset = shift;
+    if (shift) stack.style.setProperty("--dchat-eva-offset", -shift + "px");
+    else stack.style.removeProperty("--dchat-eva-offset");
+  }
+  const theme = new win.MutationObserver(schedule);
+  theme.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-eva-magi"] });
+  const mounts = new win.MutationObserver((records) => {
+    if (records.some((record3) => [...record3.addedNodes, ...record3.removedNodes].some((node2) => node2.nodeType === 1 && (node2.matches(".eva-corner-stack, [data-composer-card]") || node2.querySelector(".eva-corner-stack, [data-composer-card]"))))) schedule();
+  });
+  mounts.observe(doc.body, { childList: true, subtree: true });
+  resize.observe(region);
+  const panel = region.closest(".dchat");
+  if (panel) resize.observe(panel);
+  win.addEventListener("resize", schedule);
+  win.addEventListener("scroll", schedule, true);
+  update();
+  return () => {
+    win.cancelAnimationFrame(frame);
+    win.removeEventListener("resize", schedule);
+    win.removeEventListener("scroll", schedule, true);
+    mounts.disconnect();
+    theme.disconnect();
+    release();
+    resize.disconnect();
+  };
+}
+
 // WorktreeToggle.jsx
 var import_react39 = require("react");
 var import_dsh_client_ui_primitives36 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -18425,7 +18940,7 @@ var WorktreeToggle_default = {
 };
 
 // WorktreeToggle.jsx
-var import_jsx_runtime43 = require("react/jsx-runtime");
+var import_jsx_runtime44 = require("react/jsx-runtime");
 var worktreeKeys = [
   "worktree.label",
   "worktree.hint",
@@ -18466,13 +18981,13 @@ function BaseMenu({ base, current, branches, disabled, onRefresh, onSelect, t })
     { type: "label", id: "title", text: t("worktree.baseMenu") },
     ...(branches ?? []).map((name) => ({
       id: name,
-      label: name === current ? /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)("span", { className: WorktreeToggle_default.option, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: WorktreeToggle_default.optionName, children: name }),
-        /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: WorktreeToggle_default.optionNote, children: t("worktree.currentBranch") })
-      ] }) : /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: WorktreeToggle_default.optionName, children: name })
+      label: name === current ? /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: WorktreeToggle_default.option, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.optionName, children: name }),
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.optionNote, children: t("worktree.currentBranch") })
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.optionName, children: name })
     }))
   ];
-  return /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
     import_dsh_client_ui_primitives36.Menu,
     {
       open,
@@ -18486,9 +19001,9 @@ function BaseMenu({ base, current, branches, disabled, onRefresh, onSelect, t })
       side: "bottom",
       align: "end",
       portal: true,
-      anchor: /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)("button", { type: "button", className: WorktreeToggle_default.base, "aria-haspopup": "menu", "aria-expanded": open, disabled: loading || disabled, onClick: toggle, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: WorktreeToggle_default.baseLabel, children: base === null ? t("worktree.baseHead") : t("worktree.base", { branch: base }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(import_dsh_client_ui_primitives36.IconChevronDownOutlineRegular, { size: 12, className: clsx_default(WorktreeToggle_default.chevron, open && WorktreeToggle_default.chevronOpen) })
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("button", { type: "button", className: WorktreeToggle_default.base, "aria-haspopup": "menu", "aria-expanded": open, disabled: loading || disabled, onClick: toggle, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.baseLabel, children: base === null ? t("worktree.baseHead") : t("worktree.base", { branch: base }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconChevronDownOutlineRegular, { size: 12, className: clsx_default(WorktreeToggle_default.chevron, open && WorktreeToggle_default.chevronOpen) })
       ] })
     }
   );
@@ -18501,8 +19016,8 @@ function WorktreeToggle({ gitInfo, enabled, from, disabled, onToggle, onSelectBa
   const branchTip = enabled || gitInfo.current === null ? branchText : t("worktree.currentBranchTip", { branch: gitInfo.current });
   const usable = Boolean(gitInfo.commit) && (gitInfo.branches?.length ?? 0) > 0;
   const checkboxDisabled = Boolean(disabled) || !gitInfo.commit && !enabled;
-  return /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)("span", { className: WorktreeToggle_default.root, "data-forge-worktree": "", children: [
-    enabled && usable ? /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: WorktreeToggle_default.root, "data-forge-worktree": "", children: [
+    enabled && usable ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
       BaseMenu,
       {
         base: base ?? null,
@@ -18513,7 +19028,7 @@ function WorktreeToggle({ gitInfo, enabled, from, disabled, onToggle, onSelectBa
         onSelect: onSelectBase,
         t
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(import_dsh_client_ui_primitives36.Tooltip, { label: branchTip, side: "bottom", portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)(
+    ) : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.Tooltip, { label: branchTip, side: "bottom", portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
       "button",
       {
         type: "button",
@@ -18522,13 +19037,13 @@ function WorktreeToggle({ gitInfo, enabled, from, disabled, onToggle, onSelectBa
         "data-forge-current-branch": enabled ? void 0 : "",
         "data-forge-base-branch": enabled ? "" : void 0,
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(import_dsh_client_ui_primitives36.IconBranchOutlineRegular, { size: 14 }),
-          /* @__PURE__ */ (0, import_jsx_runtime43.jsx)("span", { className: WorktreeToggle_default.baseLabel, children: branchText })
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconBranchOutlineRegular, { size: 14 }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.baseLabel, children: branchText })
         ]
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(import_dsh_client_ui_primitives36.Tooltip, { label: t("worktree.hint"), side: "bottom", delayMs: 500, children: /* @__PURE__ */ (0, import_jsx_runtime43.jsxs)("label", { className: WorktreeToggle_default.toggle, "data-disabled": checkboxDisabled ? "" : void 0, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime43.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.Tooltip, { label: t("worktree.hint"), side: "bottom", delayMs: 500, children: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("label", { className: WorktreeToggle_default.toggle, "data-disabled": checkboxDisabled ? "" : void 0, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
         "input",
         {
           type: "checkbox",
@@ -18578,7 +19093,7 @@ var MenuView_default = {
 };
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.tsx
-var import_jsx_runtime44 = require("react/jsx-runtime");
+var import_jsx_runtime45 = require("react/jsx-runtime");
 var MAX_HEIGHT = 400;
 var TOP_MARGIN = 84;
 function optionId(source2, index2) {
@@ -18627,7 +19142,7 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
   return (
     // The listbox role sits on the scrolling viewport, not this shell: a
     // breadcrumb header is not an option, and a listbox may not carry one.
-    /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(
       import_dsh_client_ui_primitives37.MenuSurface,
       {
         ref: listRef,
@@ -18638,9 +19153,9 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
         children: [
           state.groups.map((group) => {
             const trail = crumbs.get(group.source);
-            return trail === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("nav", { className: MenuView_default.crumbs, "aria-label": t("crumbs.aria"), children: trail.map((crumb, index2) => /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_react40.Fragment, { children: [
-              index2 > 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: MenuView_default.crumbSeparator, "aria-hidden": true, children: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives38.IconChevronRightOutlineRegular, {}) }),
-              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+            return trail === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("nav", { className: MenuView_default.crumbs, "aria-label": t("crumbs.aria"), children: trail.map((crumb, index2) => /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(import_react40.Fragment, { children: [
+              index2 > 0 && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.crumbSeparator, "aria-hidden": true, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives38.IconChevronRightOutlineRegular, {}) }),
+              /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
                 "button",
                 {
                   type: "button",
@@ -18656,7 +19171,7 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
               )
             ] }, `${String(index2)}-${crumb.value}`)) }, group.source);
           }),
-          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
             "div",
             {
               ref: viewportRef,
@@ -18665,16 +19180,16 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
               "aria-label": t("suggestions.aria"),
               "aria-activedescendant": highlight !== null ? optionId(highlight.source, highlight.index) : void 0,
               onScroll: updateOverflowHint,
-              children: state.groups.map((group) => group.status === "ready" && group.items.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_react40.Fragment, { children: [
-                group.showGroupTitle === false || group.items.some((item) => item.section !== void 0) ? null : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: MenuView_default.groupTitle, role: "presentation", "data-source": group.source, children: t(group.source) }),
-                group.status === "pending" && group.items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { role: "status", "aria-label": t("loading"), "data-source": group.source, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: MenuView_default.skeletonRow, children: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: MenuView_default.skeletonBar, style: { width: "32%" } }) }),
-                  /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: MenuView_default.skeletonRow, children: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: MenuView_default.skeletonBar, style: { width: "48%" } }) })
+              children: state.groups.map((group) => group.status === "ready" && group.items.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(import_react40.Fragment, { children: [
+                group.showGroupTitle === false || group.items.some((item) => item.section !== void 0) ? null : /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: MenuView_default.groupTitle, role: "presentation", "data-source": group.source, children: t(group.source) }),
+                group.status === "pending" && group.items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)("div", { role: "status", "aria-label": t("loading"), "data-source": group.source, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: MenuView_default.skeletonRow, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.skeletonBar, style: { width: "32%" } }) }),
+                  /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: MenuView_default.skeletonRow, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.skeletonBar, style: { width: "48%" } }) })
                 ] }) : group.items.map((item, index2) => {
                   const active = highlight !== null && highlight.source === group.source && highlight.index === index2;
-                  return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_react40.Fragment, { children: [
-                    item.section !== void 0 && item.section !== group.items[index2 - 1]?.section ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: MenuView_default.sectionTitle, role: "presentation", children: item.section }) : null,
-                    /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+                  return /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(import_react40.Fragment, { children: [
+                    item.section !== void 0 && item.section !== group.items[index2 - 1]?.section ? /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: MenuView_default.sectionTitle, role: "presentation", children: item.section }) : null,
+                    /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(
                       "button",
                       {
                         id: optionId(group.source, index2),
@@ -18690,14 +19205,14 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
                           onHover(group.source, index2);
                         },
                         children: [
-                          item.icon !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: MenuView_default.itemIcon, "aria-hidden": true, children: typeof item.icon === "string" ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives38.ReferenceIconRegular, { kind: item.icon, size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(item.icon, { size: 14 }) }),
-                          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: MenuView_default.itemName, children: item.label ?? item.name }),
-                          item.label !== void 0 && item.label.toLowerCase() !== item.name.toLowerCase() && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: MenuView_default.itemAlias, children: item.name }),
-                          item.description !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: MenuView_default.itemDescription, children: item.description }),
-                          item.drill === true && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: MenuView_default.trailing, children: [
-                            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: MenuView_default.drillHintText, "aria-hidden": true, children: t("drill.hint") }),
-                            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("kbd", { className: MenuView_default.drillHint, "aria-hidden": true, children: t("drill.key") }),
-                            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+                          item.icon !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.itemIcon, "aria-hidden": true, children: typeof item.icon === "string" ? /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives38.ReferenceIconRegular, { kind: item.icon, size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(item.icon, { size: 14 }) }),
+                          /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.itemName, children: item.label ?? item.name }),
+                          item.label !== void 0 && item.label.toLowerCase() !== item.name.toLowerCase() && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.itemAlias, children: item.name }),
+                          item.description !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.itemDescription, children: item.description }),
+                          item.drill === true && /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)("span", { className: MenuView_default.trailing, children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.drillHintText, "aria-hidden": true, children: t("drill.hint") }),
+                            /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("kbd", { className: MenuView_default.drillHint, "aria-hidden": true, children: t("drill.key") }),
+                            /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
                               "span",
                               {
                                 role: "button",
@@ -18708,7 +19223,7 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
                                   ev.stopPropagation();
                                   onPick(group.source, index2, "drill");
                                 },
-                                children: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives38.IconChevronRightOutlineRegular, { size: 12 })
+                                children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives38.IconChevronRightOutlineRegular, { size: 12 })
                               }
                             )
                           ] })
@@ -18739,8 +19254,8 @@ function slashCommandAt(text, caret, selectionEnd = caret) {
 function replaceSlashCommand(text, { start, end }, name) {
   const before = text.slice(0, start);
   const tail = text.slice(end);
-  const prefix2 = `${before}/${name}`;
-  return { text: prefix2 + (tail || " "), caret: prefix2.length + 1 };
+  const prefix3 = `${before}/${name}`;
+  return { text: prefix3 + (tail || " "), caret: prefix3.length + 1 };
 }
 function atMentionAt(text, caret, selectionEnd = caret) {
   if (caret !== selectionEnd || caret <= 0) return null;
@@ -18819,7 +19334,7 @@ function composerMenuEntries(entries, addItems, query, t) {
 }
 
 // ComposerCommands.jsx
-var import_jsx_runtime45 = require("react/jsx-runtime");
+var import_jsx_runtime46 = require("react/jsx-runtime");
 var noSubscription2 = () => () => {
 };
 var emptyHeaders = /* @__PURE__ */ new Map();
@@ -19003,7 +19518,7 @@ function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, a
     "drill.aria": t("mention.drillAria")
   })[key] ?? key;
   return {
-    dropdown: open && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: InputBar_default.overlayAnchor, "data-composer-overlay": true, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
+    dropdown: open && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("div", { className: InputBar_default.overlayAnchor, "data-composer-overlay": true, children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(
       MenuView,
       {
         menu,
@@ -19015,15 +19530,15 @@ function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, a
           const trail = mentionCrumbs.get(mentionSource);
           const crumb = trail?.[index2];
           if (!crumb || !mentionRange) return;
-          const prefix2 = crumb.value ? `${crumb.value}/` : "";
+          const prefix3 = crumb.value ? `${crumb.value}/` : "";
           const before = draft.slice(0, mentionRange.start);
           const tail = draft.slice(mentionRange.end);
-          updateDraft({ text: `${before}@${prefix2}${tail}`, caret: before.length + 1 + prefix2.length });
+          updateDraft({ text: `${before}@${prefix3}${tail}`, caret: before.length + 1 + prefix3.length });
         },
         onDismiss: close
       }
     ) }),
-    plus: (addItems.length > 0 || entries.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives39.Tooltip, { label: t("plus.title"), side: "top", delayMs: 500, portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
+    plus: (addItems.length > 0 || entries.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives39.Tooltip, { label: t("plus.title"), side: "top", delayMs: 500, portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(
       "button",
       {
         type: "button",
@@ -19039,7 +19554,7 @@ function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, a
           setSelectedId(null);
           setPlusOpen(true);
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives39.IconPlusOutlineMedium, { size: 14 })
+        children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives39.IconPlusOutlineMedium, { size: 14 })
       }
     ) }),
     stageText(text) {
@@ -19103,7 +19618,7 @@ function reviewDraft(target, value) {
 }
 
 // ReviewCommand.jsx
-var import_jsx_runtime46 = require("react/jsx-runtime");
+var import_jsx_runtime47 = require("react/jsx-runtime");
 var targets = [
   ["uncommitted", "/review uncommitted"],
   ["base", "/review base <branch>"],
@@ -19115,7 +19630,7 @@ function ReviewCommand({ replaceDraft, close, stage, t }) {
   const [target, setTarget] = (0, import_react42.useState)(null);
   const [value, setValue] = (0, import_react42.useState)("");
   const command = reviewDraft(target, value);
-  return /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)(
     import_dsh_client_ui_primitives40.Modal,
     {
       open: true,
@@ -19125,15 +19640,15 @@ function ReviewCommand({ replaceDraft, close, stage, t }) {
       onClose: close,
       className: "dchat-command-dialog",
       contentClassName: "dchat-command-dialog-content",
-      footer: /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)(import_jsx_runtime46.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives40.Button, { variant: "outline", onClick: close, children: t("cancel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives40.Button, { variant: "primary", disabled: !command, onClick: () => {
+      footer: /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)(import_jsx_runtime47.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives40.Button, { variant: "outline", onClick: close, children: t("cancel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives40.Button, { variant: "primary", disabled: !command, onClick: () => {
           if (command) stage(command);
         }, children: t("composer.stageCommand") })
       ] }),
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("div", { className: "dchat-review-targets", role: "radiogroup", "aria-label": t("composer.reviewTarget"), children: targets.map(([key, syntax], index2) => /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)("label", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("div", { className: "dchat-review-targets", role: "radiogroup", "aria-label": t("composer.reviewTarget"), children: targets.map(([key, syntax], index2) => /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("label", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(
             "input",
             {
               name,
@@ -19146,16 +19661,16 @@ function ReviewCommand({ replaceDraft, close, stage, t }) {
               }
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("span", { children: [
             t(`composer.review.${key}`),
-            /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("code", { children: syntax })
+            /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("code", { children: syntax })
           ] })
         ] }, key)) }),
-        target && target !== "uncommitted" && /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)("label", { className: "dchat-review-argument", children: [
+        target && target !== "uncommitted" && /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("label", { className: "dchat-review-argument", children: [
           t(`composer.reviewValue.${target}`),
-          target === "custom" ? /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("textarea", { rows: 3, value, onChange: (event2) => setValue(event2.currentTarget.value) }) : /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("input", { value, onChange: (event2) => setValue(event2.currentTarget.value), autoComplete: "off", spellCheck: false })
+          target === "custom" ? /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("textarea", { rows: 3, value, onChange: (event2) => setValue(event2.currentTarget.value) }) : /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("input", { value, onChange: (event2) => setValue(event2.currentTarget.value), autoComplete: "off", spellCheck: false })
         ] }),
-        replaceDraft && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("p", { className: "dchat-command-replace-note", children: t("composer.replacesDraft") })
+        replaceDraft && /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("p", { className: "dchat-command-replace-note", children: t("composer.replacesDraft") })
       ]
     }
   );
@@ -19210,7 +19725,7 @@ function planReviewContent(plan, value, feedback) {
 }
 
 // PlanReview.jsx
-var import_jsx_runtime47 = require("react/jsx-runtime");
+var import_jsx_runtime48 = require("react/jsx-runtime");
 var noopSubscribe = () => () => {
 };
 var noopSnapshot = () => void 0;
@@ -19274,27 +19789,27 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
     openedSidebarPlans.add(identity);
     openSidebar();
   }, [autoOpen, openSidebar, plan.markdown, sessionId, requestKey]);
-  const previewButton = plan.markdown && /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "outline", onClick: () => openSidebar ? openSidebar() : setDialog("preview"), children: t("planReview.preview") });
+  const previewButton = plan.markdown && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "outline", onClick: () => openSidebar ? openSidebar() : setDialog("preview"), children: t("planReview.preview") });
   const fallback = () => {
     const summary = plan.markdown && (0, import_dsh_client_ui_primitives41.extractMarkdownPlainText)?.(plan.markdown, { mode: "first-line" });
-    return /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("section", { className: "dchat-approval dchat-plan-review", "aria-label": heading, "aria-busy": submitting, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("div", { className: "dchat-plan-review-heading", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("h3", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives41.StateDot, { state: submitting ? "ongoing" : "warning" }),
+    return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("section", { className: "dchat-approval dchat-plan-review", "aria-label": heading, "aria-busy": submitting, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-plan-review-heading", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("h3", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.StateDot, { state: submitting ? "ongoing" : "warning" }),
           summary || heading
         ] }),
         previewButton
       ] }),
-      plan.description && /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("p", { children: plan.description }),
-      error && dialog !== "revise" && /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("p", { className: "dchat-error", role: "alert", children: error }),
-      /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("div", { className: "dchat-approval-actions", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "outline", disabled: blocked, onClick: () => void requestChanges().catch(showError), children: reviseLabel }),
-        /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "primary", disabled: blocked, onClick: () => void commit(plan.approve.value).catch(showError), children: approveLabel })
+      plan.description && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("p", { children: plan.description }),
+      error && dialog !== "revise" && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("p", { className: "dchat-error", role: "alert", children: error }),
+      /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-approval-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "outline", disabled: blocked, onClick: () => void requestChanges().catch(showError), children: reviseLabel }),
+        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "primary", disabled: blocked, onClick: () => void commit(plan.approve.value).catch(showError), children: approveLabel })
       ] })
     ] });
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)(import_jsx_runtime47.Fragment, { children: [
-    Composer && plan.markdown ? /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(NativeQuestionBoundary, { resetKey: key, composer: Composer, fallback, children: /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("fieldset", { className: "dchat-native-question dchat-plan-review-host", disabled: blocked, children: /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
+    Composer && plan.markdown ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(NativeQuestionBoundary, { resetKey: key, composer: Composer, fallback, children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("fieldset", { className: "dchat-native-question dchat-plan-review-host", disabled: blocked, children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
       Composer,
       {
         matched: {
@@ -19315,7 +19830,7 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
       },
       key
     ) }) }) : fallback(),
-    /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
       import_dsh_client_ui_primitives41.Modal,
       {
         open: dialog === "preview",
@@ -19324,10 +19839,10 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
         closeLabel: t("close"),
         className: "dchat-plan-preview-dialog",
         contentClassName: "dchat-command-dialog-content",
-        children: /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives41.MarkdownDelegateProvider, { openFile: preview.openFile, openExternalLink: preview.openExternalLink, children: /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives41.MarkdownText, { text: normalizeMarkdownFileUrls(plan.markdown), labels: preview.labels, fileMentions: preview.fileMentions }) })
+        children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.MarkdownDelegateProvider, { openFile: preview.openFile, openExternalLink: preview.openExternalLink, children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.MarkdownText, { text: normalizeMarkdownFileUrls(plan.markdown), labels: preview.labels, fileMentions: preview.fileMentions }) })
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
       import_dsh_client_ui_primitives41.Modal,
       {
         open: dialog === "revise",
@@ -19336,14 +19851,14 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
         closeLabel: t("close"),
         className: "dchat-command-dialog",
         contentClassName: "dchat-command-dialog-content",
-        footer: /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)(import_jsx_runtime47.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives41.Button, { variant: "outline", disabled: submitting, onClick: closeDialog, children: t("cancel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives41.Button, { variant: "primary", disabled: blocked, onClick: sendFeedback, children: reviseLabel })
+        footer: /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { variant: "outline", disabled: submitting, onClick: closeDialog, children: t("cancel") }),
+          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { variant: "primary", disabled: blocked, onClick: sendFeedback, children: reviseLabel })
         ] }),
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("label", { className: "dchat-review-argument", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("label", { className: "dchat-review-argument", children: [
             t("planReview.feedback"),
-            /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
               "textarea",
               {
                 "data-modal-autofocus": "",
@@ -19354,7 +19869,7 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
               }
             )
           ] }),
-          error && /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("p", { className: "dchat-error", role: "alert", children: error })
+          error && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("p", { className: "dchat-error", role: "alert", children: error })
         ]
       }
     )
@@ -19416,6 +19931,51 @@ function clearFailuresOnNativeNavigation(sessions, panelInfo, failures) {
   return () => {
     offSessions();
     offPanel();
+  };
+}
+
+// attention-sounds.mjs
+function createAttentionSounds(events) {
+  const pending = /* @__PURE__ */ new Map();
+  let previous = /* @__PURE__ */ new Map();
+  return (tasks) => {
+    const current = /* @__PURE__ */ new Map();
+    const live = /* @__PURE__ */ new Set();
+    let fallback = null;
+    const notify = (item, kind, requestId) => {
+      const key = JSON.stringify([item.id, kind, requestId]);
+      live.add(key);
+      if (pending.has(key)) return;
+      const controller = new AbortController();
+      pending.set(key, controller);
+      const detail = { source: "direct-chat", sessionId: item.id, kind, requestId, signal: controller.signal };
+      if (events.dispatchEvent(new CustomEvent("direct-chat:attention-sound", { detail, cancelable: true }))) {
+        if (kind === "approval") fallback = "attention";
+        else fallback ??= "done";
+      }
+    };
+    for (const item of tasks) {
+      if (item.kind !== "direct") continue;
+      const last = previous.get(item.id);
+      current.set(item.id, item.state);
+      if (item.state === "attention") {
+        for (const permission of item.permissions) {
+          if (permission.options?.length) notify(item, "approval", permission.id);
+        }
+        if (item.elicitations.length && !item.permissions.length && last !== "attention") fallback = "attention";
+      }
+      if (item.state === "done") {
+        if (last === "running" || last === "attention") notify(item, "complete", item.updatedAt);
+        else if (last === "done") live.add(JSON.stringify([item.id, "complete", item.updatedAt]));
+      }
+    }
+    for (const [key, controller] of pending) {
+      if (live.has(key)) continue;
+      controller.abort();
+      pending.delete(key);
+    }
+    previous = current;
+    return fallback;
   };
 }
 
@@ -19497,7 +20057,7 @@ function buildPetTaskEntries(item, t) {
 }
 
 // SessionPet.jsx
-var import_jsx_runtime48 = require("react/jsx-runtime");
+var import_jsx_runtime49 = require("react/jsx-runtime");
 var PET_POS_KEY = "dsh-direct-chat.pet-pos";
 var PET_SOUND_KEY = "dsh-direct-chat.pet-sound";
 var PET_SIZE_KEY = "dsh-direct-chat.pet-size";
@@ -19590,6 +20150,7 @@ function playAlertSound(kind, { force = false } = {}) {
     trigger();
   }
 }
+var directAttentionSounds = createAttentionSounds(window);
 var petAlertStore = {
   subscribe: (listener) => {
     petAlertListeners.add(listener);
@@ -19637,21 +20198,23 @@ var petAlertStore = {
         pruned = true;
       }
     }
+    const directAlert = directAttentionSounds(tasks);
     if (!hydratedTasks) {
       for (const [k, v] of currentStates) prevTaskStates.set(k, v);
       hydratedTasks = true;
       if (pruned) emitPetAlert();
       return;
     }
-    let alertKind = null;
+    let alertKind = directAlert;
     for (const item of tasks) {
+      if (item.kind === "direct") continue;
       const prev = prevTaskStates.get(item.key);
       if (item.state === "attention" && prev !== "attention") {
         alertKind = "attention";
         break;
       }
       if (item.state === "done" && prev === "running") {
-        alertKind = "done";
+        alertKind ??= "done";
       }
     }
     prevTaskStates.clear();
@@ -19661,7 +20224,7 @@ var petAlertStore = {
   }
 };
 function SoundIcon({ enabled, size = 16 }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
     "svg",
     {
       width: size,
@@ -19674,11 +20237,11 @@ function SoundIcon({ enabled, size = 16 }) {
       strokeLinejoin: "round",
       "aria-hidden": "true",
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M2.5 6.2H5l3.5-2.7v9L5 9.8H2.5a.5.5 0 0 1-.5-.5V6.7a.5.5 0 0 1 .5-.5Z" }),
-        enabled ? /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M10.8 5.6a3.3 3.3 0 0 1 0 4.8" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M12.7 3.9a5.7 5.7 0 0 1 0 8.2" })
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m11 5.8 3.4 4.4m0-4.4L11 10.2" })
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M2.5 6.2H5l3.5-2.7v9L5 9.8H2.5a.5.5 0 0 1-.5-.5V6.7a.5.5 0 0 1 .5-.5Z" }),
+        enabled ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M10.8 5.6a3.3 3.3 0 0 1 0 4.8" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M12.7 3.9a5.7 5.7 0 0 1 0 8.2" })
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m11 5.8 3.4 4.4m0-4.4L11 10.2" })
       ]
     }
   );
@@ -19704,7 +20267,7 @@ function clampPos(x, y) {
 function PetSprite({ mood }) {
   const fallen = mood === "fallen";
   const cycling = mood === "running";
-  return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
     "svg",
     {
       className: "dchat-pet-svg",
@@ -19718,43 +20281,43 @@ function PetSprite({ mood }) {
       strokeLinejoin: "round",
       "aria-hidden": "true",
       children: [
-        (cycling || fallen) && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("g", { transform: fallen ? "translate(-2 -4) rotate(-27 13 24) scale(.67)" : void 0, children: [
-          [9, 31].map((x) => /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("g", { transform: `translate(${x} 31)`, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("circle", { r: "6", fill: "#d6f5e8", strokeWidth: "2.6" }),
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { className: cycling ? "dchat-pet-wheel" : void 0, d: "M0-4V0l3.5 2M0 0l-3.5 2", stroke: "#599887", strokeWidth: "1.4" })
+        (cycling || fallen) && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { transform: fallen ? "translate(-2 -4) rotate(-27 13 24) scale(.67)" : void 0, children: [
+          [9, 31].map((x) => /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { transform: `translate(${x} 31)`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("circle", { r: "6", fill: "#d6f5e8", strokeWidth: "2.6" }),
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { className: cycling ? "dchat-pet-wheel" : void 0, d: "M0-4V0l3.5 2M0 0l-3.5 2", stroke: "#599887", strokeWidth: "1.4" })
           ] }, x)),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M9 31l7-10 5 10H9m12 0 6-12 4 12m-7-12h4", stroke: "#197969", strokeWidth: "2.8" })
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M9 31l7-10 5 10H9m12 0 6-12 4 12m-7-12h4", stroke: "#197969", strokeWidth: "2.8" })
         ] }),
-        fallen && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("g", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M5 36h29", stroke: "#9a8073", strokeWidth: "1.3" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m29 28 2-4 1 4 4-1-2 4", stroke: "#c05a39", strokeWidth: "1.8" })
+        fallen && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M5 36h29", stroke: "#9a8073", strokeWidth: "1.3" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m29 28 2-4 1 4 4-1-2 4", stroke: "#c05a39", strokeWidth: "1.8" })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("g", { transform: fallen ? "translate(5 4) rotate(78 17 18)" : cycling ? "translate(4 -2) scale(.87)" : "translate(0 2)", children: [
-          cycling ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m12 25 2 5 5 1", stroke: "#b36530", strokeWidth: "2.4" }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("g", { fill: "#ffb14c", strokeWidth: "1.4", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m10 26 1 7-4 2 8-.4-2-2-1-7Z" }),
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m16 26 1 6-2 2 8-.5-4-2-1-6Z" })
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { transform: fallen ? "translate(5 4) rotate(78 17 18)" : cycling ? "translate(4 -2) scale(.87)" : "translate(0 2)", children: [
+          cycling ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m12 25 2 5 5 1", stroke: "#b36530", strokeWidth: "2.4" }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { fill: "#ffb14c", strokeWidth: "1.4", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m10 26 1 7-4 2 8-.4-2-2-1-7Z" }),
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m16 26 1 6-2 2 8-.5-4-2-1-6Z" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { fill: "#fff5dc", d: "M3 19q4 2 8 0 4-3 4-9 0-7 6-7 6 0 7 6l-5 6q1 12-8 14Q5 31 3 19Z" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { fill: "#ffb14c", d: "m23 10 14 1q-4 9-11 8-4-1-5-6Z" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m24 11 11 1", stroke: "#975829", strokeWidth: "1.2" }),
-          fallen ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m19 7 3 3m0-3-3 3" }) : mood === "idle" ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M18 9q2 2 4 0" }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("circle", { cx: "21", cy: "8.5", r: "1.45", fill: "#293746", stroke: "none" }),
-          mood !== "idle" && mood !== "attention" && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: cycling ? "M9 20q5 8 15 1" : "M7 22q5 6 11 0", stroke: "#9a8073" })
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { fill: "#fff5dc", d: "M3 19q4 2 8 0 4-3 4-9 0-7 6-7 6 0 7 6l-5 6q1 12-8 14Q5 31 3 19Z" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { fill: "#ffb14c", d: "m23 10 14 1q-4 9-11 8-4-1-5-6Z" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m24 11 11 1", stroke: "#975829", strokeWidth: "1.2" }),
+          fallen ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m19 7 3 3m0-3-3 3" }) : mood === "idle" ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M18 9q2 2 4 0" }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("circle", { cx: "21", cy: "8.5", r: "1.45", fill: "#293746", stroke: "none" }),
+          mood !== "idle" && mood !== "attention" && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: cycling ? "M9 20q5 8 15 1" : "M7 22q5 6 11 0", stroke: "#9a8073" })
         ] }),
-        cycling && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { className: "dchat-pet-leg", d: "m15 22 6 2-2 4 4 1", stroke: "#b36530", strokeWidth: "2.6" }),
-        mood === "idle" && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("g", { className: "dchat-pet-cup", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M32 26h2q5 0 2 5l-4 1", fill: "#ffe0a2" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M21 25h12v6q0 5-6 5t-6-5Z", fill: "#ef885d" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { className: "dchat-pet-steam", d: "M27 22q-2-2 0-4", stroke: "#a96c50" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M10 22q5 1 11 5l2 1q-7 4-13-2", fill: "#fff5dc", stroke: "#9a8073", strokeWidth: "1.5" })
+        cycling && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { className: "dchat-pet-leg", d: "m15 22 6 2-2 4 4 1", stroke: "#b36530", strokeWidth: "2.6" }),
+        mood === "idle" && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { className: "dchat-pet-cup", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M32 26h2q5 0 2 5l-4 1", fill: "#ffe0a2" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M21 25h12v6q0 5-6 5t-6-5Z", fill: "#ef885d" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { className: "dchat-pet-steam", d: "M27 22q-2-2 0-4", stroke: "#a96c50" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M10 22q5 1 11 5l2 1q-7 4-13-2", fill: "#fff5dc", stroke: "#9a8073", strokeWidth: "1.5" })
         ] }),
-        mood === "attention" && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("g", { className: "dchat-pet-flag", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m22 36 1-14", strokeWidth: "2.5" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m23 22 13-2-3 6 3 3-13 2Z", fill: "#ff9d62" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "M10 22q5 1 11 5l2 1q-7 4-13-2", fill: "#fff5dc", stroke: "#9a8073", strokeWidth: "1.5" })
+        mood === "attention" && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { className: "dchat-pet-flag", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m22 36 1-14", strokeWidth: "2.5" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m23 22 13-2-3 6 3 3-13 2Z", fill: "#ff9d62" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M10 22q5 1 11 5l2 1q-7 4-13-2", fill: "#fff5dc", stroke: "#9a8073", strokeWidth: "1.5" })
         ] }),
-        mood === "done" && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("g", { className: "dchat-pet-check", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("circle", { cx: "29", cy: "29", r: "8", fill: "#70d7a2" }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("path", { d: "m25 29 3 3 5-6", strokeWidth: "2.6" })
+        mood === "done" && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { className: "dchat-pet-check", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("circle", { cx: "29", cy: "29", r: "8", fill: "#70d7a2" }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m25 29 3 3 5-6", strokeWidth: "2.6" })
         ] })
       ]
     }
@@ -19802,8 +20365,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
   const oneClickSingle = questions.length === 1 && q?.kind === "single" && q.choices.length > 0 && !q.otherKey && !hasPreviews;
   const hasNext = safeIndex < questions.length - 1;
   const count = questions.length || elicit.questionCount || 0;
-  const choiceControls = q ? /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-    q.kind === "single" && q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+  const choiceControls = q ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+    q.kind === "single" && q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
       "div",
       {
         className: "dchat-pet-elicit-choices",
@@ -19816,7 +20379,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         children: q.choices.map((choice) => {
           const selected = values[q.key] === choice.value;
           const previewing = Boolean(previewChoice && previewChoice.value === choice.value);
-          return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+          return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
             "button",
             {
               type: "button",
@@ -19837,8 +20400,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
                 else toggleSingle(q.key, choice.value);
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-elicit-choice-label", children: choice.label }),
-                choice.description && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-elicit-choice-desc", children: choice.description })
+                /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-choice-label", children: choice.label }),
+                choice.description && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-choice-desc", children: choice.description })
               ]
             },
             choice.value
@@ -19846,7 +20409,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         })
       }
     ),
-    q.kind === "multi" && q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+    q.kind === "multi" && q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
       "div",
       {
         className: "dchat-pet-elicit-choices",
@@ -19859,7 +20422,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         children: q.choices.map((choice) => {
           const selected = Array.isArray(values[q.key]) && values[q.key].includes(choice.value);
           const previewing = Boolean(previewChoice && previewChoice.value === choice.value);
-          return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+          return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
             "button",
             {
               type: "button",
@@ -19878,8 +20441,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
                 toggleMulti(q.key, choice.value);
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-elicit-choice-label", children: choice.label }),
-                choice.description && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-elicit-choice-desc", children: choice.description })
+                /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-choice-label", children: choice.label }),
+                choice.description && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-choice-desc", children: choice.description })
               ]
             },
             choice.value
@@ -19887,19 +20450,16 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         })
       }
     ),
-    q.kind === "boolean" && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("label", { className: "dchat-pet-elicit-check", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
-        "input",
-        {
-          type: "checkbox",
-          checked: Boolean(values[q.key]),
-          disabled: submitting,
-          onChange: (event2) => setField(q.key, event2.target.checked)
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { children: q.title })
-    ] }),
-    (q.kind === "text" || q.kind === "number") && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+    q.kind === "boolean" && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+      import_dsh_client_ui_primitives42.Checkbox,
+      {
+        label: q.title,
+        checked: Boolean(values[q.key]),
+        disabled: submitting,
+        onChange: (checked) => setField(q.key, checked)
+      }
+    ),
+    (q.kind === "text" || q.kind === "number") && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
       "input",
       {
         type: q.secret ? "password" : q.kind === "number" ? "number" : "text",
@@ -19918,7 +20478,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         }
       }
     ),
-    q.otherKey && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+    q.otherKey && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
       "input",
       {
         type: "text",
@@ -19937,9 +20497,9 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
       }
     )
   ] }) : null;
-  return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-approval-card", children: [
-    questions.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-elicit-pager", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-approval-card", children: [
+    questions.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-elicit-pager", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
         "button",
         {
           type: "button",
@@ -19947,15 +20507,15 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
           "aria-label": t("pet.questionPrev"),
           disabled: submitting || safeIndex === 0,
           onClick: () => setIndex((i) => Math.max(0, i - 1)),
-          children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.IconChevronLeftOutlineRegular, { size: 14 })
+          children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronLeftOutlineRegular, { size: 14 })
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("span", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { children: [
         safeIndex + 1,
         " / ",
         questions.length
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
         "button",
         {
           type: "button",
@@ -19963,40 +20523,40 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
           "aria-label": t("pet.questionNext"),
           disabled: submitting || !hasNext,
           onClick: () => setIndex((i) => Math.min(questions.length - 1, i + 1)),
-          children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { size: 14 })
+          children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { size: 14 })
         }
       )
     ] }),
-    q ? /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-      q.header && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-elicit-eyebrow", children: q.header }),
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-approval-title", children: [
+    q ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+      q.header && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-elicit-eyebrow", children: q.header }),
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-approval-title", children: [
         q.title,
-        q.kind === "multi" && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("span", { className: "dchat-pet-elicit-hint", children: [
+        q.kind === "multi" && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: "dchat-pet-elicit-hint", children: [
           " \xB7 ",
           t("question.multiHint")
         ] })
       ] }),
-      q.description && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-elicit-desc", children: q.description }),
-      previewChoice ? /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-elicit-split", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-elicit-controls", children: choiceControls }),
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-elicit-preview-box", "aria-live": "polite", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-elicit-preview-head", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-elicit-preview-tag", children: t("question.preview") }),
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("strong", { className: "dchat-pet-elicit-preview-title", children: previewChoice.label })
+      q.description && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-elicit-desc", children: q.description }),
+      previewChoice ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-elicit-split", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-elicit-controls", children: choiceControls }),
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-elicit-preview-box", "aria-live": "polite", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-elicit-preview-head", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-preview-tag", children: t("question.preview") }),
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("strong", { className: "dchat-pet-elicit-preview-title", children: previewChoice.label })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("pre", { className: "dchat-pet-elicit-preview-body", children: previewChoice.preview })
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("pre", { className: "dchat-pet-elicit-preview-body", children: previewChoice.preview })
         ] })
       ] }) : choiceControls
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval-title", children: elicit.message || t("question.title") }),
-      urlTarget && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-elicit-desc", children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("a", { href: urlTarget, target: "_blank", rel: "noreferrer", children: urlTarget }) }),
-      count > 0 && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval-detail", children: t("pet.questionPrompt", { count }) })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-title", children: elicit.message || t("question.title") }),
+      urlTarget && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-elicit-desc", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("a", { href: urlTarget, target: "_blank", rel: "noreferrer", children: urlTarget }) }),
+      count > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-detail", children: t("pet.questionPrompt", { count }) })
     ] }),
-    failed && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { role: "alert", children: t("request.failed") }),
-    /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-approval-actions", children: [
-      showOpen && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", disabled: submitting, onClick: onOpen, children: t("pet.questionGo") }),
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", disabled: submitting, onClick: onDecline, children: t("question.cancel") }),
-      hasNext && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+    failed && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { role: "alert", children: t("request.failed") }),
+    /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-approval-actions", children: [
+      showOpen && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", disabled: submitting, onClick: onOpen, children: t("pet.questionGo") }),
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", disabled: submitting, onClick: onDecline, children: t("question.cancel") }),
+      hasNext && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
         import_dsh_client_ui_primitives42.Button,
         {
           size: "sm",
@@ -20006,7 +20566,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
           children: t("pet.questionNext")
         }
       ),
-      !oneClickSingle && (!hasNext || valid) && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+      !oneClickSingle && (!hasNext || valid) && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
         import_dsh_client_ui_primitives42.Button,
         {
           size: "sm",
@@ -20265,12 +20825,12 @@ function SessionPet({
     if (closeAfter) closePanel();
   };
   const renderEntryCard = (entry, { showOpen = true, closeAfterOpen = false } = {}) => {
-    if (entry.kind === "error") return /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { role: "status", className: "dchat-pet-approval-detail", children: entry.item.error || entry.kindLabel });
+    if (entry.kind === "error") return /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { role: "status", className: "dchat-pet-approval-detail", children: entry.item.error || entry.kindLabel });
     if (entry.kind === "plan-review") {
-      return /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval-card", children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval-actions", children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", onClick: () => openEntrySession(entry.item, closeAfterOpen), children: entry.kindLabel }) }) }, entry.key);
+      return /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-card", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-actions", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", onClick: () => openEntrySession(entry.item, closeAfterOpen), children: entry.kindLabel }) }) }, entry.key);
     }
     if (entry.kind === "elicitation") {
-      return /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+      return /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
         PetElicitationCard,
         {
           elicit: entry.elicit,
@@ -20285,12 +20845,12 @@ function SessionPet({
         entry.key
       );
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-approval-card", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval-title", children: entry.perm.title || t("permission.tool") }),
-      entry.perm.detail && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval-detail", title: String(entry.perm.detail), children: String(entry.perm.detail) }),
-      entry.kind === "native-review" ? showOpen && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval-actions", children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", onClick: () => openEntrySession(entry.item, closeAfterOpen), children: t("pet.questionGo") }) }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-        failedApprovalKey === entry.key && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { role: "alert", children: t("pet.approvalFailed") }),
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval-actions", children: entry.perm.options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-approval-card", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-title", children: entry.perm.title || t("permission.tool") }),
+      entry.perm.detail && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-detail", title: String(entry.perm.detail), children: String(entry.perm.detail) }),
+      entry.kind === "native-review" ? showOpen && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-actions", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", onClick: () => openEntrySession(entry.item, closeAfterOpen), children: t("pet.questionGo") }) }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+        failedApprovalKey === entry.key && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { role: "alert", children: t("pet.approvalFailed") }),
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-actions", children: entry.perm.options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
           import_dsh_client_ui_primitives42.Button,
           {
             size: "sm",
@@ -20306,15 +20866,15 @@ function SessionPet({
   };
   const hasDirectCompletion = tasks.some((item) => item.kind === "direct" && (item.state === "done" || item.state === "error"));
   const hasNativeCompletion = tasks.some((item) => item.kind === "native" && (item.state === "done" || item.state === "error"));
-  const panel = /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("header", { className: "dchat-pet-panel-header", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("h2", { className: "dchat-pet-panel-title", children: t("pet.title") }),
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-panel-actions", children: [
-        hasDirectCompletion && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("button", { type: "button", className: "dchat-pet-ack", onClick: () => {
+  const panel = /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("header", { className: "dchat-pet-panel-header", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("h2", { className: "dchat-pet-panel-title", children: t("pet.title") }),
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-panel-actions", children: [
+        hasDirectCompletion && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("button", { type: "button", className: "dchat-pet-ack", onClick: () => {
           if (isHeader) closeRef.current?.focus();
           void statusStore.ack();
         }, children: t(hasNativeCompletion ? "pet.clearDirectDone" : "pet.clearDone") }),
-        !isHeader && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-size-group", role: "group", "aria-label": t("pet.sizeLabel"), title: t("pet.sizeLabel"), children: PET_SIZES.map((size) => /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+        !isHeader && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-size-group", role: "group", "aria-label": t("pet.sizeLabel"), title: t("pet.sizeLabel"), children: PET_SIZES.map((size) => /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
           "button",
           {
             type: "button",
@@ -20326,7 +20886,7 @@ function SessionPet({
           },
           size
         )) }),
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
           "button",
           {
             type: "button",
@@ -20336,10 +20896,10 @@ function SessionPet({
             "aria-label": t(soundEnabled ? "pet.soundOn" : "pet.soundOff"),
             title: t(soundEnabled ? "pet.soundOn" : "pet.soundOff"),
             onClick: () => petAlertStore.toggleSound(),
-            children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(SoundIcon, { enabled: soundEnabled, size: isHeader ? 18 : 15 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(SoundIcon, { enabled: soundEnabled, size: isHeader ? 18 : 15 })
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
           "button",
           {
             type: "button",
@@ -20348,32 +20908,32 @@ function SessionPet({
             "aria-label": t("close"),
             onClick: closePanel,
             "data-modal-autofocus": isHeader ? "" : void 0,
-            children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.IconCloseOutlineRegular, { size: isHeader ? 20 : 16 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconCloseOutlineRegular, { size: isHeader ? 20 : 16 })
           }
         )
       ] })
     ] }),
-    tasks.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-empty", children: [
-      isHeader && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(PetSprite, { mood: "idle" }),
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("p", { children: t("pet.empty") })
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("ul", { className: "dchat-pet-list", children: tasks.map((item) => {
+    tasks.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-empty", children: [
+      isHeader && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(PetSprite, { mood: "idle" }),
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("p", { children: t("pet.empty") })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("ul", { className: "dchat-pet-list", children: tasks.map((item) => {
       const itemEntries = buildPetTaskEntries(item, t);
-      return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("li", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("button", { type: "button", className: "dchat-pet-item", "data-live-state": item.state, onClick: () => {
+      return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("li", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("button", { type: "button", className: "dchat-pet-item", "data-live-state": item.state, onClick: () => {
           openEntrySession(item, true);
           if (item.kind === "direct" && (item.state === "done" || item.state === "error")) void statusStore.ack(item.id);
         }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-item-logo", "aria-hidden": "true", children: item.kind === "direct" ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(EngineLogo, { engine: item.engine, label: item.source, size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.FishLogo, { size: 16 }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("span", { className: "dchat-pet-item-body", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-item-title", children: item.title }),
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("span", { className: "dchat-pet-item-meta", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-item-logo", "aria-hidden": "true", children: item.kind === "direct" ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(EngineLogo, { engine: item.engine, label: item.source, size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.FishLogo, { size: 16 }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: "dchat-pet-item-body", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-item-title", children: item.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: "dchat-pet-item-meta", children: [
               item.source,
               !isHeader && ` \xB7 ${t(`sidebar.status.${item.state}`)}`
             ] })
           ] }),
-          isHeader && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("span", { className: "dchat-pet-item-status", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+          isHeader && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: "dchat-pet-item-status", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
                 import_dsh_client_ui_primitives42.StateDot,
                 {
                   size: item.state === "running" ? 12 : 7,
@@ -20382,14 +20942,14 @@ function SessionPet({
               ),
               t(item.kind === "native" && item.state === "attention" ? "pet.nativeAttention" : `sidebar.status.${item.state}`)
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { className: "dchat-pet-item-chevron", size: 16, "aria-hidden": "true" })
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { className: "dchat-pet-item-chevron", size: 16, "aria-hidden": "true" })
           ] })
         ] }),
-        itemEntries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-approval", onClick: (event2) => event2.stopPropagation(), children: itemEntries.map((entry) => renderEntryCard(entry, { showOpen: true, closeAfterOpen: true })) })
+        itemEntries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval", onClick: (event2) => event2.stopPropagation(), children: itemEntries.map((entry) => renderEntryCard(entry, { showOpen: true, closeAfterOpen: true })) })
       ] }, item.key);
     }) })
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
     "div",
     {
       ref: rootRef,
@@ -20399,7 +20959,7 @@ function SessionPet({
       "data-positioned": style ? "" : void 0,
       style,
       children: [
-        isHeader ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+        isHeader ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
           import_dsh_client_ui_primitives42.Modal,
           {
             open,
@@ -20410,7 +20970,7 @@ function SessionPet({
             className: "dchat-pet-panel-fullscreen",
             children: panel
           }
-        ) : open ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+        ) : open ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
           "div",
           {
             ref: panelRef,
@@ -20422,7 +20982,7 @@ function SessionPet({
             children: panel
           }
         ) : null,
-        !isHeader && bubbleEntries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+        !isHeader && bubbleEntries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
           "div",
           {
             className: "dchat-pet-bubble",
@@ -20434,9 +20994,9 @@ function SessionPet({
             children: bubbleEntries.map((entry) => {
               const opensConversation = entry.kind === "plan-review";
               const isExpanded = entry.key === activeBubbleKey;
-              return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("section", { className: "dchat-pet-bubble-entry", "data-expanded": isExpanded || void 0, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-pet-bubble-head", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+              return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("section", { className: "dchat-pet-bubble-entry", "data-expanded": isExpanded || void 0, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-bubble-head", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
                     "button",
                     {
                       type: "button",
@@ -20444,14 +21004,14 @@ function SessionPet({
                       "aria-expanded": opensConversation ? void 0 : isExpanded,
                       onClick: () => opensConversation ? openEntrySession(entry.item) : setExpandedBubbleKey(isExpanded ? null : entry.key),
                       children: [
-                        !opensConversation && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-bubble-chevron", "aria-hidden": "true", children: isExpanded ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.IconChevronDownOutlineRegular, { size: 13 }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { size: 13 }) }),
-                        entry.item.kind === "direct" ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(EngineLogo, { engine: entry.item.engine, label: entry.item.source, size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.FishLogo, { size: 14 }),
-                        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-bubble-task-title", children: entry.item.title }),
-                        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-bubble-kind", children: entry.kindLabel })
+                        !opensConversation && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-bubble-chevron", "aria-hidden": "true", children: isExpanded ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronDownOutlineRegular, { size: 13 }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { size: 13 }) }),
+                        entry.item.kind === "direct" ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(EngineLogo, { engine: entry.item.engine, label: entry.item.source, size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.FishLogo, { size: 14 }),
+                        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-bubble-task-title", children: entry.item.title }),
+                        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-bubble-kind", children: entry.kindLabel })
                       ]
                     }
                   ),
-                  isExpanded && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+                  isExpanded && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
                     "button",
                     {
                       type: "button",
@@ -20460,7 +21020,7 @@ function SessionPet({
                       children: t("pet.questionGo")
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
                     "button",
                     {
                       type: "button",
@@ -20472,16 +21032,16 @@ function SessionPet({
                         next.add(entry.key);
                         return next;
                       }),
-                      children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives42.IconCloseOutlineRegular, { size: 14 })
+                      children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconCloseOutlineRegular, { size: 14 })
                     }
                   )
                 ] }),
-                !opensConversation && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-pet-bubble-body", hidden: !isExpanded, children: renderEntryCard(entry, { showOpen: false }) })
+                !opensConversation && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-bubble-body", hidden: !isExpanded, children: renderEntryCard(entry, { showOpen: false }) })
               ] }, entry.key);
             })
           }
         ),
-        isHeader ? /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+        isHeader ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
           "button",
           {
             type: "button",
@@ -20495,11 +21055,11 @@ function SessionPet({
               setOpen(true);
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(PetSprite, { mood }),
-              badgeCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-badge", "data-mood": badgeMood, children: badgeCount > 99 ? "99+" : badgeCount })
+              /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(PetSprite, { mood }),
+              badgeCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-badge", "data-mood": badgeMood, children: badgeCount > 99 ? "99+" : badgeCount })
             ]
           }
-        ) : /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+        ) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
           "button",
           {
             type: "button",
@@ -20511,8 +21071,8 @@ function SessionPet({
             onPointerMove,
             onPointerUp,
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(PetSprite, { mood }),
-              badgeCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("span", { className: "dchat-pet-badge", "data-mood": badgeMood, children: badgeCount > 99 ? "99+" : badgeCount })
+              /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(PetSprite, { mood }),
+              badgeCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-badge", "data-mood": badgeMood, children: badgeCount > 99 ? "99+" : badgeCount })
             ]
           }
         )
@@ -20570,7 +21130,7 @@ var JobListAction_default = {
 };
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-jobs/src/client/JobListAction.tsx
-var import_jsx_runtime49 = require("react/jsx-runtime");
+var import_jsx_runtime50 = require("react/jsx-runtime");
 var NO_JOBS = [];
 var FOCUSABLE = 'button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 var KILL_ARM_MS = 3e3;
@@ -20673,7 +21233,7 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
   const labels = (0, import_react45.useMemo)(() => terminalLabels(t), [t]);
   const elapsed = live ? now - job.startedAt : (job.finishedAt ?? job.startedAt) - job.startedAt;
   const duration = formatDuration2(elapsed, t);
-  const durationCell = /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+  const durationCell = /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
     "span",
     {
       className: JobListAction_default.duration,
@@ -20681,29 +21241,29 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
       children: duration
     }
   );
-  const body = live ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: dotState(job.status), className: JobListAction_default.rowDot }),
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: JobListAction_default.main, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.primary, children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.label, title: job.label, children: job.label }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: JobListAction_default.secondary, title: detail ?? status, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.kind, children: job.kind }),
-        detail !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.status, children: detail }) : null,
+  const body = live ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: dotState(job.status), className: JobListAction_default.rowDot }),
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: JobListAction_default.main, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.primary, children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.label, title: job.label, children: job.label }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: JobListAction_default.secondary, title: detail ?? status, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.kind, children: job.kind }),
+        detail !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.status, children: detail }) : null,
         durationCell
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.chevronBox, children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: expanded ? `${JobListAction_default.chevron} ${JobListAction_default.chevronOpen}` : JobListAction_default.chevron }) })
-  ] }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: dotState(job.status), className: JobListAction_default.rowDot }),
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.kind, children: job.kind }),
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.label, title: job.label, children: job.label }),
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.status, title: detail ?? status, children: detail ?? status }),
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.chevronBox, children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: expanded ? `${JobListAction_default.chevron} ${JobListAction_default.chevronOpen}` : JobListAction_default.chevron }) })
+  ] }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: dotState(job.status), className: JobListAction_default.rowDot }),
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.kind, children: job.kind }),
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.label, title: job.label, children: job.label }),
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.status, title: detail ?? status, children: detail ?? status }),
     durationCell,
-    observable ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.chevronBox, children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: expanded ? `${JobListAction_default.chevron} ${JobListAction_default.chevronOpen}` : JobListAction_default.chevron }) }) : null
+    observable ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.chevronBox, children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: expanded ? `${JobListAction_default.chevron} ${JobListAction_default.chevronOpen}` : JobListAction_default.chevron }) }) : null
   ] });
   const killTitle = kill === void 0 ? void 0 : kill.state === "armed" ? t("kill.confirm") : kill.state === "failed" ? t("kill.failed") : t("kill.stop", { label: job.label });
-  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("li", { className: JobListAction_default.item, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: live ? `${JobListAction_default.rowLine} ${JobListAction_default.rowLineLive}` : JobListAction_default.rowLine, children: [
-      observable ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("li", { className: JobListAction_default.item, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: live ? `${JobListAction_default.rowLine} ${JobListAction_default.rowLineLive}` : JobListAction_default.rowLine, children: [
+      observable ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
         "button",
         {
           type: "button",
@@ -20713,8 +21273,8 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
           onClick: onToggle,
           children: body
         }
-      ) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: `${JobListAction_default.row} ${JobListAction_default.rowSettled} ${JobListAction_default.rowStatic}`, children: body }),
-      kill !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+      ) : /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: `${JobListAction_default.row} ${JobListAction_default.rowSettled} ${JobListAction_default.rowStatic}`, children: body }),
+      kill !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
         "button",
         {
           type: "button",
@@ -20725,16 +21285,16 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
           title: killTitle,
           onClick: kill.onPress,
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.IconStopFillRegular, { size: 10 }),
-            kill.state === "armed" ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: JobListAction_default.stopLabel, children: t("kill.confirmAction") }) : null
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconStopFillRegular, { size: 10 }),
+            kill.state === "armed" ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.stopLabel, children: t("kill.confirmAction") }) : null
           ]
         }
       ) : null
     ] }),
-    expanded && view !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: JobListAction_default.panel, children: [
-      view.gapBefore ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: JobListAction_default.notice, children: t("output.gap") }) : null,
-      view.error !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: `${JobListAction_default.notice} ${JobListAction_default.noticeError}`, children: t("output.error", { error: view.error }) }) : null,
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+    expanded && view !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: JobListAction_default.panel, children: [
+      view.gapBefore ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: JobListAction_default.notice, children: t("output.gap") }) : null,
+      view.error !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: `${JobListAction_default.notice} ${JobListAction_default.noticeError}`, children: t("output.error", { error: view.error }) }) : null,
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
         import_dsh_client_ui_primitives43.TerminalBlock,
         {
           command: job.label,
@@ -20912,7 +21472,7 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
       trigger.focus();
     }
   };
-  const item = (job) => /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+  const item = (job) => /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
     JobItem,
     {
       job,
@@ -20934,8 +21494,8 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
     },
     String(job.id)
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { ref: rootRef, style: { anchorName }, onKeyDown, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.Tooltip, { label: countLabel, disabled: open, delayMs: 500, portal: true, side: "bottom", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { ref: rootRef, style: { anchorName }, onKeyDown, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.Tooltip, { label: countLabel, disabled: open, delayMs: 500, portal: true, side: "bottom", children: /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
       "button",
       {
         ref: triggerRef,
@@ -20958,17 +21518,17 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
           });
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: JobListAction_default.activitySlot, "aria-hidden": true, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.IconChecklistOutlineRegular, { size: 14, className: liveRows.length > 0 ? JobListAction_default.compactIcon : void 0 }),
-            liveRows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: "ongoing", className: JobListAction_default.textModeActivity })
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: JobListAction_default.activitySlot, "aria-hidden": true, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChecklistOutlineRegular, { size: 14, className: liveRows.length > 0 ? JobListAction_default.compactIcon : void 0 }),
+            liveRows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: "ongoing", className: JobListAction_default.textModeActivity })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { ref: countRef, className: JobListAction_default.count, "data-job-count": true, children: countLabel })
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { ref: countRef, className: JobListAction_default.count, "data-job-count": true, children: countLabel })
         ]
       }
     ) }),
-    liveRows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { id: activityId, hidden: true, children: t("section.live") }),
+    liveRows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { id: activityId, hidden: true, children: t("section.live") }),
     open ? (0, import_react_dom6.createPortal)(
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
         import_dsh_client_ui_primitives43.MenuSurface,
         {
           ref: menuRef,
@@ -20982,11 +21542,11 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
           onFocusCapture: () => {
             changeOpen(true);
           },
-          children: /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("ul", { className: JobListAction_default.menuBody, "aria-label": t("list.aria"), children: [
-            liveRows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("li", { className: JobListAction_default.sectionHeader, "aria-hidden": "true", children: t("section.live") }) : null,
+          children: /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("ul", { className: JobListAction_default.menuBody, "aria-label": t("list.aria"), children: [
+            liveRows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("li", { className: JobListAction_default.sectionHeader, "aria-hidden": "true", children: t("section.live") }) : null,
             liveRows.map(item),
-            settledRows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("li", { className: JobListAction_default.sectionHeader, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+            settledRows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("li", { className: JobListAction_default.sectionHeader, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
                 "button",
                 {
                   type: "button",
@@ -20996,12 +21556,12 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
                     setSettledOpen(!settledExpanded);
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: settledExpanded ? `${JobListAction_default.sectionChevron} ${JobListAction_default.sectionChevronOpen}` : JobListAction_default.sectionChevron }),
+                    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: settledExpanded ? `${JobListAction_default.sectionChevron} ${JobListAction_default.sectionChevronOpen}` : JobListAction_default.sectionChevron }),
                     t("section.settledCount", { count: settledRows.length })
                   ]
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("button", { type: "button", className: JobListAction_default.sectionClear, onClick: clearSettled, children: t("section.clear") })
+              /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("button", { type: "button", className: JobListAction_default.sectionClear, onClick: clearSettled, children: t("section.clear") })
             ] }) : null,
             settledExpanded ? settledRows.map(item) : null
           ] })
@@ -21097,7 +21657,7 @@ var en3 = {
 // TranscriptActivity.jsx
 var import_react46 = require("react");
 var import_dsh_client_ui_primitives44 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_jsx_runtime50 = require("react/jsx-runtime");
+var import_jsx_runtime51 = require("react/jsx-runtime");
 var toolIcons = {
   read: import_dsh_client_ui_primitives44.IconBrowseOutlineRegular,
   edit: import_dsh_client_ui_primitives44.IconEditOutlineRegular,
@@ -21172,7 +21732,7 @@ function FileLocation({ location, openFile, t }) {
   const path = uri?.path ?? raw;
   const line2 = Number.isSafeInteger(location.line) && location.line > 0 ? location.line : uri?.line;
   const label = line2 ? `${path}:${line2}` : path;
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
     "button",
     {
       type: "button",
@@ -21223,8 +21783,8 @@ ${stderr}` : combined ?? stdout ?? stderr;
     expandAria: (n) => t("activity.expandOutput", { n }),
     expand: (n) => t("activity.expandOutput", { n })
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
       import_dsh_client_ui_primitives44.TerminalBlock,
       {
         command: command ?? t("activity.commandUnavailable"),
@@ -21238,11 +21798,11 @@ ${stderr}` : combined ?? stdout ?? stderr;
         className: "dchat-flow-terminal"
       }
     ),
-    input && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-flow-input", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { children: t("activity.input") }),
-      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("pre", { children: input })
+    input && /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: "dchat-flow-input", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { children: t("activity.input") }),
+      /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("pre", { children: input })
     ] }),
-    (commandTruncated || inputTruncated || outputTruncated) && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("small", { className: "dchat-flow-truncated", children: [
+    (commandTruncated || inputTruncated || outputTruncated) && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("small", { className: "dchat-flow-truncated", children: [
       commandTruncated && t("activity.commandTruncated"),
       inputTruncated && t("activity.inputTruncated"),
       outputTruncated && t("activity.outputTruncated")
@@ -21273,10 +21833,10 @@ function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) 
   const expandable = Boolean(execution || detailedCommand || diffs || read || search || errorText) || locations.length > 1;
   const status = running ? tool.status : stopped && execution ? "activity.stopped" : failed ? "failed" : execution && tool.status === "completed" ? "completed" : void 0;
   const firstErrorLine = errorText ? errorText.split("\n", 1)[0].trim() : "";
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(
     import_dsh_client_ui_primitives44.DisclosureRow,
     {
-      icon: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(Icon, { size: 14 }),
+      icon: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(Icon, { size: 14 }),
       title,
       running,
       open: open && expandable,
@@ -21284,23 +21844,23 @@ function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) 
       expandOnRowClick: !locations.length || Boolean(diffs || read || search || errorText),
       keepContentWhenOpen: true,
       onToggle: () => sharedDisclosure ? toggleExecution(tool.toolCallId) : setLocalOpen((value) => !value),
-      collapsedContent: /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
-        locations.length ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-flow-separator", "aria-hidden": "true", "data-shimmer-decoration": true, children: "\xB7" }),
-          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(FileLocation, { location: locations[0], openFile, t }),
-          diffStat && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-flow-diff-stat", children: diffStat })
-        ] }) : firstErrorLine ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-flow-summary dchat-flow-error-summary", title: firstErrorLine, children: firstErrorLine }) : summary && summary !== title && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-flow-summary", title: summary, children: summary }),
-        locations.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("small", { className: "dchat-flow-count", children: [
+      collapsedContent: /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
+        locations.length ? /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-separator", "aria-hidden": "true", "data-shimmer-decoration": true, children: "\xB7" }),
+          /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(FileLocation, { location: locations[0], openFile, t }),
+          diffStat && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-diff-stat", children: diffStat })
+        ] }) : firstErrorLine ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-summary dchat-flow-error-summary", title: firstErrorLine, children: firstErrorLine }) : summary && summary !== title && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-summary", title: summary, children: summary }),
+        locations.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("small", { className: "dchat-flow-count", children: [
           "+",
           locations.length - 1
         ] }),
-        exitCode !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_dsh_client_ui_primitives44.Tag, { tone: "neutral", className: "dchat-flow-exit", children: [
-          failed && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-flow-exit-dot", "aria-hidden": "true" }),
+        exitCode !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_dsh_client_ui_primitives44.Tag, { tone: "neutral", className: "dchat-flow-exit", children: [
+          failed && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-exit-dot", "aria-hidden": "true" }),
           t("activity.exitCode", { code: exitCode })
-        ] }) : status && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("small", { className: "dchat-flow-status", "data-failed": failed || void 0, children: t(status) })
+        ] }) : status && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("small", { className: "dchat-flow-status", "data-failed": failed || void 0, children: t(status) })
       ] }),
       children: [
-        open && (execution ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(CommandDetails, { execution, exitCode, running, failed, stopped, t }) : errorText ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("pre", { className: "dchat-flow-error", children: errorText }) : diffs ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives44.DiffBlock, { diffs, maxLines: 9, labels: diffLabels, className: "dchat-flow-diff" }) : read ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+        open && (execution ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(CommandDetails, { execution, exitCode, running, failed, stopped, t }) : errorText ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("pre", { className: "dchat-flow-error", children: errorText }) : diffs ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.DiffBlock, { diffs, maxLines: 9, labels: diffLabels, className: "dchat-flow-diff" }) : read ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
           import_dsh_client_ui_primitives44.ReadBlock,
           {
             label: read.label,
@@ -21311,8 +21871,8 @@ function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) 
             labels: readLabels,
             className: "dchat-flow-read"
           }
-        ) : search ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives44.SearchBlock, { ...search, maxLines: 8, labels: searchLabels, className: "dchat-flow-search" }) : detailedCommand && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("pre", { className: "dchat-flow-command", children: command })),
-        locations.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("ul", { className: "dchat-flow-files", children: locations.slice(1).map((location, index2) => /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(FileLocation, { location, openFile, t }) }, index2)) })
+        ) : search ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.SearchBlock, { ...search, maxLines: 8, labels: searchLabels, className: "dchat-flow-search" }) : detailedCommand && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("pre", { className: "dchat-flow-command", children: command })),
+        locations.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("ul", { className: "dchat-flow-files", children: locations.slice(1).map((location, index2) => /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(FileLocation, { location, openFile, t }) }, index2)) })
       ]
     }
   );
@@ -21320,36 +21880,36 @@ function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) 
 function ReasoningRow({ text, streaming, markdown, t }) {
   const [open, setOpen] = (0, import_react46.useState)(false);
   const summary = text.trim().split("\n", 1)[0].replaceAll("**", "");
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
     import_dsh_client_ui_primitives44.DisclosureRow,
     {
-      icon: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives44.IconThinkOutlineRegular, { size: 14 }),
+      icon: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconThinkOutlineRegular, { size: 14 }),
       title: t("thought"),
       running: streaming,
       open,
       expandable: true,
       expandOnRowClick: true,
       onToggle: () => setOpen((value) => !value),
-      collapsedContent: summary && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-flow-summary", children: summary }),
-      children: open && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-flow-body", children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives44.MarkdownText, { ...markdown, text: normalizeMarkdownFileUrls(text), streaming, variant: "compact" }) })
+      collapsedContent: summary && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-summary", children: summary }),
+      children: open && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-body", children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.MarkdownText, { ...markdown, text: normalizeMarkdownFileUrls(text), streaming, variant: "compact" }) })
     }
   );
 }
 function PlanRow({ plan, t }) {
   const [open, setOpen] = (0, import_react46.useState)(false);
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
     import_dsh_client_ui_primitives44.DisclosureRow,
     {
-      icon: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives44.IconChecklistOutlineRegular, { size: 14 }),
+      icon: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconChecklistOutlineRegular, { size: 14 }),
       title: t("plan"),
       open,
       expandable: true,
       expandOnRowClick: true,
       onToggle: () => setOpen((value) => !value),
-      children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("ul", { className: "dchat-flow-files", children: plan.map((entry, index2) => /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("li", { children: [
+      children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("ul", { className: "dchat-flow-files", children: plan.map((entry, index2) => /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("li", { children: [
         entry.content,
         " ",
-        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("small", { children: ["pending", "in_progress", "completed", "failed"].includes(entry.status) ? t(entry.status) : entry.status })
+        /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("small", { children: ["pending", "in_progress", "completed", "failed"].includes(entry.status) ? t(entry.status) : entry.status })
       ] }, index2)) })
     }
   );
@@ -21384,40 +21944,40 @@ function QuestionStepRow({ question, t }) {
   const running = question.status === "pending";
   const statusKey = question.status === "answered" ? "question.answered" : question.status === "declined" ? "question.declined" : question.status === "cancelled" ? "question.cancelled" : question.status === "interrupted" ? "activity.stopped" : "pending";
   const summary = questions[0]?.title || question.message || "";
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
     import_dsh_client_ui_primitives44.DisclosureRow,
     {
-      icon: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives44.IconChecklistOutlineRegular, { size: 14 }),
+      icon: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconChecklistOutlineRegular, { size: 14 }),
       title: t("question.stepTitle"),
       running,
       open,
       expandable: true,
       expandOnRowClick: true,
       onToggle: () => setOpen((value) => !value),
-      collapsedContent: /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
-        summary && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-flow-summary", title: summary, children: summary }),
-        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("small", { className: "dchat-flow-status", "data-failed": stopped || void 0, children: t(statusKey) })
+      collapsedContent: /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
+        summary && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-summary", title: summary, children: summary }),
+        /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("small", { className: "dchat-flow-status", "data-failed": stopped || void 0, children: t(statusKey) })
       ] }),
-      children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-flow-body dchat-flow-questions", children: questions.length > 0 ? questions.map((q, index2) => {
+      children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-body dchat-flow-questions", children: questions.length > 0 ? questions.map((q, index2) => {
         const answered = questionAnswerText(q, question.answer);
         const selectedSet = new Set(q.kind === "multi" ? Array.isArray(question.answer?.[q.key]) ? question.answer[q.key] : [] : question.answer?.[q.key] !== void 0 ? [question.answer[q.key]] : []);
-        return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-flow-question", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-flow-question-title", children: [
+        return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: "dchat-flow-question", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: "dchat-flow-question-title", children: [
             questions.length > 1 ? `${index2 + 1}. ` : "",
             q.title
           ] }),
-          q.description && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-flow-question-desc", children: q.description }),
-          q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("ul", { className: "dchat-flow-question-options", children: q.choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("li", { "data-selected": selectedSet.has(choice.value) || void 0, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-flow-question-option-label", children: choice.label }),
-            choice.description && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: "dchat-flow-question-option-desc", children: [
+          q.description && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-question-desc", children: q.description }),
+          q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("ul", { className: "dchat-flow-question-options", children: q.choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("li", { "data-selected": selectedSet.has(choice.value) || void 0, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-question-option-label", children: choice.label }),
+            choice.description && /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("span", { className: "dchat-flow-question-option-desc", children: [
               " \u2014 ",
               choice.description
             ] }),
-            choice.preview && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("pre", { className: "dchat-flow-command", children: choice.preview })
+            choice.preview && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("pre", { className: "dchat-flow-command", children: choice.preview })
           ] }, choice.value)) }),
-          answered && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-flow-question-answer", children: t("question.yourAnswer", { answer: answered }) })
+          answered && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-question-answer", children: t("question.yourAnswer", { answer: answered }) })
         ] }, q.key);
-      }) : question.message && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-flow-question-desc", children: question.message }) })
+      }) : question.message && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-question-desc", children: question.message }) })
     }
   );
 }
@@ -21425,14 +21985,14 @@ function TranscriptActivity({ activity, openFile, streaming, markdown, expandedT
   const { thought, plan, tools, steps } = activity;
   const hasSteps = Array.isArray(steps) && steps.length > 0;
   if (!thought && !plan.length && !tools.length && !hasSteps) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-flow", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: "dchat-flow", children: [
     hasSteps ? steps.map((step, index2) => {
       if (step.kind === "thought") {
         const isTail = index2 === steps.length - 1;
-        return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(ReasoningRow, { text: step.text, streaming: streaming && isTail, markdown, t }, `thought-${index2}`);
+        return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(ReasoningRow, { text: step.text, streaming: streaming && isTail, markdown, t }, `thought-${index2}`);
       }
       if (step.kind === "tool" && step.tool) {
-        return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
           ToolActivityRow,
           {
             tool: step.tool,
@@ -21445,15 +22005,15 @@ function TranscriptActivity({ activity, openFile, streaming, markdown, expandedT
         );
       }
       if (step.kind === "plan" && step.entries?.length) {
-        return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(PlanRow, { plan: step.entries, t }, `plan-${index2}`);
+        return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(PlanRow, { plan: step.entries, t }, `plan-${index2}`);
       }
       if (step.kind === "question" && step.question) {
-        return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(QuestionStepRow, { question: step.question, t }, step.question.id ?? `question-${index2}`);
+        return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(QuestionStepRow, { question: step.question, t }, step.question.id ?? `question-${index2}`);
       }
       return null;
-    }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
-      thought && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(ReasoningRow, { text: thought, streaming, markdown, t }),
-      tools.map((tool, index2) => /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+    }) : /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
+      thought && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(ReasoningRow, { text: thought, streaming, markdown, t }),
+      tools.map((tool, index2) => /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
         ToolActivityRow,
         {
           tool,
@@ -21465,12 +22025,12 @@ function TranscriptActivity({ activity, openFile, streaming, markdown, expandedT
         tool.toolCallId ?? index2
       ))
     ] }),
-    plan.length > 0 && !steps?.some((step) => step.kind === "plan") && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(PlanRow, { plan, t })
+    plan.length > 0 && !steps?.some((step) => step.kind === "plan") && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(PlanRow, { plan, t })
   ] });
 }
 
 // RunningJobs.jsx
-var import_jsx_runtime51 = require("react/jsx-runtime");
+var import_jsx_runtime52 = require("react/jsx-runtime");
 var noTools = [];
 function withOutputTail2(head, tail, omission) {
   if (tail === void 0) return head;
@@ -21583,7 +22143,7 @@ function RunningJobsAction({ sessionId, summary, t }) {
     return true;
   }, []);
   if (!sessionId) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(JobListAction, { sessionId, useJobs, watchRows, observe, killJob, t: jobT });
+  return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(JobListAction, { sessionId, useJobs, watchRows, observe, killJob, t: jobT });
 }
 
 // codex-transcript.mjs
@@ -21611,7 +22171,7 @@ function questionReply(text) {
 // WorkspacePicker.jsx
 var import_react48 = require("react");
 var import_dsh_client_ui_primitives45 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_jsx_runtime52 = require("react/jsx-runtime");
+var import_jsx_runtime53 = require("react/jsx-runtime");
 function WorkspacePicker({ value, onChange, disabled, t, renderFactorySlot, workspaceSource }) {
   const [open, setOpen] = (0, import_react48.useState)(false);
   const anchorRef = (0, import_react48.useRef)(null);
@@ -21620,8 +22180,8 @@ function WorkspacePicker({ value, onChange, disabled, t, renderFactorySlot, work
   const selected = items.find((workspace) => workspace.path === value);
   const folderName = value?.split(/[/\\]/).filter(Boolean).at(-1) || value;
   const Folder = value ? import_dsh_client_ui_primitives45.IconFolderOpenRegular : import_dsh_client_ui_primitives45.IconFolderCloseRegular;
-  return /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("div", { className: "dchat-workspace-picker", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-workspace-picker", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
       "button",
       {
         ref: anchorRef,
@@ -21640,9 +22200,9 @@ function WorkspacePicker({ value, onChange, disabled, t, renderFactorySlot, work
           setOpen(true);
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(Folder, { size: 16 }),
-          /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-workspace-selection", id: valueId, children: selected?.title || folderName || t("cwd.default") }),
-          /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(import_dsh_client_ui_primitives45.IconChevronDownOutlineRegular, { className: "dchat-workspace-chevron", size: 12 })
+          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(Folder, { size: 16 }),
+          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-workspace-selection", id: valueId, children: selected?.title || folderName || t("cwd.default") }),
+          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives45.IconChevronDownOutlineRegular, { className: "dchat-workspace-chevron", size: 12 })
         ]
       }
     ),
@@ -21780,7 +22340,7 @@ function stepInputHistory({
 }
 
 // DirectChat.jsx
-var import_jsx_runtime53 = require("react/jsx-runtime");
+var import_jsx_runtime54 = require("react/jsx-runtime");
 var noAgents = [];
 var noTools2 = [];
 var nativeSyncEngines = /* @__PURE__ */ new Set(["codex", "agy", "claude"]);
@@ -21812,6 +22372,9 @@ var RIGHTBAR_DEFAULT_RATIO = 0.45;
 var RIGHTBAR_MAX_RATIO = 0.7;
 var RIGHTBAR_CENTER_MIN = 360;
 var RIGHTBAR_WIDTH_KEY = "dsh-direct-chat.rightbar-width";
+function MessageBubble({ children }) {
+  return import_dsh_client_ui_primitives46.UserMessageBubble ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.UserMessageBubble, { "data-message-bubble": "", children }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: user_message_default.bubble, "data-message-bubble": "", children });
+}
 function clampRightbarWidth(width, maxWidth = 1200) {
   return Math.min(maxWidth, Math.max(RIGHTBAR_MIN, Math.round(width)));
 }
@@ -21826,7 +22389,8 @@ function readSavedRightbarWidth() {
 var noopRightbarLayout = { openRightbar() {
 }, closeRightbar() {
 } };
-function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
+function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
+  const BloomSwitcher = (0, import_react49.useSyncExternalStore)(bloomSwitcher.subscribe, bloomSwitcher.getSnapshot);
   const target = (0, import_react49.useSyncExternalStore)(navigation.subscribe, navigation.getSnapshot);
   const { engines, status: engineStatus } = (0, import_react49.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
   const diffState = (0, import_react49.useSyncExternalStore)(
@@ -21898,85 +22462,97 @@ function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu
   const engine = engineStatus === "ready" && !engines.some((item) => item.id === target.engine && item.status?.installed !== false) ? void 0 : target.engine;
   const engineMeta = engines.find((item) => item.id === engine)?.meta;
   const showSplitPane = canShowSplit && Boolean(diffState?.open);
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { ref: shellRef, className: "dchat-shell", "data-dragging-split": draggingSplit || void 0, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+  const headerTitle = /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-title", children: target.id && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+    current?.parentId && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+      import_dsh_client_ui_primitives46.Button,
+      {
+        size: "sm",
+        className: "dchat-parent",
+        "aria-label": t("parallel.parent"),
+        title: t("parallel.parent"),
+        onClick: () => navigation.open(current.parentId),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronLeftOutlineRegular, { size: 16 }),
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: parent.current?.id === current.parentId ? parent.current.title : t("agents.parent") })
+        ]
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h1", { title: current?.title, children: current?.title || t("panel") }),
+    current && (() => {
+      const engInfo = engines.find((item) => item.id === current.engine);
+      const engStatus = engInfo?.status;
+      return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-engine-label", title: current.cwd, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(EngineLogo, { engine: current.engine, size: 14 }),
+        engineLabel(engines, current.engine),
+        engStatus?.version && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-engine-version", children: [
+          "v",
+          engStatus.version
+        ] }),
+        engStatus?.updateAvailable && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-engine-pill", "data-tone": "update", children: t("engine.updateAvailable", { version: engStatus.latestVersion }) })
+      ] });
+    })(),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(SubagentCatalog, { summary: currentAgents, openChild: (id) => {
+      parent.current = current;
+      navigation.open(id);
+    }, t }, target.id)
+  ] }) });
+  const headerActions = /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-header-actions", children: [
+    BloomSwitcher && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(BloomSwitcher, {}),
+    target.id && nativeSyncEngines.has(current?.engine ?? target.engine) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+      NativeSyncAction,
+      {
+        id: target.id,
+        summary: currentRuntime,
+        refreshHistory: navigation.refreshHistory,
+        t
+      },
+      `native-sync-${target.id}`
+    ),
+    target.id && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(RunningJobsAction, { sessionId: target.id, summary: currentRuntime, t }, target.id),
+    diffController && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(WorkspaceDiff, { controller: diffController, t }),
+    statusStore && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+      SessionPet,
+      {
+        variant: "header",
+        statusStore,
+        nativeSessions,
+        nativeFailures,
+        useSessions,
+        useSessionStatus,
+        useWorkspaces,
+        usePanelInfo,
+        engineSource,
+        openDirect: openDirect || ((sessionId) => navigation.open(sessionId)),
+        openNative,
+        t
+      }
+    )
+  ] });
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: shellRef, className: "dchat-shell", "data-dragging-split": draggingSplit || void 0, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
       "section",
       {
-        className: "dchat",
+        className: ConversationRoot_default.root + " dchat",
         "data-blank": !target.id || void 0,
         "data-hero-engine": !target.id ? engine : void 0,
         style: !target.id && engineMeta?.accentColor ? { "--dchat-hero-accent": engineMeta.accentColor } : void 0,
         "aria-label": t("panel"),
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("header", { className: "dchat-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-title", children: target.id && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-              current?.parentId && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
-                import_dsh_client_ui_primitives46.Button,
-                {
-                  size: "sm",
-                  className: "dchat-parent",
-                  "aria-label": t("parallel.parent"),
-                  title: t("parallel.parent"),
-                  onClick: () => navigation.open(current.parentId),
-                  children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronLeftOutlineRegular, { size: 16 }),
-                    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: parent.current?.id === current.parentId ? parent.current.title : t("agents.parent") })
-                  ]
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("h1", { title: current?.title, children: current?.title || t("panel") }),
-              current && (() => {
-                const engInfo = engines.find((item) => item.id === current.engine);
-                const engStatus = engInfo?.status;
-                return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-engine-label", title: current.cwd, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(EngineLogo, { engine: current.engine, size: 14 }),
-                  engineLabel(engines, current.engine),
-                  engStatus?.version && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-engine-version", children: [
-                    "v",
-                    engStatus.version
-                  ] }),
-                  engStatus?.updateAvailable && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-engine-pill", "data-tone": "update", children: t("engine.updateAvailable", { version: engStatus.latestVersion }) })
-                ] });
-              })(),
-              /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(SubagentCatalog, { summary: currentAgents, openChild: (id) => {
-                parent.current = current;
-                navigation.open(id);
-              }, t }, target.id)
-            ] }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-header-actions", children: [
-              target.id && nativeSyncEngines.has(current?.engine ?? target.engine) && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                NativeSyncAction,
-                {
-                  id: target.id,
-                  summary: currentRuntime,
-                  refreshHistory: navigation.refreshHistory,
-                  t
-                },
-                `native-sync-${target.id}`
-              ),
-              target.id && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(RunningJobsAction, { sessionId: target.id, summary: currentRuntime, t }, target.id),
-              diffController && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(WorkspaceDiff, { controller: diffController, t }),
-              statusStore && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                SessionPet,
-                {
-                  variant: "header",
-                  statusStore,
-                  nativeSessions,
-                  nativeFailures,
-                  useSessions,
-                  useSessionStatus,
-                  useWorkspaces,
-                  usePanelInfo,
-                  engineSource,
-                  openDirect: openDirect || ((sessionId) => navigation.open(sessionId)),
-                  openNative,
-                  t
-                }
-              )
-            ] })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { ref: setColumn, className: ConversationRoot_default.body, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: ConversationRoot_default.scrollBody, children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            ConversationHeader,
+            {
+              sessionId: target.id || void 0,
+              useSession: (select) => select(target.id ? { blank: false } : void 0),
+              useConversation: (select) => select(target.id ? current ?? target : void 0),
+              renderSlot: (name) => {
+                if (name === "conversation.header.leading") return target.id ? headerTitle : headerActions;
+                if (name === "conversation.session.header") return headerActions;
+                return null;
+              }
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: setColumn, className: ConversationRoot_default.body, "data-conversation-region": "chat", "data-conversation-content": "", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: ConversationRoot_default.scrollBody + " dchat-scroll-body", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
               SessionPane,
               {
                 target,
@@ -22002,13 +22578,13 @@ function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu
               },
               target.key ?? target.id ?? target.engine
             ) }),
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(ConversationWidthControls, { container: column, phase: target.id ? "active" : "hero" })
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(ConversationWidthControls, { container: column, phase: target.id ? "active" : "hero" })
           ] })
         ]
       }
     ),
-    showSplitPane && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    showSplitPane && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
         "div",
         {
           className: "dchat-split-handle",
@@ -22020,7 +22596,7 @@ function DirectChat({ navigation, startNative, renderFactorySlot, useContextMenu
           onPointerCancel: endSplitDrag
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("aside", { className: "dchat-split-rightbar", style: { width: `${resolvedRightbarWidth}px` }, children: renderRightbar({ useContextMenu, width: resolvedRightbarWidth, viewportWidth, canShow: true, layout: noopRightbarLayout }) })
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("aside", { className: "dchat-split-rightbar", style: { width: `${resolvedRightbarWidth}px` }, children: renderRightbar({ useContextMenu, width: resolvedRightbarWidth, viewportWidth, canShow: true, layout: noopRightbarLayout }) })
     ] })
   ] });
 }
@@ -22054,8 +22630,8 @@ function NativeSyncAction({ id, summary, refreshHistory, t }) {
     setNotice({ status, sequence: ++noticeSequence.current });
     if (status === "synced") void refreshHistory?.();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Tooltip, { label, side: "bottom", align: "end", portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tooltip, { label, side: "bottom", align: "end", portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       import_dsh_client_ui_primitives46.Button,
       {
         className: "dchat-native-sync",
@@ -22065,10 +22641,10 @@ function NativeSyncAction({ id, summary, refreshHistory, t }) {
         "aria-haspopup": conflict ? "dialog" : void 0,
         "aria-busy": syncing || void 0,
         onClick: activate,
-        children: syncing ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : conflict ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconBranchOutlineRegular, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconRefreshOutlineRegular, { size: 16 })
+        children: syncing ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : conflict ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconBranchOutlineRegular, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconRefreshOutlineRegular, { size: 16 })
       }
     ) }),
-    notice && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    notice && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       import_dsh_client_ui_primitives46.Toast,
       {
         text: t(`nativeSync.${notice.status}`),
@@ -22077,7 +22653,7 @@ function NativeSyncAction({ id, summary, refreshHistory, t }) {
       },
       notice.sequence
     ),
-    previewOpen && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(NativeHistoryPreview, { id, close: () => setPreviewOpen(false), t })
+    previewOpen && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(NativeHistoryPreview, { id, close: () => setPreviewOpen(false), t })
   ] });
 }
 function NativeHistoryPreview({ id, close, t }) {
@@ -22099,7 +22675,7 @@ function NativeHistoryPreview({ id, close, t }) {
       active = false;
     };
   }, [id]);
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
     import_dsh_client_ui_primitives46.Modal,
     {
       open: true,
@@ -22108,8 +22684,8 @@ function NativeHistoryPreview({ id, close, t }) {
       closeLabel: t("close"),
       onClose: close,
       className: "dchat-native-preview",
-      footer: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "outline", "data-modal-autofocus": true, onClick: close, children: t("close") }),
-      children: failed ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-error", role: "alert", children: t("nativeSync.previewFailed") }) : messages === null ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-status", role: "status", children: t("nativeSync.previewLoading") }) : !messages.length ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-status", role: "status", children: t("nativeSync.previewEmpty") }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-native-preview-transcript", tabIndex: 0, "aria-label": t("transcript"), children: messages.map((message, index2) => /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(NativePreviewMessage, { message, t }, index2)) })
+      footer: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "outline", "data-modal-autofocus": true, onClick: close, children: t("close") }),
+      children: failed ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-error", role: "alert", children: t("nativeSync.previewFailed") }) : messages === null ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-status", role: "status", children: t("nativeSync.previewLoading") }) : !messages.length ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-status", role: "status", children: t("nativeSync.previewEmpty") }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-native-preview-transcript", tabIndex: 0, "aria-label": t("transcript"), children: messages.map((message, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(NativePreviewMessage, { message, t }, index2)) })
     }
   );
 }
@@ -22121,20 +22697,20 @@ function localizeError(t, value, code) {
 }
 function NativePreviewMessage({ message, t }) {
   const { text, role, thought, tools } = message;
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("article", { className: "dchat-native-preview-message", "aria-label": t(role === "user" ? "you" : "nativeSync.assistant"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("h3", { children: t(role === "user" ? "you" : "nativeSync.assistant") }),
-    typeof thought === "string" && thought && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("details", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("summary", { children: t("thought") }),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { children: thought })
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("article", { className: "dchat-native-preview-message", "aria-label": t(role === "user" ? "you" : "nativeSync.assistant"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h3", { children: t(role === "user" ? "you" : "nativeSync.assistant") }),
+    typeof thought === "string" && thought && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("details", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("summary", { children: t("thought") }),
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { children: thought })
     ] }),
-    Array.isArray(tools) && tools.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("details", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("summary", { children: t("nativeSync.tools", { count: tools.length }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("ul", { children: tools.map((tool, index2) => /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("li", { children: [
+    Array.isArray(tools) && tools.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("details", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("summary", { children: t("nativeSync.tools", { count: tools.length }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("ul", { children: tools.map((tool, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("li", { children: [
         t(Object.hasOwn(toolIcons, tool?.kind) ? `activity.${tool.kind}` : "permission.tool"),
         ["pending", "in_progress", "completed", "failed"].includes(tool?.status) && ` \xB7 ${t(tool.status)}`
       ] }, index2)) })
     ] }),
-    typeof text === "string" && text && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { children: text })
+    typeof text === "string" && text && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { children: text })
   ] });
 }
 function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSummary, target, navigation, startNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, canAutoOpenPlan = false, t }) {
@@ -22190,6 +22766,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const [deliveryMenuOpen, setDeliveryMenuOpen] = (0, import_react49.useState)(false);
   const subscribeSubmission = (0, import_react49.useCallback)((listener) => submissionSettings.subscribe(listener), [submissionSettings]);
   const readSubmission = (0, import_react49.useCallback)(() => submissionSettings.getSnapshot()?.value?.busyEnter, [submissionSettings]);
+  const nativeComposerHooks = !(0, import_react49.useSyncExternalStore)(subscribeClaudeStyle, hasClaudeStyle, () => false);
   const busyEnter = (0, import_react49.useSyncExternalStore)(subscribeSubmission, readSubmission, readSubmission);
   const [mobileOptionsOpen, setMobileOptionsOpen] = (0, import_react49.useState)(false);
   const optionsRowId = (0, import_react49.useId)();
@@ -22208,6 +22785,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const [commandDialog, setCommandDialog] = (0, import_react49.useState)(null);
   const transcript = (0, import_react49.useRef)(null);
   const transcriptContent = (0, import_react49.useRef)(null);
+  const inputRegion = (0, import_react49.useRef)(null);
+  (0, import_react49.useLayoutEffect)(() => avoidComposerOverlap(inputRegion.current), []);
   const input = (0, import_react49.useRef)(null);
   const fileInput = (0, import_react49.useRef)(null);
   const reviewInput = (0, import_react49.useRef)(null);
@@ -22216,7 +22795,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const [dismissedReviews, setDismissedReviews] = (0, import_react49.useState)({});
   const nextAttachment = (0, import_react49.useRef)(Math.max(-1, ...attachments.map((item) => item.id)) + 1);
   const diffId = blank && !cwd ? void 0 : id;
-  const diffCwd = diffId ? session?.cwd || (blank ? cwd : void 0) : void 0;
+  const diffCwd = diffId ? session?.cwd || (blank ? cwd : diffController?.knownCwd(diffId)) : void 0;
   reviewInput.current = (format) => {
     if (!input.current || pending === "prompt" || stagedCommand || draft.trimStart().startsWith("/")) return false;
     focusReviewInput.current = true;
@@ -22781,659 +23360,686 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     }
   }, [blank, id, runtimeTools, busy, ready, pending, nativeConflict, stopCurrentTurn, onRuntimeSummary]);
   const resolvedActiveTurn = activeTurn ?? turnItems.at(-1)?.turn ?? null;
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-transcript-area", hidden: blank, children: [
-      !blank && turnItems.length >= 2 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-        TurnNavigator,
-        {
-          items: turnItems,
-          activeTurn: resolvedActiveTurn,
-          busyTurn: null,
-          onNavigate: jumpToTurn,
-          t
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-transcript", "data-conversation-scroll": "", ref: transcript, tabIndex: 0, "aria-label": t("transcript"), onScroll: (event2) => {
-        const node2 = event2.currentTarget;
-        const currentTop = node2.scrollTop;
-        const previousTop = lastScrollTopRef.current;
-        lastScrollTopRef.current = currentTop;
-        if (currentTop !== previousTop) follow.observe(node2);
-        if (currentTop < previousTop && currentTop < 160 && hiddenMessageCount > 0 && !scrollAnchorRef.current && pendingTurnJumpRef.current === null) {
-          loadEarlierMessages();
-        }
-        if (!scrollRafRef.current) {
-          scrollRafRef.current = requestAnimationFrame(() => {
-            scrollRafRef.current = 0;
-            const elNode = transcript.current;
-            if (!elNode) return;
-            if (isNearTranscriptBottom(elNode) && turnItems.length) {
-              const lastTurn = turnItems.at(-1).turn;
-              setActiveTurn((prev) => prev === lastTurn ? prev : lastTurn);
-            } else if (turnItems.length >= 2) {
-              const threshold = elNode.getBoundingClientRect().top + 140;
-              let currentTurn = turnItems[0].turn;
-              for (const item of turnItems) {
-                if (item.anchor.kind === "unloaded") continue;
-                const el = elNode.querySelector(`[data-message-index="${item.anchor.key}"]`);
-                if (el && el.getBoundingClientRect().top <= threshold) currentTurn = item.turn;
-              }
-              setActiveTurn((prev) => prev === currentTurn ? prev : currentTurn);
-            }
-          });
-        }
-      }, children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.MarkdownDelegateProvider, { openFile: openMarkdownFile, openExternalLink: openMarkdownExternalLink, children: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { ref: transcriptContent, className: "dchat-transcript-content", children: [
-        session?.historyNotice && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-history-notice", role: "status", children: session.historyNotice }),
-        visibleMessages.map((message, index2) => {
-          const i = hiddenMessageCount + index2;
-          const isLastAssistant = message.role === "assistant" && i === allMessages.length - 1;
-          const settleTool = (tool) => !busy && tool && (tool.status === "in_progress" || tool.status === "pending") ? { ...tool, status: "interrupted" } : tool;
-          const settleStep = (step) => {
-            if (step?.kind === "tool") return { ...step, tool: settleTool(step.tool) };
-            if (!busy && step?.kind === "question" && step.question?.status === "pending") {
-              return { ...step, question: { ...step.question, status: "interrupted" } };
-            }
-            return step;
-          };
-          const savedActivity = message.thought || message.tools?.length || message.plan?.length || message.steps?.length ? {
-            thought: message.thought || "",
-            plan: message.plan || [],
-            tools: (message.tools || []).map(settleTool),
-            steps: message.steps?.map(settleStep)
-          } : null;
-          return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-            "article",
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+      "div",
+      {
+        className: "dchat-transcript-area",
+        hidden: blank,
+        "data-has-content": !blank && Boolean(allMessages.length || waitingText || hasLiveActivity || busy) || void 0,
+        children: [
+          !blank && turnItems.length >= 2 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            TurnNavigator,
             {
-              className: "dchat-message",
-              "data-role": message.role,
-              "data-message-index": i,
-              "aria-label": message.role === "user" ? t("you") : engineLabel(engines, session.engine),
-              children: message.role === "assistant" ? /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-                savedActivity && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                  TranscriptActivity,
-                  {
-                    activity: savedActivity,
-                    openFile,
-                    markdown: reasoningMarkdown,
-                    expandedTools: activeExpandedTools,
-                    toggleExecution,
-                    t
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                  AssistantMessage,
-                  {
-                    message,
-                    labels: markdownLabels,
-                    fileMentions,
-                    streaming: busy && isLastAssistant && !hasLiveActivity
-                  }
-                ),
-                diffController && agyPlacement.byMessage.get(i)?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(AgyArtifactCards, { artifacts: agyPlacement.byMessage.get(i), onOpen: (file) => openFile(file.path), t })
-              ] }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(UserMessage, { text: message.text, structuredReply: Boolean(currentCapabilities?.structuredUserReply) }),
-                message.attachments?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                  Attachments,
-                  {
-                    items: message.attachments,
-                    t,
-                    open: diffController && ((item) => diffController.openFile(id, { path: item.name, attachmentId: item.previewId }))
-                  }
-                )
-              ] })
-            },
-            i
-          );
-        }),
-        waitingText && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("article", { className: "dchat-message", "data-role": "user", "aria-label": t("you"), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(UserMessage, { text: waitingText }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-status", role: "status", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
-            t("send.awaitingAgy")
-          ] })
-        ] }),
-        hasLiveActivity && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-          TranscriptActivity,
-          {
-            activity,
-            openFile,
-            markdown: reasoningMarkdown,
-            streaming: busy,
-            expandedTools: activeExpandedTools,
-            toggleExecution,
-            t
-          }
-        ),
-        busy && (import_dsh_client_ui_primitives46.TextShimmer ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(RunningStatus, { startTime: runStartedAt, paused: false, t }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-status", role: "status", children: t("chat.deepDiving") })),
-        !busy && diffController && agyFallbackArtifacts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(AgyArtifactCards, { artifacts: agyFallbackArtifacts, onOpen: (file) => openFile(file.path), t }),
-        session?.stopReason === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-status", role: "status", children: t("cancelled") })
-      ] }) }) })
-    ] }),
-    !blank && !followingTail && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-to-bottom-slot", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("button", { type: "button", className: "dchat-to-bottom", "aria-label": t("transcript.toBottom"), onClick: returnToBottom, children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, {}) }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-input-region", "data-centered": blank || void 0, children: [
-      blank && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-engine-hero", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("h1", { className: "dchat-engine-headline", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-engine-headline-button", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(EngineLogo, { engine, label: engineLabel(engines, engine), icon: engines.find((item) => item.id === engine)?.meta?.icon, size: 38 }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: engineLabel(engines, engine) })
-        ] }) }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-workspace-row", children: [
-          engine && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-            WorkspacePicker,
-            {
-              value: cwd,
-              onChange: (path) => {
-                if (path !== cwd) {
-                  const nextComposer = navigation.draftFor({ ...target, cwd: path }, engine);
-                  const nextSnap = nextComposer.getSnapshot();
-                  if (!nextSnap.sending && !nextSnap.text && !nextSnap.attachments.length && (draft || attachments.length)) {
-                    if (draft) nextComposer.setText(draft);
-                    if (attachments.length) nextComposer.setAttachments(attachments);
-                  }
-                }
-                navigation.rememberCwd(path);
-                navigation.start(engine, path);
-              },
-              disabled: Boolean(pending),
-              t,
-              renderFactorySlot,
-              workspaceSource
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-            EngineDropdown,
-            {
-              selected: engine,
-              engines,
-              status: engineStatus,
-              reload: reloadEngines,
-              disabled: Boolean(pending),
-              onSelect: async (next) => {
-                if (next && next === engine) return;
-                if (next === null) {
-                  const workspace = workspaceSource.getSnapshot().items.find((item) => item.path === cwd);
-                  const effectiveDraft = stagedCommand ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ""}` : draft;
-                  try {
-                    navigation.selectNative();
-                    const transferred = await startNative(workspace?.workspaceId, cwd, effectiveDraft);
-                    if (transferred && effectiveDraft && !composer.getSnapshot().sending) {
-                      setDraft("");
-                      if (stagedCommand) setStagedCommand(null);
-                    }
-                  } catch (reason) {
-                    navigation.rememberEngine(engine);
-                    setError(reason.message || t("request.failed"));
-                  }
-                } else {
-                  const nextComposer = navigation.draftFor(target, next);
-                  const nextSnap = nextComposer.getSnapshot();
-                  if (!nextSnap.sending && !nextSnap.text && !nextSnap.attachments.length && (draft || attachments.length)) {
-                    if (draft) {
-                      nextComposer.setText(draft);
-                      if (!composer.getSnapshot().sending) setDraft("");
-                    }
-                    if (attachments.length) {
-                      nextComposer.setAttachments(attachments);
-                      if (!composer.getSnapshot().sending) setAttachments([]);
-                    }
-                  }
-                  if (stagedCommand && !nextSnap.sending && !nextSnap.command) {
-                    nextComposer.setCommand(stagedCommand);
-                    if (!composer.getSnapshot().sending) setStagedCommand(null);
-                  }
-                  navigation.start(next, cwd);
-                }
-              },
+              items: turnItems,
+              activeTurn: resolvedActiveTurn,
+              busyTurn: null,
+              onNavigate: jumpToTurn,
               t
             }
           ),
-          engine && gitInfo?.isGit && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-worktree-slot", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-            WorktreeToggle,
-            {
-              gitInfo,
-              enabled: worktreeEnabled,
-              from: worktreeFrom,
-              disabled: Boolean(pending),
-              onToggle: (checked, currentBranch) => setWorktreeDraft({
-                cwd,
-                enabled: checked,
-                from: checked ? worktreeFrom !== void 0 ? worktreeFrom : currentBranch ?? null : void 0
-              }),
-              onSelectBase: (branch) => setWorktreeDraft({ cwd, enabled: true, from: branch }),
-              onRefreshBranches: refreshGitBranches,
-              t
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-transcript", "data-conversation-scroll": "", ref: transcript, tabIndex: 0, "aria-label": t("transcript"), onScroll: (event2) => {
+            const node2 = event2.currentTarget;
+            const currentTop = node2.scrollTop;
+            const previousTop = lastScrollTopRef.current;
+            lastScrollTopRef.current = currentTop;
+            if (currentTop !== previousTop) follow.observe(node2);
+            if (currentTop < previousTop && currentTop < 160 && hiddenMessageCount > 0 && !scrollAnchorRef.current && pendingTurnJumpRef.current === null) {
+              loadEarlierMessages();
             }
-          ) })
-        ] })
-      ] }),
-      needsEngine && engines.some((item) => item.id === target.engine && item.status?.installed === false) && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { role: "alert", className: "dchat-error", children: t("engine.cliMissing", { engine: target.engine }) }),
-      needsEngine && (engineStatus !== "ready" || !engines.some((item) => item.status?.installed !== false)) && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-connection", role: "status", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: t(engineStatus === "ready" ? "engine.empty" : engineStatus === "error" ? "engine.failed" : "engine.loading") }),
-        engineStatus === "error" && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: () => void reloadEngines(), children: t("engine.retry") })
-      ] }),
-      !readOnly && (session?.permissions?.length ?? 0) > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-approvals", children: (session?.permissions ?? []).map((permission) => /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-        PermissionCard,
-        {
-          request: permission,
-          t,
-          openFile,
-          disabled: !ready || Boolean(pending),
-          select: (option) => perform("approve", { id: permissionId(permission), option })
-        },
-        permissionId(permission)
-      )) }),
-      !readOnly && (session?.elicitations?.length ?? 0) > 0 && (session?.elicitations ?? []).map((elicitation) => {
-        const submitElicitation = (action, content) => performReviewAction("elicit", {
-          id: elicitation.id,
-          action,
-          ...content !== void 0 ? { content } : {}
-        });
-        const plan = elicitationPlanReview(elicitation);
-        if (plan) return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-          DirectPlanReview,
-          {
-            source: questionComposer,
-            sessionId: id,
-            requestKey: elicitation.id,
-            plan,
-            preview: planPreview,
-            t,
-            disabled: !ready || Boolean(pending),
-            openSidebar: diffController && diffId && diffCwd ? () => diffController.openPlan(id, {
-              key: elicitation.id,
-              title: plan.title || t("planReview.title"),
-              markdown: plan.markdown
-            }) : void 0,
-            autoOpen: Boolean(canAutoOpenPlan && diffId && diffCwd),
-            submit: (value, feedback) => submitElicitation("accept", planReviewContent(plan, value, feedback))
-          },
-          elicitation.id
-        );
-        const renderFallback = () => /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-approvals", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-          ElicitationCard,
-          {
-            request: elicitation,
-            t,
-            disabled: !ready || Boolean(pending),
-            submit: (content) => void submitElicitation("accept", content).catch(() => {
-            }),
-            decline: () => void submitElicitation("decline").catch(() => {
-            })
-          }
-        ) });
-        if (!questionComposer) return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { children: renderFallback() }, elicitation.id);
-        return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-          NativeQuestion,
-          {
-            source: questionComposer,
-            sessionId: id,
-            request: elicitation,
-            disabled: !ready || Boolean(pending),
-            submit: (content) => submitElicitation("accept", content),
-            decline: () => submitElicitation("decline"),
-            fallbackT: t,
-            fallback: renderFallback
-          },
-          elicitation.id
-        );
-      }),
-      agyPendingArtifacts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-        AgyPendingReviewCard,
-        {
-          artifacts: agyPendingArtifacts,
-          sessionId: id,
-          onOpen: diffController ? (file) => openFile(file.path) : void 0,
-          autoOpen: Boolean(canAutoOpenPlan && diffId && diffCwd),
-          onApprove: approveAgyArtifact,
-          onSubmitFeedback: feedbackAgyArtifact,
-          onDismiss: dismissAgyArtifact,
-          disabled: !ready || Boolean(pending),
-          t
-        }
-      ),
-      session?.busy && session?.retry?.detail && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { role: "status", className: "dchat-retry", children: session.retry.attempt && session.retry.maxAttempts ? t("session.retryingCount", { attempt: session.retry.attempt, max: session.retry.maxAttempts, detail: session.retry.detail }) : t("session.retrying", { detail: session.retry.detail }) }),
-      (error || sendError || sessionError && !openFailure || invalidEvent) && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { role: "alert", className: "dchat-error", children: error || sendError || sessionError || t("stream.invalid") }),
-      (connectionError || openFailure) && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-connection dchat-error", role: "alert", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: connectionError || openFailure }),
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: () => {
-          if (id) setConnectAttempt((value) => value + 1);
-          else setPrepareAttempt((value) => value + 1);
-        }, children: t("reconnect") })
-      ] }),
-      readOnly && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-history-notice", role: "status", children: t(session?.archived ? "session.archived" : "session.readOnly") }),
-      !needsEngine && !readOnly && (() => {
-        const planItems = activity.plan.length ? activity.plan : session?.messages?.at(-1)?.plan ?? [];
-        const todos = planItems.map((item) => ({
-          content: String(item.content ?? ""),
-          status: ["completed", "in_progress", "pending"].includes(item.status) ? item.status : "pending"
-        })).filter((item) => item.content);
-        return todos.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(TodoPanel, { todos, t: queueDock?.t ?? t }) : null;
-      })(),
-      session?.queuePaused && queue.length > 0 && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", disabled: !ready || busy || Boolean(pending), onClick: () => void perform("queue", { action: "resume" }), children: t("queue.resume") }),
-      !needsEngine && !readOnly && (queue.length > 0 || queueEcho) && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-        MessageQueue,
-        {
-          source: queueDock,
-          renderFactorySlot,
-          id,
-          queue,
-          pending: queueEcho,
-          canSteer,
-          enabled: ready && !pending,
-          change: async (action, queuedId, text) => {
-            const ok = await perform("queue", { action, id: queuedId, text });
-            if (!ok) throw new Error("Queue action was not applied");
-          },
-          fallback: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-            QueuedMessages,
-            {
-              queue,
-              canSteer,
-              disabled: !ready || Boolean(pending),
-              activeSteerIds: session?.steering?.ids,
-              change: (action, queuedId) => perform("queue", { action, id: queuedId }),
-              t
+            if (!scrollRafRef.current) {
+              scrollRafRef.current = requestAnimationFrame(() => {
+                scrollRafRef.current = 0;
+                const elNode = transcript.current;
+                if (!elNode) return;
+                if (isNearTranscriptBottom(elNode) && turnItems.length) {
+                  const lastTurn = turnItems.at(-1).turn;
+                  setActiveTurn((prev) => prev === lastTurn ? prev : lastTurn);
+                } else if (turnItems.length >= 2) {
+                  const threshold = elNode.getBoundingClientRect().top + 140;
+                  let currentTurn = turnItems[0].turn;
+                  for (const item of turnItems) {
+                    if (item.anchor.kind === "unloaded") continue;
+                    const el = elNode.querySelector(`[data-message-index="${item.anchor.key}"]`);
+                    if (el && el.getBoundingClientRect().top <= threshold) currentTurn = item.turn;
+                  }
+                  setActiveTurn((prev) => prev === currentTurn ? prev : currentTurn);
+                }
+              });
             }
-          )
-        }
-      ),
-      !needsEngine && !readOnly && (() => {
-        const hasElicitations2 = (session?.elicitations?.length ?? 0) > 0;
-        return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
-          "form",
-          {
-            className: InputBar_default.card + " dchat-composer",
-            tabIndex: -1,
-            "data-composer-card": true,
-            hidden: hasElicitations2,
-            style: hasElicitations2 ? { display: "none" } : void 0,
-            onSubmit: (event2) => {
-              event2.preventDefault();
-              void send();
-            },
-            "data-files-hover": draggingFiles || void 0,
-            onDragEnter: (event2) => {
-              if (!hasDraggedFiles(event2.dataTransfer)) return;
-              event2.preventDefault();
-              if (pending === "prompt") return;
-              fileDragDepth.current++;
-              setDraggingFiles(true);
-            },
-            onDragOver: (event2) => {
-              if (!hasDraggedFiles(event2.dataTransfer)) return;
-              event2.preventDefault();
-              event2.dataTransfer.dropEffect = pending === "prompt" ? "none" : "copy";
-            },
-            onDragLeave: () => {
-              if (!fileDragDepth.current) return;
-              fileDragDepth.current--;
-              if (!fileDragDepth.current) setDraggingFiles(false);
-            },
-            onDrop: (event2) => {
-              if (!hasDraggedFiles(event2.dataTransfer)) return;
-              event2.preventDefault();
-              fileDragDepth.current = 0;
-              setDraggingFiles(false);
-              if (Array.from(event2.dataTransfer.items ?? []).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
-                setError(t("attachment.directory"));
-                return;
-              }
-              stage(Array.from(event2.dataTransfer.files));
-            },
-            children: [
-              commandPicker.dropdown,
-              attachments.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                Attachments,
+          }, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MarkdownDelegateProvider, { openFile: openMarkdownFile, openExternalLink: openMarkdownExternalLink, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: transcriptContent, className: "dchat-transcript-content", children: [
+            session?.historyNotice && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-history-notice", role: "status", children: session.historyNotice }),
+            visibleMessages.map((message, index2) => {
+              const i = hiddenMessageCount + index2;
+              const isLastAssistant = message.role === "assistant" && i === allMessages.length - 1;
+              const settleTool = (tool) => !busy && tool && (tool.status === "in_progress" || tool.status === "pending") ? { ...tool, status: "interrupted" } : tool;
+              const settleStep = (step) => {
+                if (step?.kind === "tool") return { ...step, tool: settleTool(step.tool) };
+                if (!busy && step?.kind === "question" && step.question?.status === "pending") {
+                  return { ...step, question: { ...step.question, status: "interrupted" } };
+                }
+                return step;
+              };
+              const savedActivity = message.thought || message.tools?.length || message.plan?.length || message.steps?.length ? {
+                thought: message.thought || "",
+                plan: message.plan || [],
+                tools: (message.tools || []).map(settleTool),
+                steps: message.steps?.map(settleStep)
+              } : null;
+              return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                "article",
                 {
-                  items: attachments.map(({ id: id2, file }) => ({ id: id2, name: file.name })),
-                  disabled: pending === "prompt",
-                  remove: (id2) => {
-                    setError("");
-                    setAttachments((items) => items.filter((item) => item.id !== id2));
+                  className: "dchat-message",
+                  "data-role": message.role,
+                  "data-message-index": i,
+                  "aria-label": message.role === "user" ? t("you") : engineLabel(engines, session.engine),
+                  children: message.role === "assistant" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+                    savedActivity && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                      TranscriptActivity,
+                      {
+                        activity: savedActivity,
+                        openFile,
+                        markdown: reasoningMarkdown,
+                        expandedTools: activeExpandedTools,
+                        toggleExecution,
+                        t
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                      AssistantMessage,
+                      {
+                        message,
+                        labels: markdownLabels,
+                        fileMentions,
+                        streaming: busy && isLastAssistant && !hasLiveActivity
+                      }
+                    ),
+                    diffController && agyPlacement.byMessage.get(i)?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(AgyArtifactCards, { artifacts: agyPlacement.byMessage.get(i), onOpen: (file) => openFile(file.path), t })
+                  ] }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(MessageBubble, { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(UserMessage, { text: message.text, structuredReply: Boolean(currentCapabilities?.structuredUserReply) }),
+                    message.attachments?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                      Attachments,
+                      {
+                        items: message.attachments,
+                        t,
+                        open: diffController && ((item) => diffController.openFile(id, { path: item.name, attachmentId: item.previewId }))
+                      }
+                    )
+                  ] })
+                },
+                i
+              );
+            }),
+            waitingText && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("article", { className: "dchat-message", "data-role": "user", "aria-label": t("you"), children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(MessageBubble, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(UserMessage, { text: waitingText }),
+              /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-status", role: "status", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
+                t("send.awaitingAgy")
+              ] })
+            ] }) }),
+            hasLiveActivity && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              TranscriptActivity,
+              {
+                activity,
+                openFile,
+                markdown: reasoningMarkdown,
+                streaming: busy,
+                expandedTools: activeExpandedTools,
+                toggleExecution,
+                t
+              }
+            ),
+            busy && (import_dsh_client_ui_primitives46.TextShimmer ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(RunningStatus, { startTime: runStartedAt, paused: false, t }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-status", role: "status", children: t("chat.deepDiving") })),
+            !busy && diffController && agyFallbackArtifacts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(AgyArtifactCards, { artifacts: agyFallbackArtifacts, onOpen: (file) => openFile(file.path), t }),
+            session?.stopReason === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-status", role: "status", children: t("cancelled") })
+          ] }) }) })
+        ]
+      }
+    ),
+    !blank && !followingTail && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-to-bottom-slot", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("button", { type: "button", className: "dchat-to-bottom", "aria-label": t("transcript.toBottom"), onClick: returnToBottom, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, {}) }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+      "div",
+      {
+        ref: inputRegion,
+        className: [ConversationRoot_default.composerStack, !blank && ConversationRoot_default.composerSeat, "dchat-input-region"].filter(Boolean).join(" "),
+        "data-conversation-region": "composer",
+        "data-composer-seat": blank ? void 0 : "",
+        "data-centered": blank || void 0,
+        children: [
+          blank && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-engine-hero", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h1", { className: "dchat-engine-headline", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-engine-headline-button", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(EngineLogo, { engine, label: engineLabel(engines, engine), icon: engines.find((item) => item.id === engine)?.meta?.icon, size: 38 }),
+              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: engineLabel(engines, engine) })
+            ] }) }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-workspace-row", children: [
+              engine && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                WorkspacePicker,
+                {
+                  value: cwd,
+                  onChange: (path) => {
+                    if (path !== cwd) {
+                      const nextComposer = navigation.draftFor({ ...target, cwd: path }, engine);
+                      const nextSnap = nextComposer.getSnapshot();
+                      if (!nextSnap.sending && !nextSnap.text && !nextSnap.attachments.length && (draft || attachments.length)) {
+                        if (draft) nextComposer.setText(draft);
+                        if (attachments.length) nextComposer.setAttachments(attachments);
+                      }
+                    }
+                    navigation.rememberCwd(path);
+                    navigation.start(engine, path);
+                  },
+                  disabled: Boolean(pending),
+                  t,
+                  renderFactorySlot,
+                  workspaceSource
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                EngineDropdown,
+                {
+                  selected: engine,
+                  engines,
+                  status: engineStatus,
+                  reload: reloadEngines,
+                  disabled: Boolean(pending),
+                  onSelect: async (next) => {
+                    if (next && next === engine) return;
+                    if (next === null) {
+                      const workspace = workspaceSource.getSnapshot().items.find((item) => item.path === cwd);
+                      const effectiveDraft = stagedCommand ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ""}` : draft;
+                      try {
+                        navigation.selectNative();
+                        const transferred = await startNative(workspace?.workspaceId, cwd, effectiveDraft);
+                        if (transferred && effectiveDraft && !composer.getSnapshot().sending) {
+                          setDraft("");
+                          if (stagedCommand) setStagedCommand(null);
+                        }
+                      } catch (reason) {
+                        navigation.rememberEngine(engine);
+                        setError(reason.message || t("request.failed"));
+                      }
+                    } else {
+                      const nextComposer = navigation.draftFor(target, next);
+                      const nextSnap = nextComposer.getSnapshot();
+                      if (!nextSnap.sending && !nextSnap.text && !nextSnap.attachments.length && (draft || attachments.length)) {
+                        if (draft) {
+                          nextComposer.setText(draft);
+                          if (!composer.getSnapshot().sending) setDraft("");
+                        }
+                        if (attachments.length) {
+                          nextComposer.setAttachments(attachments);
+                          if (!composer.getSnapshot().sending) setAttachments([]);
+                        }
+                      }
+                      if (stagedCommand && !nextSnap.sending && !nextSnap.command) {
+                        nextComposer.setCommand(stagedCommand);
+                        if (!composer.getSnapshot().sending) setStagedCommand(null);
+                      }
+                      navigation.start(next, cwd);
+                    }
                   },
                   t
                 }
               ),
-              stagedCommand && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-staged-commands", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-staged-command", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-staged-command-label", children: [
-                  "/",
-                  stagedTitle || stagedCommand,
-                  stagedTitle && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("code", { children: [
-                    "/",
-                    stagedCommand
-                  ] })
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                  "button",
+              engine && gitInfo?.isGit && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-worktree-slot", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                WorktreeToggle,
+                {
+                  gitInfo,
+                  enabled: worktreeEnabled,
+                  from: worktreeFrom,
+                  disabled: Boolean(pending),
+                  onToggle: (checked, currentBranch) => setWorktreeDraft({
+                    cwd,
+                    enabled: checked,
+                    from: checked ? worktreeFrom !== void 0 ? worktreeFrom : currentBranch ?? null : void 0
+                  }),
+                  onSelectBase: (branch) => setWorktreeDraft({ cwd, enabled: true, from: branch }),
+                  onRefreshBranches: refreshGitBranches,
+                  t
+                }
+              ) })
+            ] })
+          ] }),
+          needsEngine && engines.some((item) => item.id === target.engine && item.status?.installed === false) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "alert", className: "dchat-error", children: t("engine.cliMissing", { engine: target.engine }) }),
+          needsEngine && (engineStatus !== "ready" || !engines.some((item) => item.status?.installed !== false)) && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-connection", role: "status", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t(engineStatus === "ready" ? "engine.empty" : engineStatus === "error" ? "engine.failed" : "engine.loading") }),
+            engineStatus === "error" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: () => void reloadEngines(), children: t("engine.retry") })
+          ] }),
+          !readOnly && (session?.permissions?.length ?? 0) > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-approvals", children: (session?.permissions ?? []).map((permission) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            PermissionCard,
+            {
+              request: permission,
+              t,
+              openFile,
+              disabled: !ready || Boolean(pending),
+              select: (option) => perform("approve", { id: permissionId(permission), option })
+            },
+            permissionId(permission)
+          )) }),
+          !readOnly && (session?.elicitations?.length ?? 0) > 0 && (session?.elicitations ?? []).map((elicitation) => {
+            const submitElicitation = (action, content) => performReviewAction("elicit", {
+              id: elicitation.id,
+              action,
+              ...content !== void 0 ? { content } : {}
+            });
+            const plan = elicitationPlanReview(elicitation);
+            if (plan) return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              DirectPlanReview,
+              {
+                source: questionComposer,
+                sessionId: id,
+                requestKey: elicitation.id,
+                plan,
+                preview: planPreview,
+                t,
+                disabled: !ready || Boolean(pending),
+                openSidebar: diffController && diffId && diffCwd ? () => diffController.openPlan(id, {
+                  key: elicitation.id,
+                  title: plan.title || t("planReview.title"),
+                  markdown: plan.markdown
+                }) : void 0,
+                autoOpen: Boolean(canAutoOpenPlan && diffId && diffCwd),
+                submit: (value, feedback) => submitElicitation("accept", planReviewContent(plan, value, feedback))
+              },
+              elicitation.id
+            );
+            const renderFallback = () => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-approvals", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              ElicitationCard,
+              {
+                request: elicitation,
+                t,
+                disabled: !ready || Boolean(pending),
+                submit: (content) => void submitElicitation("accept", content).catch(() => {
+                }),
+                decline: () => void submitElicitation("decline").catch(() => {
+                })
+              }
+            ) });
+            if (!questionComposer) return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { children: renderFallback() }, elicitation.id);
+            return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              NativeQuestion,
+              {
+                source: questionComposer,
+                sessionId: id,
+                request: elicitation,
+                disabled: !ready || Boolean(pending),
+                submit: (content) => submitElicitation("accept", content),
+                decline: () => submitElicitation("decline"),
+                fallbackT: t,
+                fallback: renderFallback
+              },
+              elicitation.id
+            );
+          }),
+          agyPendingArtifacts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            AgyPendingReviewCard,
+            {
+              artifacts: agyPendingArtifacts,
+              sessionId: id,
+              onOpen: diffController ? (file) => openFile(file.path) : void 0,
+              autoOpen: Boolean(canAutoOpenPlan && diffId && diffCwd),
+              onApprove: approveAgyArtifact,
+              onSubmitFeedback: feedbackAgyArtifact,
+              onDismiss: dismissAgyArtifact,
+              disabled: !ready || Boolean(pending),
+              t
+            }
+          ),
+          session?.busy && session?.retry?.detail && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "status", className: "dchat-retry", children: session.retry.attempt && session.retry.maxAttempts ? t("session.retryingCount", { attempt: session.retry.attempt, max: session.retry.maxAttempts, detail: session.retry.detail }) : t("session.retrying", { detail: session.retry.detail }) }),
+          (error || sendError || sessionError && !openFailure || invalidEvent) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "alert", className: "dchat-error", children: error || sendError || sessionError || t("stream.invalid") }),
+          (connectionError || openFailure) && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-connection dchat-error", role: "alert", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: connectionError || openFailure }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: () => {
+              if (id) setConnectAttempt((value) => value + 1);
+              else setPrepareAttempt((value) => value + 1);
+            }, children: t("reconnect") })
+          ] }),
+          readOnly && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-history-notice", role: "status", children: t(session?.archived ? "session.archived" : "session.readOnly") }),
+          !needsEngine && !readOnly && (() => {
+            const planItems = activity.plan.length ? activity.plan : session?.messages?.at(-1)?.plan ?? [];
+            const todos = planItems.map((item) => ({
+              content: String(item.content ?? ""),
+              status: ["completed", "in_progress", "pending"].includes(item.status) ? item.status : "pending"
+            })).filter((item) => item.content);
+            return todos.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(TodoPanel, { todos, t: queueDock?.t ?? t }) : null;
+          })(),
+          session?.queuePaused && queue.length > 0 && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", disabled: !ready || busy || Boolean(pending), onClick: () => void perform("queue", { action: "resume" }), children: t("queue.resume") }),
+          !needsEngine && !readOnly && (queue.length > 0 || queueEcho) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            MessageQueue,
+            {
+              source: queueDock,
+              renderFactorySlot,
+              id,
+              queue,
+              pending: queueEcho,
+              canSteer,
+              enabled: ready && !pending,
+              change: async (action, queuedId, text) => {
+                const ok = await perform("queue", { action, id: queuedId, text });
+                if (!ok) throw new Error("Queue action was not applied");
+              },
+              fallback: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                QueuedMessages,
+                {
+                  queue,
+                  canSteer,
+                  disabled: !ready || Boolean(pending),
+                  activeSteerIds: session?.steering?.ids,
+                  change: (action, queuedId) => perform("queue", { action, id: queuedId }),
+                  t
+                }
+              )
+            }
+          ),
+          !needsEngine && !readOnly && (() => {
+            const hasElicitations2 = (session?.elicitations?.length ?? 0) > 0;
+            return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              "form",
+              {
+                tabIndex: -1,
+                hidden: hasElicitations2,
+                style: hasElicitations2 ? { display: "none" } : void 0,
+                onSubmit: (event2) => {
+                  event2.preventDefault();
+                  void send();
+                },
+                children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+                  "div",
                   {
-                    type: "button",
-                    className: "dchat-staged-command-remove",
-                    "aria-label": t("cmd.remove", { name: stagedTitle || `/${stagedCommand}` }),
-                    disabled: sending,
-                    onClick: () => {
-                      setStagedCommand(null);
-                      input.current?.focus({ preventScroll: true });
+                    className: InputBar_default.card + " dchat-composer",
+                    "data-composer-card": nativeComposerHooks ? "" : void 0,
+                    "data-files-hover": draggingFiles || void 0,
+                    onDragEnter: (event2) => {
+                      if (!hasDraggedFiles(event2.dataTransfer)) return;
+                      event2.preventDefault();
+                      if (pending === "prompt") return;
+                      fileDragDepth.current++;
+                      setDraggingFiles(true);
                     },
-                    children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
-                  }
-                )
-              ] }) }),
-              /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-composer-input-wrap", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                  "textarea",
-                  {
-                    className: InputBar_default.input,
-                    ref: input,
-                    value: draft,
-                    ...commandPicker.inputProps,
-                    "aria-label": t("message"),
-                    rows: blank ? 2 : 1,
-                    readOnly: pending === "prompt",
-                    onBlur: (event2) => {
-                      historyIndexRef.current = null;
-                      commandPicker.inputProps.onBlur?.(event2);
+                    onDragOver: (event2) => {
+                      if (!hasDraggedFiles(event2.dataTransfer)) return;
+                      event2.preventDefault();
+                      event2.dataTransfer.dropEffect = pending === "prompt" ? "none" : "copy";
                     },
-                    onPaste: (event2) => {
-                      if (!capabilities.image) return;
-                      const files = Array.from(event2.clipboardData.files).filter((file) => file.type.startsWith("image/"));
-                      stage(files);
+                    onDragLeave: () => {
+                      if (!fileDragDepth.current) return;
+                      fileDragDepth.current--;
+                      if (!fileDragDepth.current) setDraggingFiles(false);
                     },
-                    onKeyDown: (event2) => {
-                      if (commandPicker.handleInputKey(event2)) {
-                        historyIndexRef.current = null;
+                    onDrop: (event2) => {
+                      if (!hasDraggedFiles(event2.dataTransfer)) return;
+                      event2.preventDefault();
+                      fileDragDepth.current = 0;
+                      setDraggingFiles(false);
+                      if (Array.from(event2.dataTransfer.items ?? []).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
+                        setError(t("attachment.directory"));
                         return;
                       }
-                      const step = stepInputHistory({
-                        history: inputHistory,
-                        index: historyIndexRef.current,
-                        draft,
-                        key: event2.key,
-                        shiftKey: event2.shiftKey,
-                        ctrlKey: event2.ctrlKey,
-                        altKey: event2.altKey,
-                        metaKey: event2.metaKey,
-                        disabled: readOnly || pending === "prompt" || Boolean(stagedCommand)
-                      });
-                      historyIndexRef.current = step.nextIndex;
-                      if (step.handled) {
-                        event2.preventDefault();
-                        if (step.nextText !== draft) commandPicker.stageText(step.nextText);
-                        return;
-                      }
-                      if (event2.key === "Backspace" && stagedCommand && event2.currentTarget.selectionStart === 0 && event2.currentTarget.selectionEnd === 0) {
-                        event2.preventDefault();
-                        setStagedCommand(null);
-                        return;
-                      }
-                      if (event2.key === "Enter" && !event2.shiftKey && !event2.nativeEvent.isComposing) {
-                        event2.preventDefault();
-                        if (canSteerQueue && (event2.ctrlKey || event2.metaKey)) void perform("queue", { action: "steer-all" });
-                        else void send(deliveryFor(event2.ctrlKey || event2.metaKey));
-                      }
-                    }
-                  }
-                ),
-                !draft && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: InputBar_default.placeholder + " dchat-composer-placeholder", "aria-hidden": "true", children: canSteerQueue ? queueDock.t("placeholder.steerQueue") : t(blank ? "message.hero" : "message") })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: InputBar_default.row + " dchat-composer-bar", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-composer-tools", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("input", { type: "file", hidden: true, multiple: true, ref: fileInput, onChange: (event2) => {
-                    stage(Array.from(event2.target.files));
-                    event2.target.value = "";
-                  } }),
-                  commandPicker.plus,
-                  (otherOptions.length > 0 || displayedAccount) && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                    "button",
-                    {
-                      type: "button",
-                      className: "dchat-mobile-options",
-                      "aria-label": t("composer.sessionOptions"),
-                      "aria-controls": optionsRowId,
-                      "aria-expanded": mobileOptionsOpen,
-                      onClick: () => setMobileOptionsOpen((value) => !value),
-                      children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconSlidersTwoOutlineRegular, { size: 18 })
-                    }
-                  )
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { id: optionsRowId, className: "dchat-composer-options", "data-expanded": mobileOptionsOpen || void 0, children: [
-                  otherOptions.map((option) => /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                    ConfigMenu,
-                    {
-                      option,
-                      change: changeConfig,
-                      open: option.category === "mode" ? modeMenuOpen : void 0,
-                      onOpenChange: option.category === "mode" ? setModeMenuOpen : void 0,
-                      disabled: configDisabled,
-                      t
+                      stage(Array.from(event2.dataTransfer.files));
                     },
-                    option.id
-                  )),
-                  displayedAccount && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                    SessionAccount,
-                    {
-                      engine: currentEngine,
-                      account: displayedAccount,
-                      disabled: blank ? Boolean(pending) || busy : configDisabled || readOnly,
-                      change: (id2) => blank ? selectDraftProfile(engine, id2) : perform("account", { profileId: id2 }),
-                      manage: () => setAccountSettingsOpen(true),
-                      t
-                    }
-                  )
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-composer-trailing", children: [
-                  model || effort ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                    ModelConfigMenu,
-                    {
-                      model,
-                      effort,
-                      commands: teamCommands,
-                      chooseCommand: commandPicker.stageNative,
-                      change: changeConfig,
-                      triggerRef: modelTriggerRef,
-                      disabled: configDisabled,
-                      t
-                    }
-                  ) : !connectionError && (ready ? /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
-                    import_dsh_client_ui_primitives46.Button,
-                    {
-                      size: "sm",
-                      className: "dchat-option-trigger",
-                      title: t("model.reload"),
-                      "aria-label": t("model.reload"),
-                      disabled: configDisabled,
-                      onClick: () => setConnectAttempt((value) => value + 1),
-                      children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconDataOutlineRegular, { size: 16 }),
-                        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: t("model.pending") })
-                      ]
-                    }
-                  ) : /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-status", role: "status", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
-                    t("connecting")
-                  ] })),
-                  busy && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                    "button",
-                    {
-                      type: "button",
-                      className: InputBar_default.primary + " dchat-send",
-                      "data-secondary": hasDraft || void 0,
-                      title: t("stop.current"),
-                      "aria-label": t("stop.current"),
-                      disabled: !ready || Boolean(pending),
-                      onClick: () => perform("cancel"),
-                      children: import_dsh_client_ui_primitives46.IconStopFillRegular ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconStopFillRegular, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { "aria-hidden": "true", children: "\u25A0" })
-                    }
-                  ),
-                  (!busy || hasDraft) && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-                    canSteerDraft && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                      import_dsh_client_ui_primitives46.Menu,
-                      {
-                        open: deliveryMenuOpen && canSendPrompt,
-                        portal: true,
-                        side: "top",
-                        align: "end",
-                        onClose: () => setDeliveryMenuOpen(false),
-                        items: ["queue", "steer"].map((id2) => ({ id: id2, label: t(`send.${id2}`) })),
-                        selectedId: primaryDelivery,
-                        onSelect: (delivery) => {
-                          setDeliveryMenuOpen(false);
-                          void send(delivery);
-                        },
-                        anchor: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-                          import_dsh_client_ui_primitives46.Button,
+                    children: [
+                      commandPicker.dropdown,
+                      attachments.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                        Attachments,
+                        {
+                          items: attachments.map(({ id: id2, file }) => ({ id: id2, name: file.name })),
+                          disabled: pending === "prompt",
+                          remove: (id2) => {
+                            setError("");
+                            setAttachments((items) => items.filter((item) => item.id !== id2));
+                          },
+                          t
+                        }
+                      ),
+                      stagedCommand && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-staged-commands", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-staged-command", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-staged-command-label", children: [
+                          "/",
+                          stagedTitle || stagedCommand,
+                          stagedTitle && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("code", { children: [
+                            "/",
+                            stagedCommand
+                          ] })
+                        ] }),
+                        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                          "button",
                           {
-                            size: "sm",
-                            "aria-label": t("send.options"),
-                            title: t("send.options"),
-                            disabled: !canSendPrompt,
-                            onClick: () => setDeliveryMenuOpen((open) => !open),
-                            children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 14 })
+                            type: "button",
+                            className: "dchat-staged-command-remove",
+                            "aria-label": t("cmd.remove", { name: stagedTitle || `/${stagedCommand}` }),
+                            disabled: sending,
+                            onClick: () => {
+                              setStagedCommand(null);
+                              input.current?.focus({ preventScroll: true });
+                            },
+                            children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
                           }
                         )
-                      }
-                    ),
-                    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("button", { type: "submit", className: InputBar_default.primary + " dchat-send", title: sendLabel, "aria-label": sendLabel, disabled: !canSendPrompt, children: pending === "prompt" ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconSendOutlineRegular, { size: 18 }) })
-                  ] })
-                ] })
-              ] })
-            ]
-          }
-        );
-      })(),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-session-footer", children: [
-        (needsEngine || readOnly) && displayedAccount && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-          SessionAccount,
-          {
-            engine: currentEngine,
-            account: displayedAccount,
-            disabled: blank ? Boolean(pending) || busy : configDisabled || readOnly,
-            change: (id2) => blank ? selectDraftProfile(engine, id2) : perform("account", { profileId: id2 }),
-            manage: () => setAccountSettingsOpen(true),
-            t
-          }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-          SessionStatus,
-          {
-            sessionId: id,
-            engine: currentEngine,
-            profileId: session?.account?.id,
-            engineCapabilities: currentCapabilities,
-            messages: session?.messages,
-            model: model?.currentValue,
-            modelName: configGroups(model).flatMap((group) => group.choices).find((choice) => choice.value === model?.currentValue)?.name,
-            effort: effort?.currentValue,
-            agentCount: session?.agents?.length,
-            createdAt: session?.createdAt,
-            updatedAt: session?.updatedAt,
-            usage: activity.usage,
-            metrics: session?.metrics,
-            settings: performanceSettings,
-            t
-          }
-        )
-      ] })
-    ] }),
-    commandDialog === "review" && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+                      ] }) }),
+                      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-composer-input-wrap", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                          "textarea",
+                          {
+                            "data-composer-input": true,
+                            className: InputBar_default.input,
+                            ref: input,
+                            value: draft,
+                            ...commandPicker.inputProps,
+                            "aria-label": t("message"),
+                            rows: blank ? 2 : 1,
+                            readOnly: pending === "prompt",
+                            onBlur: (event2) => {
+                              historyIndexRef.current = null;
+                              commandPicker.inputProps.onBlur?.(event2);
+                            },
+                            onPaste: (event2) => {
+                              if (!capabilities.image) return;
+                              const files = Array.from(event2.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+                              stage(files);
+                            },
+                            onKeyDown: (event2) => {
+                              if (commandPicker.handleInputKey(event2)) {
+                                historyIndexRef.current = null;
+                                return;
+                              }
+                              const step = stepInputHistory({
+                                history: inputHistory,
+                                index: historyIndexRef.current,
+                                draft,
+                                key: event2.key,
+                                shiftKey: event2.shiftKey,
+                                ctrlKey: event2.ctrlKey,
+                                altKey: event2.altKey,
+                                metaKey: event2.metaKey,
+                                disabled: readOnly || pending === "prompt" || Boolean(stagedCommand)
+                              });
+                              historyIndexRef.current = step.nextIndex;
+                              if (step.handled) {
+                                event2.preventDefault();
+                                if (step.nextText !== draft) commandPicker.stageText(step.nextText);
+                                return;
+                              }
+                              if (event2.key === "Backspace" && stagedCommand && event2.currentTarget.selectionStart === 0 && event2.currentTarget.selectionEnd === 0) {
+                                event2.preventDefault();
+                                setStagedCommand(null);
+                                return;
+                              }
+                              if (event2.key === "Enter" && !event2.shiftKey && !event2.nativeEvent.isComposing) {
+                                event2.preventDefault();
+                                if (canSteerQueue && (event2.ctrlKey || event2.metaKey)) void perform("queue", { action: "steer-all" });
+                                else void send(deliveryFor(event2.ctrlKey || event2.metaKey));
+                              }
+                            }
+                          }
+                        ),
+                        !draft && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: InputBar_default.placeholder + " dchat-composer-placeholder", "aria-hidden": "true", children: canSteerQueue ? queueDock.t("placeholder.steerQueue") : t(blank ? "message.hero" : "message") })
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: InputBar_default.row + " dchat-composer-bar", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-composer-tools", children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("input", { type: "file", hidden: true, multiple: true, ref: fileInput, onChange: (event2) => {
+                            stage(Array.from(event2.target.files));
+                            event2.target.value = "";
+                          } }),
+                          commandPicker.plus,
+                          (otherOptions.length > 0 || displayedAccount) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                            "button",
+                            {
+                              type: "button",
+                              className: "dchat-mobile-options",
+                              "aria-label": t("composer.sessionOptions"),
+                              "aria-controls": optionsRowId,
+                              "aria-expanded": mobileOptionsOpen,
+                              onClick: () => setMobileOptionsOpen((value) => !value),
+                              children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconSlidersTwoOutlineRegular, { size: 18 })
+                            }
+                          )
+                        ] }),
+                        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { id: optionsRowId, className: "dchat-composer-options", "data-expanded": mobileOptionsOpen || void 0, children: [
+                          otherOptions.map((option) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                            ConfigMenu,
+                            {
+                              nativeComposerHooks,
+                              option,
+                              change: changeConfig,
+                              open: option.category === "mode" ? modeMenuOpen : void 0,
+                              onOpenChange: option.category === "mode" ? setModeMenuOpen : void 0,
+                              disabled: configDisabled,
+                              t
+                            },
+                            option.id
+                          )),
+                          displayedAccount && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                            SessionAccount,
+                            {
+                              engine: currentEngine,
+                              account: displayedAccount,
+                              disabled: blank ? Boolean(pending) || busy : configDisabled || readOnly,
+                              change: (id2) => blank ? selectDraftProfile(engine, id2) : perform("account", { profileId: id2 }),
+                              manage: () => setAccountSettingsOpen(true),
+                              t
+                            }
+                          )
+                        ] }),
+                        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: InputBar_default.trailing + " dchat-composer-trailing", children: [
+                          model || effort ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                            ModelConfigMenu,
+                            {
+                              nativeComposerHooks,
+                              model,
+                              effort,
+                              commands: teamCommands,
+                              chooseCommand: commandPicker.stageNative,
+                              change: changeConfig,
+                              triggerRef: modelTriggerRef,
+                              disabled: configDisabled,
+                              t
+                            }
+                          ) : !connectionError && (ready ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+                            import_dsh_client_ui_primitives46.Button,
+                            {
+                              size: "sm",
+                              className: "dchat-option-trigger",
+                              title: t("model.reload"),
+                              "aria-label": t("model.reload"),
+                              disabled: configDisabled,
+                              onClick: () => setConnectAttempt((value) => value + 1),
+                              children: [
+                                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconDataOutlineRegular, { size: 16 }),
+                                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model.pending") })
+                              ]
+                            }
+                          ) : /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-status", role: "status", children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
+                            t("connecting")
+                          ] })),
+                          busy && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                            "button",
+                            {
+                              type: "button",
+                              className: InputBar_default.primary + " dchat-send",
+                              "data-secondary": hasDraft || void 0,
+                              title: t("stop.current"),
+                              "aria-label": t("stop.current"),
+                              disabled: !ready || Boolean(pending),
+                              onClick: () => perform("cancel"),
+                              children: import_dsh_client_ui_primitives46.IconStopFillRegular ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconStopFillRegular, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { "aria-hidden": "true", children: "\u25A0" })
+                            }
+                          ),
+                          (!busy || hasDraft) && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+                            canSteerDraft && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                              import_dsh_client_ui_primitives46.Menu,
+                              {
+                                open: deliveryMenuOpen && canSendPrompt,
+                                portal: true,
+                                side: "top",
+                                align: "end",
+                                onClose: () => setDeliveryMenuOpen(false),
+                                items: ["queue", "steer"].map((id2) => ({ id: id2, label: t(`send.${id2}`) })),
+                                selectedId: primaryDelivery,
+                                onSelect: (delivery) => {
+                                  setDeliveryMenuOpen(false);
+                                  void send(delivery);
+                                },
+                                anchor: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                                  import_dsh_client_ui_primitives46.Button,
+                                  {
+                                    size: "sm",
+                                    "aria-label": t("send.options"),
+                                    title: t("send.options"),
+                                    disabled: !canSendPrompt,
+                                    onClick: () => setDeliveryMenuOpen((open) => !open),
+                                    children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 14 })
+                                  }
+                                )
+                              }
+                            ),
+                            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("button", { type: "submit", className: InputBar_default.primary + " dchat-send", title: sendLabel, "aria-label": sendLabel, disabled: !canSendPrompt, children: pending === "prompt" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconSendOutlineRegular, { size: 18 }) })
+                          ] })
+                        ] })
+                      ] })
+                    ]
+                  }
+                )
+              },
+              String(nativeComposerHooks)
+            );
+          })(),
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-session-footer", children: [
+            (needsEngine || readOnly) && displayedAccount && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              SessionAccount,
+              {
+                engine: currentEngine,
+                account: displayedAccount,
+                disabled: blank ? Boolean(pending) || busy : configDisabled || readOnly,
+                change: (id2) => blank ? selectDraftProfile(engine, id2) : perform("account", { profileId: id2 }),
+                manage: () => setAccountSettingsOpen(true),
+                t
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              SessionStatus,
+              {
+                sessionId: id,
+                engine: currentEngine,
+                profileId: session?.account?.id,
+                engineCapabilities: currentCapabilities,
+                messages: session?.messages,
+                model: model?.currentValue,
+                modelName: configGroups(model).flatMap((group) => group.choices).find((choice) => choice.value === model?.currentValue)?.name,
+                effort: effort?.currentValue,
+                agentCount: session?.agents?.length,
+                createdAt: session?.createdAt,
+                updatedAt: session?.updatedAt,
+                usage: activity.usage,
+                metrics: session?.metrics,
+                settings: performanceSettings,
+                t
+              }
+            )
+          ] })
+        ]
+      }
+    ),
+    commandDialog === "review" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       ReviewCommand,
       {
         t,
@@ -23446,7 +24052,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         }
       }
     ),
-    commandDialog === "compact" && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    commandDialog === "compact" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       import_dsh_client_ui_primitives46.Modal,
       {
         open: true,
@@ -23454,17 +24060,17 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         description: t("composer.compactDescription"),
         closeLabel: t("close"),
         onClose: () => setCommandDialog(null),
-        footer: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "outline", "data-modal-autofocus": true, onClick: () => setCommandDialog(null), children: t("cancel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "primary", onClick: () => {
+        footer: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "outline", "data-modal-autofocus": true, onClick: () => setCommandDialog(null), children: t("cancel") }),
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "primary", onClick: () => {
             setCommandDialog(null);
             void executeImmediateCommand("/compact");
           }, children: t("composer.stageCommand") })
         ] })
       }
     ),
-    commandDialog === "mcp" && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(McpStatusDialog, { id, close: () => setCommandDialog(null), t }),
-    !readOnly && parallelOpen && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    commandDialog === "mcp" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(McpStatusDialog, { id, close: () => setCommandDialog(null), t }),
+    !readOnly && parallelOpen && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       ParallelTasks,
       {
         id,
@@ -23474,7 +24080,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         t
       }
     ),
-    accountSettingsOpen && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    accountSettingsOpen && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       import_dsh_client_ui_primitives46.Modal,
       {
         open: true,
@@ -23483,7 +24089,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         className: "dchat-account-modal",
         contentClassName: "dchat-account-modal-body",
         onClose: () => setAccountSettingsOpen(false),
-        children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(EngineSettings, { engineSource, focusedEngine: currentEngine, t })
+        children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(EngineSettings, { engineSource, focusedEngine: currentEngine, t })
       }
     )
   ] });
@@ -23507,35 +24113,35 @@ function McpStatusDialog({ id, close, t }) {
     );
     return () => controller.abort();
   }, [id]);
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
     import_dsh_client_ui_primitives46.Modal,
     {
       open: true,
       title: t("composer.mcpTitle"),
       closeLabel: t("close"),
       onClose: close,
-      footer: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "primary", "data-modal-autofocus": true, onClick: close, children: t("close") }),
-      children: state.loading ? /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("p", { className: "dchat-status", role: "status", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
+      footer: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "primary", "data-modal-autofocus": true, onClick: close, children: t("close") }),
+      children: state.loading ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("p", { className: "dchat-status", role: "status", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
         t("composer.mcpLoading")
-      ] }) : state.error ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-error", role: "alert", children: state.error }) : state.status !== "available" || !state.text ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-status", children: t("composer.mcpUnavailable") }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-mcp-body", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.MarkdownText, { text: state.text }) })
+      ] }) : state.error ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-error", role: "alert", children: state.error }) : state.status !== "available" || !state.text ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-status", children: t("composer.mcpUnavailable") }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-mcp-body", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MarkdownText, { text: state.text }) })
     }
   );
 }
 function QueuedMessages({ queue, paused, busy, canSteer, disabled, activeSteerIds, change, t }) {
   const lockedIds = activeSteerIds?.length ? new Set(activeSteerIds) : null;
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("section", { className: "dchat-queue", "aria-label": t("queue.title"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-queue-heading", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: t("queue.count", { count: queue.length }) }),
-      paused && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", disabled: disabled || busy, onClick: () => void change("resume"), children: t("queue.resume") })
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("section", { className: "dchat-queue", "aria-label": t("queue.title"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-queue-heading", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("queue.count", { count: queue.length }) }),
+      paused && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", disabled: disabled || busy, onClick: () => void change("resume"), children: t("queue.resume") })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("ol", { className: "dchat-queue-list", children: queue.map((item) => {
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("ol", { className: "dchat-queue-list", children: queue.map((item) => {
       const text = [item.text, ...(item.attachments ?? []).map((file) => file.name)].filter(Boolean).join(" \xB7 ");
       const steerable = canSteer && !item.attachments?.length && item.text?.trim() && !item.text.trimStart().startsWith("/");
       const sending = lockedIds?.has(item.id);
-      return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("li", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-queue-text", title: text, children: text }),
-        steerable && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+      return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("li", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-queue-text", title: text, children: text }),
+        steerable && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
           import_dsh_client_ui_primitives46.Button,
           {
             size: "sm",
@@ -23543,10 +24149,10 @@ function QueuedMessages({ queue, paused, busy, canSteer, disabled, activeSteerId
             title: t("send.steer"),
             "aria-label": t("send.steer"),
             onClick: () => void change("steer", item.id),
-            children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconSendOutlineRegular, { size: 14 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconSendOutlineRegular, { size: 14 })
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
           import_dsh_client_ui_primitives46.Button,
           {
             size: "sm",
@@ -23554,7 +24160,7 @@ function QueuedMessages({ queue, paused, busy, canSteer, disabled, activeSteerId
             title: t("queue.remove"),
             "aria-label": t("queue.remove"),
             onClick: () => void change("remove", item.id),
-            children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 14 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 14 })
           }
         )
       ] }, item.id);
@@ -23562,14 +24168,14 @@ function QueuedMessages({ queue, paused, busy, canSteer, disabled, activeSteerId
   ] });
 }
 function Attachments({ items, open, remove, disabled, t }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-attachments", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-attachments", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
     AttachmentRail,
     {
       items: items.map((item, index2) => ({ id: String(remove ? item.id : index2), item })),
       labels: { group: t("attachments"), scrollLeft: t("attachment.scrollLeft"), scrollRight: t("attachment.scrollRight") },
-      renderItem: ({ item }) => /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-attachment", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconPaperclipOutlineRegular, { size: 14 }),
-        open && item.previewId ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+      renderItem: ({ item }) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-attachment", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconPaperclipOutlineRegular, { size: 14 }),
+        open && item.previewId ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
           "button",
           {
             type: "button",
@@ -23579,8 +24185,8 @@ function Attachments({ items, open, remove, disabled, t }) {
             onClick: () => open(item),
             children: item.name
           }
-        ) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { title: item.name, children: item.name }),
-        remove && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+        ) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { title: item.name, children: item.name }),
+        remove && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
           import_dsh_client_ui_primitives46.Button,
           {
             type: "button",
@@ -23588,7 +24194,7 @@ function Attachments({ items, open, remove, disabled, t }) {
             "aria-label": t("attachment.remove", { name: item.name }),
             disabled,
             onClick: () => remove(item.id),
-            children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
           }
         )
       ] })
@@ -23615,12 +24221,12 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
   const label = profileLabel(account);
   const reason = ["busy", "history", "readOnly", "unavailable"].includes(blocked) ? t("engine.switch." + blocked) : "";
   const title = [t("engine.profileLabel") + " \xB7 " + label, reason].filter(Boolean).join(" \u2014 ");
-  const content = /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconUsersOutlineRegular, { size: 14 }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: label })
+  const content = /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconUsersOutlineRegular, { size: 14 }),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: label })
   ] });
   if (!selectable) {
-    return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { type: "button", size: "sm", className: "dchat-session-account", disabled: true, title, "aria-label": title, children: content });
+    return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { type: "button", size: "sm", className: "dchat-session-account", disabled: true, title, "aria-label": title, children: content });
   }
   const choices = account.choices?.length ? account.choices : [account];
   const items = choices.map((choice) => ({
@@ -23631,10 +24237,10 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
   if (canManage) {
     items.push(
       { type: "separator", id: "manage-sep" },
-      { id: "__manage__", label: t("engine.manageAccounts"), icon: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconPlusOutlineRegular, { size: 14 }) }
+      { id: "__manage__", label: t("engine.manageAccounts"), icon: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconPlusOutlineRegular, { size: 14 }) }
     );
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
     import_dsh_client_ui_primitives46.Menu,
     {
       open,
@@ -23653,7 +24259,7 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
         }
         if (canSwitch && id !== account.id) void change(id);
       },
-      anchor: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
         import_dsh_client_ui_primitives46.Button,
         {
           size: "sm",
@@ -23665,14 +24271,22 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
           onClick: () => setOpen((value) => !value),
           children: [
             content,
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 12 })
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 12 })
           ]
         }
       )
     }
   );
 }
-function ConfigMenu({ option, change, open: controlledOpen, onOpenChange, disabled, t }) {
+function hasClaudeStyle() {
+  return document.body.hasAttribute("data-dsh-claude-style");
+}
+function subscribeClaudeStyle(listener) {
+  const observer = new MutationObserver(listener);
+  observer.observe(document.body, { attributes: true, attributeFilter: ["data-dsh-claude-style"] });
+  return () => observer.disconnect();
+}
+function ConfigMenu({ nativeComposerHooks, option, change, open: controlledOpen, onOpenChange, disabled, t }) {
   const [uncontrolledOpen, setUncontrolledOpen] = (0, import_react49.useState)(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const setOpen = onOpenChange ?? setUncontrolledOpen;
@@ -23681,9 +24295,9 @@ function ConfigMenu({ option, change, open: controlledOpen, onOpenChange, disabl
   const selected = groups.flatMap((group) => group.choices).find((choice) => choice.value === option.currentValue);
   const rows = groups.flatMap(({ name, choices }, index2) => [
     ...name ? [{ type: "label", id: `group:${index2}`, text: name }] : [],
-    ...choices.map((choice) => ({ id: choice.value, label: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { title: choice.description, children: choice.name }) }))
+    ...choices.map((choice) => ({ id: choice.value, label: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { title: choice.description, children: choice.name }) }))
   ]);
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  const menu = /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
     import_dsh_client_ui_primitives46.Menu,
     {
       open,
@@ -23701,7 +24315,7 @@ function ConfigMenu({ option, change, open: controlledOpen, onOpenChange, disabl
         setOpen(false);
         if (value !== option.currentValue) change(option.id, value);
       },
-      anchor: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
         import_dsh_client_ui_primitives46.Button,
         {
           size: "sm",
@@ -23713,15 +24327,16 @@ function ConfigMenu({ option, change, open: controlledOpen, onOpenChange, disabl
           "aria-expanded": open,
           onClick: () => setOpen(!open),
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-option-selection", children: selected?.name ?? label }),
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 12 })
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-option-selection", children: selected?.name ?? label }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 12 })
           ]
         }
       )
     }
   );
+  return option.category === "mode" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { "data-slot": nativeComposerHooks ? "conversation.input.permission" : void 0, children: menu }) : menu;
 }
-function ModelConfigMenu({ model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
+function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
   const [pane, setPane] = (0, import_react49.useState)(null);
   const [query, setQuery] = (0, import_react49.useState)("");
   const [highlight, setHighlight] = (0, import_react49.useState)(null);
@@ -23872,12 +24487,12 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
   };
   const menuLabel = model && effort ? t("model.menu") : t(model ? "model" : "thought_level");
   let choiceIndex = 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { ref: root, className: "dchat-model", onKeyDown, onBlur: (event2) => {
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: root, "data-slot": nativeComposerHooks ? "conversation.input.model" : void 0, className: "dchat-model", onKeyDown, onBlur: (event2) => {
     if (event2.relatedTarget && !root.current?.contains(event2.relatedTarget) && !menu.current?.contains(event2.relatedTarget)) close();
   }, onMouseDown: (event2) => {
     if (event2.target.closest("button")) event2.preventDefault();
   }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
       "button",
       {
         ref: setTriggerRef,
@@ -23899,14 +24514,14 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
           else show(openPane);
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconDataOutlineRegular, { className: "dchat-model-icon", size: 16 }),
-          modelLabel && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-model-name", children: modelLabel }),
-          effortLabel && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-model-effort", children: effortLabel }),
-          selecting ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { className: "dchat-model-chevron", size: 12 })
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconDataOutlineRegular, { className: "dchat-model-icon", size: 16 }),
+          modelLabel && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-model-name", children: modelLabel }),
+          effortLabel && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-model-effort", children: effortLabel }),
+          selecting ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { className: "dchat-model-chevron", size: 12 })
         ]
       }
     ),
-    open && (0, import_react_dom7.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    open && (0, import_react_dom7.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       import_dsh_client_ui_primitives46.MenuSurface,
       {
         ref: menu,
@@ -23916,18 +24531,18 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
         role: showSearch ? "group" : "menu",
         "aria-label": menuLabel,
         "aria-busy": selecting,
-        children: pane === "root" ? /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-          model && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "model", onClick: () => show("model"), children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: t("model") }),
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: modelLabel }),
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
+        children: pane === "root" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+          model && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "model", onClick: () => show("model"), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model") }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: modelLabel }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
           ] }),
-          effort && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "effort", onClick: () => show("effort"), children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: t("model.effort") }),
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: effortLabel }),
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
+          effort && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "effort", onClick: () => show("effort"), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model.effort") }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: effortLabel }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
           ] }),
-          commands.map((command) => /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+          commands.map((command) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
             "button",
             {
               className: "dchat-model-cell dchat-model-command",
@@ -23939,10 +24554,10 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
                 chooseCommand(command.name);
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: t(`model.${command.name}`) }),
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { children: [
-                  command.name === "swarm" && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("small", { children: t("model.swarmUsage") }),
-                  /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("code", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t(`model.${command.name}`) }),
+                /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { children: [
+                  command.name === "swarm" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("small", { children: t("model.swarmUsage") }),
+                  /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("code", { children: [
                     "/",
                     command.name
                   ] })
@@ -23951,9 +24566,9 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
             },
             command.name
           ))
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-          showSearch && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-model-search", "data-query": Boolean(query) || void 0, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+          showSearch && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-model-search", "data-query": Boolean(query) || void 0, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
               import_dsh_client_ui_primitives46.Input,
               {
                 ref: search,
@@ -23969,12 +24584,12 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
                 onChange: (event2) => changeQuery(event2.target.value)
               }
             ),
-            query && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("button", { type: "button", "aria-label": t("model.clearSearch"), disabled, onClick: () => {
+            query && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("button", { type: "button", "aria-label": t("model.clearSearch"), disabled, onClick: () => {
               changeQuery("");
               search.current?.focus();
-            }, children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconCloseFillRegular, { size: 16 }) })
+            }, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseFillRegular, { size: 16 }) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
             "div",
             {
               ref: scroll,
@@ -23987,7 +24602,7 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
                 const rows = groupChoices.map((choice) => {
                   const index2 = choiceIndex++;
                   const selected = index2 === selectedIndex;
-                  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+                  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
                     "button",
                     {
                       type: "button",
@@ -24002,18 +24617,18 @@ function ModelConfigMenu({ model, effort, commands, chooseCommand, change, trigg
                       onMouseMove: showSearch ? () => setHighlight(index2) : void 0,
                       onClick: () => choose(choice),
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { title: choice.description || choice.name, children: choice.name }),
-                        selection2 === choice.value ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : selected && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconCheckOutlineRegular, { size: 14 })
+                        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { title: choice.description || choice.name, children: choice.name }),
+                        selection2 === choice.value ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : selected && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCheckOutlineRegular, { size: 14 })
                       ]
                     },
                     choice.value
                   );
                 });
-                return name ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.MenuGroup, { label: name, children: rows }, groupIndex) : rows;
+                return name ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MenuGroup, { label: name, children: rows }, groupIndex) : rows;
               })
             }
           ),
-          showSearch && choices.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-model-empty", role: "status", children: t("model.noMatches") })
+          showSearch && choices.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-model-empty", role: "status", children: t("model.noMatches") })
         ] })
       }
     ), document.body)
@@ -24057,7 +24672,7 @@ function ParallelTasks({ id, ready, launched, close, t }) {
   const dismiss = () => {
     if (!pending) close();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
     import_dsh_client_ui_primitives46.Modal,
     {
       open: true,
@@ -24067,16 +24682,16 @@ function ParallelTasks({ id, ready, launched, close, t }) {
       description: t("parallel.description"),
       className: "dchat-parallel-dialog",
       contentClassName: "dchat-parallel-content",
-      footer: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: dismiss, disabled: pending, children: t("cancel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", variant: "primary", type: "submit", form: formId, disabled: pending || !ready || tasks.length === 0, children: t(pending ? "parallel.starting" : "parallel.start") })
+      footer: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: dismiss, disabled: pending, children: t("cancel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", variant: "primary", type: "submit", form: formId, disabled: pending || !ready || tasks.length === 0, children: t(pending ? "parallel.starting" : "parallel.start") })
       ] }),
-      children: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("form", { id: formId, ref: form, className: "dchat-parallel-form", onSubmit: submit, children: [
-        items.map((item, index2) => /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-parallel-task", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-parallel-task-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("label", { htmlFor: `${formId}-task-${item.id}`, className: "dchat-parallel-badge", children: index2 + 1 }),
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-parallel-task-title", children: t("parallel.task", { index: index2 + 1 }) }),
-            items.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+      children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("form", { id: formId, ref: form, className: "dchat-parallel-form", onSubmit: submit, children: [
+        items.map((item, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-parallel-task", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-parallel-task-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("label", { htmlFor: `${formId}-task-${item.id}`, className: "dchat-parallel-badge", children: index2 + 1 }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-parallel-task-title", children: t("parallel.task", { index: index2 + 1 }) }),
+            items.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
               import_dsh_client_ui_primitives46.Button,
               {
                 size: "sm",
@@ -24087,11 +24702,11 @@ function ParallelTasks({ id, ready, launched, close, t }) {
                   focusTask.current = items[index2 + 1]?.id ?? items[index2 - 1]?.id;
                   setItems(items.filter((task) => task.id !== item.id));
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
+                children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
               }
             )
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
             "textarea",
             {
               id: `${formId}-task-${item.id}`,
@@ -24111,12 +24726,12 @@ function ParallelTasks({ id, ready, launched, close, t }) {
             }
           )
         ] }, item.id)),
-        items.length < 4 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+        items.length < 4 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
           import_dsh_client_ui_primitives46.Button,
           {
             size: "sm",
             className: "dchat-parallel-add",
-            icon: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconPlusOutlineRegular, { size: 14 }),
+            icon: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconPlusOutlineRegular, { size: 14 }),
             disabled: pending,
             onClick: () => {
               const task = { id: nextId.current++, text: "" };
@@ -24126,8 +24741,8 @@ function ParallelTasks({ id, ready, launched, close, t }) {
             children: t("parallel.add")
           }
         ),
-        error && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { role: "alert", className: "dchat-error", children: error }),
-        !ready && !error && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { role: "status", className: "dchat-status", children: t("disconnected") })
+        error && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "alert", className: "dchat-error", children: error }),
+        !ready && !error && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "status", className: "dchat-status", children: t("disconnected") })
       ] })
     }
   );
@@ -24214,8 +24829,8 @@ function SubagentCatalog({ summary, openChild, t }) {
     const next = event2.key === "Home" ? 0 : event2.key === "End" ? items.length - 1 : event2.key === "ArrowDown" ? current + 1 : current < 0 ? items.length - 1 : current - 1;
     items[(next + items.length) % items.length].focus();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-agent-catalog", ref: root, onKeyDown: navigate, onPointerLeave: hoverClose, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.Tooltip, { label, disabled: open, delayMs: 500, portal: true, side: "bottom", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-agent-catalog", ref: root, onKeyDown: navigate, onPointerLeave: hoverClose, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tooltip, { label, disabled: open, delayMs: 500, portal: true, side: "bottom", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
       "button",
       {
         type: "button",
@@ -24233,16 +24848,16 @@ function SubagentCatalog({ summary, openChild, t }) {
           else show("panel");
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-agent-glyph", "aria-hidden": true, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconUsersOutlineRegular, { size: 14, className: running ? "dchat-agent-compact-icon" : void 0 }),
-            running > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing", className: "dchat-agent-trigger-spinner" })
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-agent-glyph", "aria-hidden": true, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconUsersOutlineRegular, { size: 14, className: running ? "dchat-agent-compact-icon" : void 0 }),
+            running > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing", className: "dchat-agent-trigger-spinner" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-agent-count", ref: count, children: label })
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-agent-count", ref: count, children: label })
         ]
       }
     ) }),
-    running > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { id: `${id}-running`, hidden: true, children: t("agents.activity", { count: running }) }),
-    open && (0, import_react_dom7.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    running > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { id: `${id}-running`, hidden: true, children: t("agents.activity", { count: running }) }),
+    open && (0, import_react_dom7.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       import_dsh_client_ui_primitives46.MenuSurface,
       {
         ref: panel,
@@ -24254,12 +24869,12 @@ function SubagentCatalog({ summary, openChild, t }) {
         style: { positionAnchor: anchorName },
         onPointerEnter: () => clearTimeout(hover.current),
         onPointerLeave: hoverClose,
-        children: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-agent-panel-body", children: [
-          summary?.error && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-agent-notice", role: "alert", children: summary.error }),
-          agents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { role: "tree", "aria-label": t("agents.catalog"), children: agents.map((agent) => /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(SubagentRow, { agent, openChild: (id2) => {
+        children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-agent-panel-body", children: [
+          summary?.error && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-agent-notice", role: "alert", children: summary.error }),
+          agents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { role: "tree", "aria-label": t("agents.catalog"), children: agents.map((agent) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(SubagentRow, { agent, openChild: (id2) => {
             close();
             openChild(id2);
-          }, t }, agent.id)) }) : !summary?.error && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-agent-notice", role: "status", children: t(summary?.ready ? "agents.empty" : "agents.loading") })
+          }, t }, agent.id)) }) : !summary?.error && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-agent-notice", role: "status", children: t(summary?.ready ? "agents.empty" : "agents.loading") })
         ] })
       }
     ), document.body)
@@ -24291,7 +24906,7 @@ function SubagentRow({ agent, openChild, t }) {
   const caption = [parallel ? t("agents.parallel") : null, agent.detail].filter(Boolean).join(" \xB7 ");
   const status = Object.hasOwn(labels, agent.status) ? t(labels[agent.status]) : agent.status;
   const launch = agent.sessionId ? () => openChild(agent.sessionId) : void 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
     "div",
     {
       className: "dchat-agent-row",
@@ -24307,13 +24922,13 @@ function SubagentRow({ agent, openChild, t }) {
         launch();
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-agent-glyph", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: Object.hasOwn(states, agent.status) ? states[agent.status] : "idle" }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-agent-name", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: name }),
-          caption && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("small", { children: caption })
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-agent-glyph", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: Object.hasOwn(states, agent.status) ? states[agent.status] : "idle" }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-agent-name", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: name }),
+          caption && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("small", { children: caption })
         ] }),
-        status && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("small", { className: "dchat-agent-status", children: status }),
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-agent-open", "aria-hidden": true, children: launch && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 14 }) })
+        status && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("small", { className: "dchat-agent-status", children: status }),
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-agent-open", "aria-hidden": true, children: launch && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 14 }) })
       ]
     }
   );
@@ -24343,9 +24958,9 @@ function ToolLocations({ tool, openFile, t }) {
     tool.rawInput?.uri
   ]) add(candidate);
   if (locations.size === 0) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("ul", { className: "dchat-tool-paths", children: [...locations].map(([path, line2]) => {
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("ul", { className: "dchat-tool-paths", children: [...locations].map(([path, line2]) => {
     const label = line2 === void 0 ? path : `${path}:${line2}`;
-    return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       "button",
       {
         className: "dchat-tool-path",
@@ -24368,14 +24983,14 @@ function PermissionCard({ request: request3, select, disabled, openFile, t }) {
   }).join("\n");
   const reason = typeof toolCall.rawInput?.reason === "string" && toolCall.rawInput.reason.trim() ? toolCall.rawInput.reason.trim() : "";
   const detail = !diffs ? text || (toolCall.rawInput != null ? JSON.stringify(toolCall.rawInput, null, 2) : "") : "";
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("section", { className: "dchat-approval", "aria-label": t("permission.title"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("h3", { children: t("permission.title") }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { children: toolCall.title || t("permission.tool") }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(ToolLocations, { tool: toolCall, openFile, t }),
-    reason && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-approval-reason", children: reason }),
-    diffs && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.DiffBlock, { diffs, maxLines: 12, labels: diffLabels, className: "dchat-flow-diff" }),
-    detail && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("pre", { children: detail }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-approval-actions", children: options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("section", { className: "dchat-approval", "aria-label": t("permission.title"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h3", { children: t("permission.title") }),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { children: toolCall.title || t("permission.tool") }),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(ToolLocations, { tool: toolCall, openFile, t }),
+    reason && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-approval-reason", children: reason }),
+    diffs && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.DiffBlock, { diffs, maxLines: 12, labels: diffLabels, className: "dchat-flow-diff" }),
+    detail && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("pre", { children: detail }),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-approval-actions", children: options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       import_dsh_client_ui_primitives46.Button,
       {
         size: "sm",
@@ -24410,8 +25025,8 @@ function ElicitationQuestionField({
   const hasRichOptions = hasPreview || q.choices.some((choice) => choice.description);
   const previewChoice = hasPreview ? previews.find((choice) => choice.value === activePreviewValue) || previews[0] : null;
   const showLegendNumber = !stepped2 && total > 1;
-  const controls = /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-    hasChoices && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  const controls = /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+    hasChoices && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       "div",
       {
         className: "dchat-elicitation-choices",
@@ -24430,7 +25045,7 @@ function ElicitationQuestionField({
             if (q.kind === "single") toggleSingle(q.key, choice.value);
             else toggleMulti(q.key, choice.value);
           };
-          return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+          return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
             "button",
             {
               type: "button",
@@ -24447,11 +25062,11 @@ function ElicitationQuestionField({
                 if (event2.currentTarget.matches?.(":focus-visible")) setFocusPreview(q.key, choice.value);
               } : void 0,
               onClick: selectChoice,
-              children: hasRichOptions ? /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(import_jsx_runtime53.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-elicitation-badge", "data-multi": q.kind === "multi" || void 0, "aria-hidden": "true", children: q.kind === "multi" ? selected ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconCheckOutlineRegular, {}) : null : choiceIndex + 1 }),
-                /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-elicitation-choice-copy", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-elicitation-choice-label", children: choice.label }),
-                  choice.description && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-elicitation-choice-desc", children: choice.description })
+              children: hasRichOptions ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-badge", "data-multi": q.kind === "multi" || void 0, "aria-hidden": "true", children: q.kind === "multi" ? selected ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCheckOutlineRegular, {}) : null : choiceIndex + 1 }),
+                /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-elicitation-choice-copy", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-choice-label", children: choice.label }),
+                  choice.description && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-choice-desc", children: choice.description })
                 ] })
               ] }) : choice.label
             },
@@ -24460,19 +25075,16 @@ function ElicitationQuestionField({
         })
       }
     ),
-    q.kind === "boolean" && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("label", { className: "dchat-elicitation-check", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
-        "input",
-        {
-          type: "checkbox",
-          checked: Boolean(values[q.key]),
-          disabled,
-          onChange: (event2) => setField(q.key, event2.target.checked)
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { children: q.title })
-    ] }),
-    (q.kind === "text" || q.kind === "number") && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    q.kind === "boolean" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+      import_dsh_client_ui_primitives46.Checkbox,
+      {
+        label: q.title,
+        checked: Boolean(values[q.key]),
+        disabled,
+        onChange: (checked) => setField(q.key, checked)
+      }
+    ),
+    (q.kind === "text" || q.kind === "number") && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       "input",
       {
         className: "dchat-elicitation-input",
@@ -24485,7 +25097,7 @@ function ElicitationQuestionField({
         onChange: (event2) => setField(q.key, event2.target.value)
       }
     ),
-    q.otherKey && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    q.otherKey && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       "input",
       {
         className: "dchat-elicitation-input",
@@ -24499,29 +25111,29 @@ function ElicitationQuestionField({
       }
     )
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("fieldset", { className: "dchat-elicitation-question", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("legend", { children: [
-      q.header && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-elicitation-chip", children: q.header }),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("fieldset", { className: "dchat-elicitation-question", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("legend", { children: [
+      q.header && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-chip", children: q.header }),
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { children: [
         showLegendNumber ? `${index2 + 1}. ` : "",
         q.title
       ] }),
-      q.kind === "multi" && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { className: "dchat-elicitation-hint", children: [
+      q.kind === "multi" && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-elicitation-hint", children: [
         " \xB7 ",
         t("question.multiHint")
       ] })
     ] }),
-    q.description && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-elicitation-desc", children: q.description }),
-    previewChoice ? /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-elicitation-split", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-elicitation-controls", children: controls }),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-elicitation-preview-pane", "aria-live": "polite", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-elicitation-preview-head", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-elicitation-preview-tag", children: t("question.preview") }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("strong", { className: "dchat-elicitation-preview-title", children: previewChoice.label })
+    q.description && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-elicitation-desc", children: q.description }),
+    previewChoice ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-split", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-elicitation-controls", children: controls }),
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-preview-pane", "aria-live": "polite", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-preview-head", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-preview-tag", children: t("question.preview") }),
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("strong", { className: "dchat-elicitation-preview-title", children: previewChoice.label })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("pre", { className: "dchat-elicitation-preview-body", children: previewChoice.preview })
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("pre", { className: "dchat-elicitation-preview-body", children: previewChoice.preview })
       ] })
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-elicitation-controls", children: controls })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-elicitation-controls", children: controls })
   ] });
 }
 function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
@@ -24566,12 +25178,12 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
     }
   }, [request3.mode, request3.url]);
   const showSummary = Boolean(request3.message && !(questions.length === 1 && request3.message === questions[0].title));
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("section", { className: "dchat-approval dchat-elicitation", "data-has-previews": hasPreviews || void 0, "aria-label": t("question.title"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-elicitation-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-elicitation-head-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("h3", { children: t("question.title") }),
-        stepped2 && /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-elicitation-pager", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("section", { className: "dchat-approval dchat-elicitation", "data-has-previews": hasPreviews || void 0, "aria-label": t("question.title"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-head-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h3", { children: t("question.title") }),
+        stepped2 && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-pager", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
             import_dsh_client_ui_primitives46.Button,
             {
               size: "xs",
@@ -24580,15 +25192,15 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
               disabled: disabled || currentStep === 0,
               "aria-label": t("pet.questionPrev"),
               onClick: () => setStep(Math.max(0, currentStep - 1)),
-              children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronLeftOutlineRegular, {})
+              children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronLeftOutlineRegular, {})
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { children: [
             currentStep + 1,
             " / ",
             questions.length
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
             import_dsh_client_ui_primitives46.Button,
             {
               size: "xs",
@@ -24597,15 +25209,15 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
               disabled: disabled || currentStep >= questions.length - 1,
               "aria-label": t("pet.questionNext"),
               onClick: () => setStep(Math.min(questions.length - 1, currentStep + 1)),
-              children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, {})
+              children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, {})
             }
           )
         ] })
       ] }),
-      showSummary && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-elicitation-summary", children: request3.message }),
-      urlTarget && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { className: "dchat-elicitation-desc", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("a", { href: urlTarget, target: "_blank", rel: "noreferrer", children: urlTarget }) })
+      showSummary && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-elicitation-summary", children: request3.message }),
+      urlTarget && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-elicitation-desc", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("a", { href: urlTarget, target: "_blank", rel: "noreferrer", children: urlTarget }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-elicitation-questions", children: visibleQuestions.map((q, index2) => /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-elicitation-questions", children: visibleQuestions.map((q, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
       ElicitationQuestionField,
       {
         q,
@@ -24625,8 +25237,8 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
       },
       q.key
     )) }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("div", { className: "dchat-elicitation-footer", children: /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-approval-actions", children: [
-      stepped2 && currentStep > 0 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-elicitation-footer", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-approval-actions", children: [
+      stepped2 && currentStep > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
         import_dsh_client_ui_primitives46.Button,
         {
           size: "sm",
@@ -24636,7 +25248,7 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
           children: t("pet.questionPrev")
         }
       ),
-      stepped2 && currentStep < questions.length - 1 && /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+      stepped2 && currentStep < questions.length - 1 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
         import_dsh_client_ui_primitives46.Button,
         {
           size: "sm",
@@ -24646,7 +25258,7 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
           children: t("pet.questionNext")
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
         import_dsh_client_ui_primitives46.Button,
         {
           size: "sm",
@@ -24656,7 +25268,7 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
           children: t("question.submit")
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
         import_dsh_client_ui_primitives46.Button,
         {
           size: "sm",
@@ -24671,30 +25283,30 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
 }
 function UserMessage({ text, structuredReply }) {
   const replies = structuredReply && questionReply(text);
-  if (replies) return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("dl", { className: "dchat-question-reply", children: replies.map(({ question, answer }, i) => /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("dt", { children: question }),
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("dd", { children: answer })
+  if (replies) return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("dl", { className: "dchat-question-reply", children: replies.map(({ question, answer }, i) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("dt", { children: question }),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("dd", { children: answer })
   ] }, i)) });
-  return text ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("p", { children: text }) : null;
+  return text ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { children: text }) : null;
 }
 function AssistantMessage({ message, ...props }) {
   const normalized = (0, import_react49.useMemo)(() => normalizeMarkdownFileUrls(message.text), [message.text]);
-  return normalized ? /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives46.MarkdownText, { text: normalized, ...props }) : null;
+  return normalized ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MarkdownText, { text: normalized, ...props }) : null;
 }
 
 // composer-draft.mjs
-var prefix = "dsh-direct-chat.composer-draft.";
+var prefix2 = "dsh-direct-chat.composer-draft.";
 var empty3 = { text: "", command: null, attachments: [], sending: false, error: "" };
 function createComposerDrafts(storage) {
   const drafts = /* @__PURE__ */ new Map();
   return {
     forTarget(target, engine) {
-      const key = prefix + JSON.stringify(target.id ? ["session", target.id] : ["new", engine ?? null, target.cwd ?? ""]);
+      const key = prefix2 + JSON.stringify(target.id ? ["session", target.id] : ["new", engine ?? null, target.cwd ?? ""]);
       if (!drafts.has(key)) drafts.set(key, createDraft(storage, key));
       return drafts.get(key);
     },
     forgetSession(id) {
-      const key = prefix + JSON.stringify(["session", id]);
+      const key = prefix2 + JSON.stringify(["session", id]);
       drafts.get(key)?.forget();
       drafts.delete(key);
       try {
@@ -25001,6 +25613,11 @@ var session_pet_default = `.dchat-pet-root {
   width: 30px;
   height: 30px;
   flex: none;
+}
+
+/* The count extends past the button edge and must survive theme button masks. */
+:is(.dchat-pet-fab, .dchat-pet-header-btn):has(> .dchat-pet-badge) {
+  clip-path: none;
 }
 
 .dchat-pet-header-btn .dchat-pet-badge {
@@ -25746,14 +26363,6 @@ var session_pet_default = `.dchat-pet-root {
     min-height: 96px;
     max-height: 160px;
   }
-}
-
-.dchat-pet-elicit-check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--dsw-alias-label-primary);
 }
 
 .dchat-pet-elicit-input {
@@ -27132,7 +27741,245 @@ var archive_settings_default = `.dchat-archive-settings {
 var engine_hero_default = ".dchat[data-blank] {\n  --dchat-hero-accent: #6c81b8;\n  background:\n    radial-gradient(ellipse 68% 43% at 50% 43%, color-mix(in srgb, var(--dchat-hero-accent) 13%, transparent), transparent 88%),\n    var(--dsw-alias-bg-base);\n}\n\n.dchat[data-hero-engine='agy'] { --dchat-hero-accent: #7396ec; }\n.dchat[data-hero-engine='codex'] { --dchat-hero-accent: #8a74f4; }\n.dchat[data-hero-engine='claude'] { --dchat-hero-accent: #d88167; }\n\n.dchat-engine-hero {\n  position: relative;\n  display: grid;\n  gap: 8px;\n  width: 100%;\n  min-width: 0;\n  justify-items: center;\n}\n\n.dchat-engine-headline {\n  max-width: 100%;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: clamp(25px, 4vw, 34px);\n  line-height: 1.15;\n  font-weight: 600;\n  letter-spacing: -0.025em;\n  text-align: center;\n  overflow-wrap: anywhere;\n}\n\n.dchat-engine-headline-button {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 11px;\n  max-width: 100%;\n  border: 0;\n  border-radius: 9px;\n  padding: 3px 8px;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  letter-spacing: inherit;\n  cursor: pointer;\n}\n\n.dchat-engine-headline-button:hover,\n.dchat-engine-headline-button[aria-expanded='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dchat-engine-headline-button[aria-disabled='true'] {\n  cursor: wait;\n}\n\n.dchat-engine-popover {\n  position: absolute;\n  z-index: 12;\n  top: calc(100% + 8px);\n  width: min(570px, 100%);\n  display: grid;\n  gap: 8px;\n  max-height: min(320px, 45dvh);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 10px;\n  box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 16px;\n  background: var(--dsw-alias-bg-base);\n  box-shadow: 0 12px 32px #131e3724;\n}\n\n.dchat-engine-headline img,\n.dchat-engine-headline svg {\n  flex: none;\n  object-fit: contain;\n}\n\n.dchat-engine-cards {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: stretch;\n  justify-content: center;\n  gap: 8px;\n  width: 100%;\n  max-width: 620px;\n  padding-inline: 4px;\n  box-sizing: border-box;\n}\n\n.dchat-engine-card {\n  --dchat-card-accent: #6c81b8;\n  display: flex;\n  flex: 1 1 115px;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 7px;\n  min-width: min(104px, 100%);\n  max-width: 132px;\n  min-height: 72px;\n  padding: 9px 8px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 12px;\n  color: var(--dsw-alias-label-primary);\n  background: color-mix(in srgb, var(--dsw-alias-bg-base) 92%, transparent);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 1.25;\n  text-align: center;\n  overflow-wrap: anywhere;\n  cursor: pointer;\n}\n\n.dchat-engine-card[data-engine='cli:agy'] { --dchat-card-accent: #7396ec; }\n.dchat-engine-card[data-engine='cli:codex'] { --dchat-card-accent: #8a74f4; }\n.dchat-engine-card[data-engine='cli:claude'] { --dchat-card-accent: #d88167; }\n\n.dchat-engine-card:hover {\n  border-color: color-mix(in srgb, var(--dchat-card-accent) 55%, var(--dsw-alias-border-l2));\n}\n\n.dchat-engine-card[aria-pressed='true'] {\n  border-color: color-mix(in srgb, var(--dchat-card-accent) 70%, var(--dsw-alias-border-l2));\n  background: color-mix(in srgb, var(--dchat-card-accent) 12%, var(--dsw-alias-bg-base));\n}\n\n.dchat-engine-card:focus-visible,\n.dchat-engine-headline-button:focus-visible,\n.dchat-engine-availability button:focus-visible {\n  outline: 2px solid var(--dsw-alias-state-business-primary, currentColor);\n  outline-offset: 3px;\n}\n\n.dchat-engine-card img {\n  object-fit: contain;\n}\n\n.dchat-engine-version {\n  font-size: 11px;\n  line-height: 1.2;\n  color: var(--dsw-alias-label-tertiary);\n  font-variant-numeric: tabular-nums;\n}\n\n.dchat-engine-pill {\n  padding: 1px 6px;\n  border-radius: 999px;\n  font-size: 10px;\n  line-height: 15px;\n  font-weight: 500;\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dchat-engine-pill[data-tone='update'] {\n  background: color-mix(in srgb, var(--dsw-alias-state-info-primary, #2563eb) 14%, transparent);\n  color: var(--dsw-alias-state-info-primary, #2563eb);\n}\n\n.dchat-engine-pill[data-tone='warn'] {\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #d97706) 14%, transparent);\n  color: var(--dsw-alias-state-warn-label, #d97706);\n}\n\n.dchat-engine-admin-bar,\n.dchat-engine-notice-strip {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n}\n\n.dchat-engine-admin-bar {\n  padding-top: 4px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n}\n\n.dchat-engine-admin-btn {\n  padding: 3px 10px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  cursor: pointer;\n}\n\n.dchat-engine-admin-btn:hover:not(:disabled) {\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dchat-engine-admin-btn[data-primary] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-info-primary, #2563eb) 40%, transparent);\n  color: var(--dsw-alias-state-info-primary, #2563eb);\n}\n\n.dchat-engine-admin-btn:disabled {\n  opacity: 0.55;\n  cursor: wait;\n}\n\n.dchat-engine-initial {\n  display: grid;\n  place-items: center;\n  flex: none;\n  border-radius: 0.4em;\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n  font-weight: 600;\n}\n\n.dchat-engine-availability {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: center;\n  gap: 4px 8px;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n}\n\n.dchat-engine-availability button {\n  border: 0;\n  padding: 2px 4px;\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-decoration: underline;\n  cursor: pointer;\n}\n";
 
 // sidebar.css
-var sidebar_default = '.dchat-sidebar-slot {\n  display: inline-grid;\n  place-items: center;\n}\n\n.dchat-sidebar-slot img {\n  object-fit: contain;\n  border-radius: 3px;\n}\n\n.dchat-sidebar-native-logo {\n  display: inline-grid;\n  place-items: center;\n  width: 16px;\n  height: 16px;\n  flex: none;\n  color: var(--dsw-alias-label-secondary);\n}\n\n[data-seat="sidebar.session.row.leading"] {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n[class*="groupSection"] [role="treeitem"][data-row-key^="session:"] {\n  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 12px + var(--dsh-workspace-indent, 0px));\n}\n\n[role="treeitem"][data-row-key^="session:"]:not([data-direct-row]) > span:first-child {\n  width: auto;\n  min-width: 16px;\n}\n\n[data-dchat-row-state] {\n  position: relative;\n  isolation: isolate;\n}\n\n[data-dchat-row-state]::before {\n  content: "";\n  position: absolute;\n  inset: 0;\n  z-index: -1;\n  pointer-events: none;\n  border-radius: inherit;\n}\n\n[data-dchat-row-state="running"] {\n  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 75%, transparent);\n}\n\n[data-dchat-row-state="running"]::before {\n  background: linear-gradient(\n    90deg,\n    color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 4%, transparent) 0%,\n    color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 13%, transparent) 50%,\n    color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 4%, transparent) 100%\n  );\n  background-size: 200% 100%;\n  animation: dchat-row-flow 2.5s ease-in-out infinite;\n}\n\n[data-dchat-row-state="attention"] {\n  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-warn-label, #f59e0b) 85%, transparent);\n}\n\n[data-dchat-row-state="attention"]::before {\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #f59e0b) 12%, transparent);\n  animation: dchat-row-breathe 2.2s ease-in-out infinite;\n}\n\n[data-dchat-row-state="done"] {\n  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 70%, transparent);\n}\n\n[data-dchat-row-state="done"]::before {\n  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 8%, transparent);\n}\n\n[data-dchat-row-state="error"] {\n  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 80%, transparent);\n}\n\n[data-dchat-row-state="error"]::before {\n  background: color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 9%, transparent);\n}\n\n@keyframes dchat-row-flow {\n  0% { background-position: 200% 0; }\n  100% { background-position: -200% 0; }\n}\n\n@keyframes dchat-row-breathe {\n  0%, 100% { opacity: 0.45; }\n  50% { opacity: 1; }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  [data-dchat-row-state="running"]::before,\n  [data-dchat-row-state="attention"]::before {\n    animation: none;\n  }\n}\n\n[data-direct-row]:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n\n[data-direct-row][aria-selected="true"] {\n  font-weight: 500;\n}\n\n[data-direct-row][aria-selected="true"][data-dchat-row-state] {\n  background-color: var(--dsw-alias-interactive-bg-hover-solid, var(--dsw-alias-interactive-bg-hover));\n  box-shadow: inset 3px 0 0 var(--dsw-alias-state-business-primary, #3b82f6), inset 0 0 0 1px var(--dsw-alias-border-l3, rgba(128, 128, 128, 0.28));\n}\n\n[data-direct-row][aria-selected="true"][data-dchat-row-state="attention"] {\n  box-shadow: inset 3px 0 0 var(--dsw-alias-state-warn-label, #f59e0b), inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-label, #f59e0b) 45%, transparent);\n}\n\n[data-direct-row][aria-selected="true"][data-dchat-row-state="done"] {\n  box-shadow: inset 3px 0 0 var(--dsw-alias-state-success-primary, #22c55e), inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 40%, transparent);\n}\n\n[data-direct-row][aria-selected="true"][data-dchat-row-state="error"] {\n  box-shadow: inset 3px 0 0 var(--dsw-alias-state-error, #dc2626), inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 45%, transparent);\n}\n\n/* The native folder actions otherwise disappear as the pointer enters the portal. */\n[data-row-key^="workspace:direct-chat:cwd:"] > span:has([data-direct-menu-trigger][aria-expanded="true"]) {\n  display: inline-flex;\n}\n\n@media (hover: none) {\n  [data-row-key^="workspace:direct-chat:cwd:"][aria-expanded] > span:has([data-direct-menu-trigger]) {\n    display: inline-flex;\n  }\n\n  [data-direct-quick-actions] > button:not([data-direct-pinned-action]) {\n    display: none;\n  }\n}\n\n.dchat-sidebar-rename-input {\n  box-sizing: border-box;\n  width: 100%;\n  height: 44px;\n  padding: 7px 14px;\n  border: 0.5px solid var(--dsw-alias-border-l4);\n  border-radius: var(--dsw-radius-lg);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n}\n\n.dchat-sidebar-rename-input:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -1px;\n}\n\n.dchat-sidebar-dialog-error {\n  margin-top: 8px;\n  color: var(--dsw-alias-state-error-primary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.dchat-sidebar-delete-dialog {\n  max-height: 100%;\n  overflow-wrap: anywhere;\n}\n\n.dchat-sidebar-delete-content {\n  overflow-y: auto;\n}\n\n.dchat-sidebar-delete-actions {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  width: 100%;\n  gap: 8px;\n  white-space: nowrap;\n}\n\n.dchat-sidebar-delete-actions > .dchat-sidebar-delete-action {\n  padding-inline: 8px;\n}\n\n.dchat-sidebar-delete-action:not(:disabled) {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dchat-sidebar-delete-status {\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n  line-height: 18px;\n}\n\n.dchat-sidebar-refresh {\n  display: grid;\n  flex: none;\n  place-items: center;\n  box-sizing: border-box;\n  width: 28px;\n  height: 28px;\n  border: none;\n  border-radius: var(--dsw-radius-sm);\n  padding: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n}\n\n.dchat-sidebar-refresh:hover {\n  background-color: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dchat-sidebar-refresh:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\n  outline-offset: -2px;\n}\n\n.dchat-sidebar-refresh[aria-disabled="true"] {\n  opacity: 0.6;\n}\n\n.dchat-sidebar-refresh[data-error] {\n  color: var(--dsw-alias-state-error-primary);\n}\n';
+var sidebar_default = `.dchat-sidebar-slot {
+  display: inline-grid;
+  place-items: center;
+}
+
+.dchat-sidebar-slot img {
+  object-fit: contain;
+  border-radius: 3px;
+}
+
+.dchat-sidebar-native-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+[data-seat="sidebar.session.row.leading"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+[class*="groupSection"] [role="treeitem"][data-row-key^="session:"] {
+  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 12px + var(--dsh-workspace-indent, 0px));
+}
+
+[role="treeitem"][data-row-key^="session:"]:not([data-direct-row]) > span:first-child {
+  width: auto;
+  min-width: 16px;
+}
+
+[data-dchat-row-state] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-dchat-row-state]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+[data-dchat-row-state="running"] {
+  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 75%, transparent);
+}
+
+[data-dchat-row-state="running"]::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 4%, transparent) 0%,
+    color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 13%, transparent) 50%,
+    color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 4%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: dchat-row-flow 2.5s ease-in-out infinite;
+}
+
+[data-dchat-row-state="attention"] {
+  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-warn-label, #f59e0b) 85%, transparent);
+}
+
+[data-dchat-row-state="attention"]::before {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #f59e0b) 12%, transparent);
+  animation: dchat-row-breathe 2.2s ease-in-out infinite;
+}
+
+[data-dchat-row-state="done"] {
+  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 70%, transparent);
+}
+
+[data-dchat-row-state="done"]::before {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 8%, transparent);
+}
+
+[data-dchat-row-state="error"] {
+  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 80%, transparent);
+}
+
+[data-dchat-row-state="error"]::before {
+  background: color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 9%, transparent);
+}
+
+@keyframes dchat-row-flow {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes dchat-row-breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dchat-row-state="running"]::before,
+  [data-dchat-row-state="attention"]::before {
+    animation: none;
+  }
+}
+
+[data-direct-row]:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+[data-direct-row][aria-selected="true"] {
+  font-weight: 500;
+}
+
+[data-direct-row][aria-selected="true"][data-dchat-row-state] {
+  background-color: var(--dsw-alias-interactive-bg-hover-solid, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: inset 3px 0 0 var(--dsw-alias-state-business-primary, #3b82f6), inset 0 0 0 1px var(--dsw-alias-border-l3, rgba(128, 128, 128, 0.28));
+}
+
+[data-direct-row][aria-selected="true"][data-dchat-row-state="attention"] {
+  box-shadow: inset 3px 0 0 var(--dsw-alias-state-warn-label, #f59e0b), inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-label, #f59e0b) 45%, transparent);
+}
+
+[data-direct-row][aria-selected="true"][data-dchat-row-state="done"] {
+  box-shadow: inset 3px 0 0 var(--dsw-alias-state-success-primary, #22c55e), inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 40%, transparent);
+}
+
+[data-direct-row][aria-selected="true"][data-dchat-row-state="error"] {
+  box-shadow: inset 3px 0 0 var(--dsw-alias-state-error, #dc2626), inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 45%, transparent);
+}
+
+/* The native folder actions otherwise disappear as the pointer enters the portal. */
+[data-row-key^="workspace:direct-chat:cwd:"] > span:has([data-direct-menu-trigger][aria-expanded="true"]) {
+  display: inline-flex;
+}
+
+@media (hover: none) {
+  [data-row-key^="workspace:direct-chat:cwd:"][aria-expanded] > span:has([data-direct-menu-trigger]) {
+    display: inline-flex;
+  }
+
+  [data-direct-quick-actions] > button:not([data-direct-pinned-action]) {
+    display: none;
+  }
+}
+
+.dchat-sidebar-rename-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 7px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-lg);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+}
+
+.dchat-sidebar-rename-input:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
+}
+
+.dchat-sidebar-dialog-error {
+  margin-top: 8px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dchat-sidebar-delete-dialog {
+  max-height: 100%;
+  overflow-wrap: anywhere;
+}
+
+.dchat-sidebar-delete-content {
+  overflow-y: auto;
+}
+
+.dchat-sidebar-delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  width: 100%;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.dchat-sidebar-delete-actions > .dchat-sidebar-delete-action {
+  padding-inline: 8px;
+}
+
+.dchat-sidebar-delete-action:not(:disabled) {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dchat-sidebar-delete-status {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dchat-sidebar-refresh {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  padding: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.dchat-sidebar-refresh:hover {
+  background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dchat-sidebar-refresh:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.dchat-sidebar-refresh[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+.dchat-sidebar-refresh[data-error] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* Night City paints these buttons yellow, then also paints every sidebar SVG yellow. */
+body:has(#cp2077-deck) [class*='sidebarCol'] button:is([class*='newSession'], [class*='add']) svg {
+  color: inherit;
+}
+`;
 
 // styles.css
 var styles_default = `.dchat {
@@ -27156,7 +28003,7 @@ var styles_default = `.dchat {
   margin: 0;
 }
 
-.dchat-header {
+.dchat > header[data-window-drag] {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -27169,7 +28016,7 @@ var styles_default = `.dchat {
   border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
-html[data-platform='darwin'] .dchat-header {
+html[data-platform='darwin'] .dchat > header[data-window-drag] {
   -webkit-app-region: drag;
 }
 
@@ -27184,7 +28031,7 @@ html [data-sidebar-drawer] [data-global-panel]:has(.dchat-shell > .dchat) {
   padding-block-start: 0;
 }
 
-html [data-sidebar-drawer] .dchat-header {
+html [data-sidebar-drawer] .dchat > header[data-window-drag] {
   min-height: 50px;
   padding-block: 0;
   padding-inline-end: 12px;
@@ -27198,12 +28045,25 @@ html [data-sidebar-drawer] .dchat-title {
   overflow-y: auto;
 }
 
-.dchat[data-blank] .dchat-header {
+.dchat[data-blank] > header[data-window-drag] {
   z-index: 2;
   position: relative;
   height: 50px;
   box-sizing: border-box;
   border-bottom: 0;
+}
+
+.dchat > header > [data-conversation-header-leading] {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.dchat[data-blank] > header > [data-conversation-header-leading] {
+  margin-inline-start: auto;
+}
+
+.dchat[data-blank] > header > [data-conversation-header-leading] + :empty {
+  display: none;
 }
 
 .dchat-title {
@@ -27544,11 +28404,6 @@ html [data-sidebar-drawer] .dchat-title {
   box-sizing: border-box;
   align-self: flex-end;
   max-width: min(100%, 620px);
-  padding: 10px 14px;
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-module-platform);
-  white-space: pre-wrap;
-  line-height: 1.65;
 }
 
 .dchat-status,
@@ -27774,17 +28629,28 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 .dchat-composer {
-  position: relative;
   min-width: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-panel);
-  background: var(--dsw-specific-input-major);
-  box-shadow: var(--dsw-elevation-soft);
-  font-size: var(--dsh-content-font-size, 14px);
 }
 
 .dchat-composer:focus-within {
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+}
+
+/* The card owns draft focus; themes may paint a second ring with outline or shadow. */
+.dchat-composer-input-wrap > textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none;
+}
+
+.dchat-composer:has(.dchat-composer-input-wrap > textarea:focus-visible) {
+  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .dchat-composer:has(.dchat-composer-input-wrap > textarea:focus-visible) {
+    outline-color: Highlight;
+  }
 }
 
 .dchat-staged-commands {
@@ -28927,14 +29793,6 @@ html [data-sidebar-drawer] .dchat-title {
   cursor: not-allowed;
 }
 
-.dchat-elicitation-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
 .dchat-elicitation-input {
   box-sizing: border-box;
   width: 100%;
@@ -29025,7 +29883,7 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 @container (max-width: 560px) {
-  .dchat-header {
+  .dchat > header[data-window-drag] {
     gap: 6px;
     min-height: 42px;
     padding: 6px 10px;
@@ -29359,28 +30217,15 @@ body[data-ds-dark-theme] .dchat-agy-card {
 }
 
 .dchat-agy-review-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 16px 0;
+  margin: 10px 16px 0;
+  min-width: 0;
+  overflow-x: auto;
 }
 
-.dchat-agy-review-tab {
-  padding: 3px 10px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-pill, 999px);
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dchat-agy-review-tab[aria-selected='true'] {
-  border-color: var(--dsw-alias-state-business-primary, var(--dsw-alias-border-l1));
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-  font-weight: 500;
+.dchat-agy-review-tabs > [role="tablist"] {
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
 }
 
 .dchat-agy-review-summary {
@@ -29472,28 +30317,49 @@ body[data-ds-dark-theme] .dchat-agy-card {
     margin-left: auto;
   }
 }
+
+/* Bloom infers an empty scroll body from the absence of a user bubble.
+   Assistant-only history and live tool output also occupy this region. */
+body[data-bloom-variant] .dchat .dchat-scroll-body:has([data-has-content])::before {
+  content: none;
+}
+
+/* Anchor the theme's negative-z backdrop to the active input region. */
+body[data-bloom-variant] .dchat-input-region[data-composer-seat] {
+  position: relative;
+  isolation: isolate;
+}
+
+html[data-eva-magi] .eva-corner-stack[style*="--dchat-eva-offset"] {
+  translate: 0 var(--dchat-eva-offset);
+}
 `;
 
 // workspace-picker.css
 var workspace_picker_default = ".dchat-workspace-picker {\n  min-width: 0;\n}\n\n.dchat-workspace-trigger {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  max-width: min(100%, 360px);\n  min-height: 28px;\n  padding: 0 8px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font-family: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 20px;\n  cursor: pointer;\n}\n\n.dchat-workspace-trigger:not(:disabled):hover,\n.dchat-workspace-trigger[aria-expanded='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dchat-workspace-trigger:disabled {\n  cursor: default;\n}\n\n.dchat-workspace-trigger > svg {\n  flex: none;\n}\n\n.dchat-workspace-selection {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.dchat-workspace-chevron {\n  color: var(--dsw-alias-label-caption);\n}\n";
 
 // workspace-diff.css
-var workspace_diff_default = ".dchat-diff-pane {\n  position: absolute;\n  inset: 0 0 0 auto;\n  display: flex;\n  flex-direction: column;\n  box-sizing: border-box;\n  min-width: 0;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-diff-pane[data-fullscreen] {\n  position: fixed;\n  z-index: 40;\n  inset: var(--dsh-frame-chrome-top, 0px) 0 0;\n  width: auto;\n}\n\n.dchat-diff-pane[data-fallback] {\n  z-index: 40;\n  width: min(480px, 100%);\n\n}\n\n.dchat-diff-pane[data-fallback] [data-sidebar-right-mode] {\n  display: none;\n}\n\n.dchat-preview-markdown {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  padding: 16px 20px;\n  font-size: 13px;\n  line-height: 1.65;\n}\n\n.dchat .dchat-diff-icon,\n.dchat .dchat-files-icon,\n.dchat-diff-pane .dchat-diff-icon {\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dchat-rightbar-toggle-icon {\n  transform: scaleX(-1);\n}\n\n.dchat :is(.dchat-diff-icon, .dchat-files-icon)[aria-pressed='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-diff-workspace {\n  flex: 1 1 120px;\n  min-width: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n}\n\n.dchat-diff-pane .dchat-diff-select {\n  gap: 4px;\n  padding: 0 7px;\n}\n\n.dchat-diff-visually-hidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n}\n\n[data-dchat-forge-changes] {\n  flex: 1;\n  min-width: 0;\n}\n\n.dchat-forge-body {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n}\n\n.dchat-preview-toolbar {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 4px;\n  box-sizing: border-box;\n  min-height: 38px;\n  padding: 0 6px 0 16px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n\n.dchat-preview-path { flex: 1; min-width: 0; margin-inline-end: 8px; }\n.dchat-preview-toolbar .dchat-diff-icon { flex: none; }\n\n.dchat-files-pane,\n.dchat-preview-content {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-files-pane[hidden] { display: none; }\n\n.dchat-files-content {\n  flex: 1;\n  min-height: 0;\n  padding: 8px;\n  overflow: auto;\n  overscroll-behavior: contain;\n}\n\n.dchat-files-list {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n\n.dchat-files-entry > .dchat-files-list { padding-inline-start: min(12px, 3cqw); }\n\n.dchat-files-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-width: 0;\n  min-height: 29px;\n  padding: 5px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  text-align: start;\n  cursor: pointer;\n}\n\n.dchat-files-row:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.dchat-files-row > svg { flex: none; }\n.dchat-files-row[aria-expanded] > svg { color: var(--dsw-alias-label-tertiary); }\n.dchat-files-row[aria-expanded='true'] .dchat-files-chevron svg { transform: rotate(90deg); }\n\n.dchat-files-chevron {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 12px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dchat-files-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n\n.dchat-files-note,\n.dchat-preview-status {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  padding: 9px 12px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  overflow-wrap: anywhere;\n}\n\n.dchat-files-entry > .dchat-files-note { margin-inline-start: 12px; }\n\n.dchat-preview-notice {\n  margin: 0;\n  padding: 6px 12px;\n  border-top: 0.5px solid var(--dsw-alias-border-l3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n}\n\n.dchat-preview-scroll {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-preview-scroll > .md-code-block {\n  --dsl-code-block-border-radius: 0px;\n  --dsl-code-block-background: transparent;\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  margin: 0;\n}\n\n.dchat-preview-scroll > .md-code-block > [data-code-block-content] {\n  position: relative;\n  display: block;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  overflow: auto;\n  overscroll-behavior: contain;\n}\n\n.dchat-preview-scroll .md-code-block pre {\n  box-sizing: border-box;\n  min-width: 100%;\n  padding: 16px;\n  overflow: visible;\n}\n\n.dchat-preview-scroll [data-line-numbers] pre code {\n  --dsl-code-block-line-number-width: var(--dchat-file-number-width);\n  counter-reset: source-line var(--dchat-file-first-line, 0);\n}\n\n.dchat-preview-scroll [data-dchat-file-line] { background: var(--dsw-alias-interactive-bg-hover); }\n\n.dchat-preview-image-scroll,\n.dchat-preview-media-scroll {\n  display: flex;\n  flex: 1;\n  align-items: center;\n  justify-content: center;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px;\n  overflow: auto;\n}\n\n.dchat-preview-image-scroll > img,\n.dchat-preview-video {\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dchat-preview-audio {\n  width: min(100%, 420px);\n}\n\n.dchat-browser-toolbar {\n  padding-inline: 8px;\n}\n\n.dchat-browser-url {\n  flex: 1;\n  min-width: 0;\n}\n\n.dchat-browser-frame {\n  flex: 1;\n  width: 100%;\n  height: 100%;\n  border: 0;\n  background: #fff;\n}\n\n.dchat-native-terminal-host {\n  position: relative;\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  overflow: hidden;\n}\n\n.dchat-native-terminal-host > [data-sidebar-terminal] {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-document-html {\n  display: block;\n  flex: 1;\n  width: 100%;\n  min-height: 0;\n  border: 0;\n  background: white;\n}\n\n.dchat-document-pdf {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-document-zoom {\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  gap: 4px;\n  padding: 4px;\n  border-bottom: 1px solid var(--dsw-alias-border-l3);\n}\n\n.dchat-document-pdf-scroll {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  overflow: auto;\n  background: var(--dsw-alias-bg-module-platform);\n}\n\n.dchat-document-pdf-surface {\n  width: calc(var(--document-zoom-width) * var(--dchat-document-zoom));\n  --document-zoom-scale: var(--dchat-document-zoom);\n}\n\n.dchat-agy-sidebar-review {\n  flex: none;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 10px 12px 12px;\n  border-top: 1px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-specific-input-major, var(--dsw-alias-bg-module-platform));\n}\n\n.dchat-agy-sidebar-review-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 12px;\n}\n\n.dchat-agy-sidebar-review-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  color: var(--dsw-alias-label-secondary);\n  font-weight: 500;\n}\n\n.dchat-agy-sidebar-quote {\n  padding: 2px 6px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.dchat-agy-sidebar-quote:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-agy-sidebar-quote:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.dchat-agy-sidebar-input {\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 52px;\n  max-height: 130px;\n  padding: 7px 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-md, 10px);\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12.5px;\n  line-height: 1.45;\n  resize: vertical;\n}\n\n.dchat-agy-sidebar-input:focus {\n  outline: none;\n  border-color: var(--dsw-alias-state-business-primary, var(--dsw-alias-border-l1));\n}\n\n.dchat-agy-sidebar-review-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.dchat-agy-sidebar-note {\n  flex: 1 1 120px;\n  min-width: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11.5px;\n  line-height: 1.35;\n}\n\n.dchat-agy-sidebar-note[role='alert'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dchat-agy-sidebar-actions {\n  display: flex;\n  flex-shrink: 0;\n  align-items: center;\n  gap: 6px;\n  margin-left: auto;\n}\n";
+var workspace_diff_default = ".dchat-diff-pane {\n  position: absolute;\n  inset: 0 0 0 auto;\n  display: flex;\n  flex-direction: column;\n  box-sizing: border-box;\n  min-width: 0;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-diff-pane[data-fullscreen] {\n  position: fixed;\n  z-index: 40;\n  inset: var(--dsh-frame-chrome-top, 0px) 0 0;\n  width: auto;\n}\n\n.dchat-diff-pane[data-fallback] {\n  z-index: 40;\n  width: min(480px, 100%);\n\n}\n\n.dchat-diff-pane[data-fallback] [data-sidebar-right-mode] {\n  display: none;\n}\n\n.dchat-preview-markdown {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  padding: 16px 20px;\n  font-size: 13px;\n  line-height: 1.65;\n}\n\n.dchat .dchat-diff-icon,\n.dchat .dchat-files-icon,\n.dchat-diff-pane .dchat-diff-icon {\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dchat-rightbar-toggle-icon {\n  transform: scaleX(-1);\n}\n\n.dchat :is(.dchat-diff-icon, .dchat-files-icon)[aria-pressed='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-diff-workspace {\n  flex: 1 1 120px;\n  min-width: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n}\n\n.dchat-diff-pane .dchat-diff-select {\n  gap: 4px;\n  padding: 0 7px;\n}\n\n.dchat-diff-visually-hidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n}\n\n[data-dchat-forge-changes] {\n  flex: 1;\n  min-width: 0;\n}\n\n.dchat-forge-body {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n}\n\n.dchat-preview-toolbar {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 4px;\n  box-sizing: border-box;\n  min-height: 38px;\n  padding: 0 6px 0 16px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n\n.dchat-preview-path { flex: 1; min-width: 0; margin-inline-end: 8px; }\n.dchat-preview-toolbar .dchat-diff-icon { flex: none; }\n\n.dchat-files-pane,\n.dchat-preview-content {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-files-pane[hidden] { display: none; }\n\n.dchat-files-content {\n  flex: 1;\n  min-height: 0;\n  padding: 8px;\n  overflow: auto;\n  overscroll-behavior: contain;\n}\n\n.dchat-files-list {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n\n.dchat-files-entry > .dchat-files-list { padding-inline-start: min(12px, 3cqw); }\n\n.dchat-files-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-width: 0;\n  min-height: 29px;\n  padding: 5px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  text-align: start;\n  cursor: pointer;\n}\n\n.dchat-files-row:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.dchat-files-row > svg { flex: none; }\n.dchat-files-row[aria-expanded] > svg { color: var(--dsw-alias-label-tertiary); }\n.dchat-files-row[aria-expanded='true'] .dchat-files-chevron svg { transform: rotate(90deg); }\n\n.dchat-files-chevron {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 12px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dchat-files-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n\n.dchat-files-note,\n.dchat-preview-status {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  padding: 9px 12px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  overflow-wrap: anywhere;\n}\n\n.dchat-files-entry > .dchat-files-note { margin-inline-start: 12px; }\n\n.dchat-preview-notice {\n  margin: 0;\n  padding: 6px 12px;\n  border-top: 0.5px solid var(--dsw-alias-border-l3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n}\n\n.dchat-preview-scroll {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-preview-scroll > .md-code-block {\n  --dsl-code-block-border-radius: 0px;\n  --dsl-code-block-background: transparent;\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  margin: 0;\n}\n\n.dchat-preview-scroll > .md-code-block > [data-code-block-content] {\n  position: relative;\n  display: block;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  overflow: auto;\n  overscroll-behavior: contain;\n}\n\n.dchat-preview-scroll .md-code-block pre {\n  box-sizing: border-box;\n  min-width: 100%;\n  padding: 16px;\n  overflow: visible;\n}\n\n.dchat-preview-scroll [data-line-numbers] pre code {\n  --dsl-code-block-line-number-width: var(--dchat-file-number-width);\n  counter-reset: source-line var(--dchat-file-first-line, 0);\n}\n\n.dchat-preview-scroll [data-dchat-file-line] { background: var(--dsw-alias-interactive-bg-hover); }\n\n.dchat-preview-image-scroll,\n.dchat-preview-media-scroll {\n  display: flex;\n  flex: 1;\n  align-items: center;\n  justify-content: center;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px;\n  overflow: auto;\n}\n\n.dchat-preview-image-scroll > img,\n.dchat-preview-video {\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dchat-preview-audio {\n  width: min(100%, 420px);\n}\n\n.dchat-browser-toolbar {\n  padding-inline: 8px;\n}\n\n.dchat-browser-url {\n  flex: 1;\n  min-width: 0;\n}\n\n.dchat-browser-frame {\n  flex: 1;\n  width: 100%;\n  height: 100%;\n  border: 0;\n  background: #fff;\n}\n\n.dchat-native-terminal-host {\n  position: relative;\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  overflow: hidden;\n}\n\n.dchat-native-terminal-host > [data-sidebar-terminal] {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-document-html {\n  display: block;\n  flex: 1;\n  width: 100%;\n  min-height: 0;\n  border: 0;\n  background: white;\n}\n\n.dchat-document-pdf {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-document-zoom {\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  gap: 4px;\n  padding: 4px;\n  border-bottom: 1px solid var(--dsw-alias-border-l3);\n}\n\n.dchat-document-pdf-scroll {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  overflow: auto;\n  background: var(--dsw-alias-bg-module-platform);\n}\n\n.dchat-document-pdf-surface {\n  width: calc(var(--document-zoom-width) * var(--dchat-document-zoom));\n  --document-zoom-scale: var(--dchat-document-zoom);\n}\n\n.dchat-agy-sidebar-review {\n  flex: none;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 10px 12px 12px;\n  border-top: 1px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-specific-input-major, var(--dsw-alias-bg-module-platform));\n}\n\n.dchat-agy-sidebar-review-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 12px;\n}\n\n.dchat-agy-sidebar-review-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  color: var(--dsw-alias-label-secondary);\n  font-weight: 500;\n}\n\n.dchat-agy-sidebar-quote {\n  padding: 2px 6px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.dchat-agy-sidebar-quote:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-agy-sidebar-quote:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.dchat-agy-sidebar-input {\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 52px;\n  max-height: 130px;\n  padding: 7px 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-md, 10px);\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12.5px;\n  line-height: 1.45;\n  resize: vertical;\n}\n\n.dchat-agy-sidebar-input:focus {\n  outline: none;\n  border-color: var(--dsw-alias-state-business-primary, var(--dsw-alias-border-l1));\n}\n\n.dchat-agy-sidebar-review-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.dchat-agy-sidebar-note {\n  flex: 1 1 120px;\n  min-width: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11.5px;\n  line-height: 1.35;\n}\n\n.dchat-agy-sidebar-note[role='alert'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dchat-agy-sidebar-actions {\n  display: flex;\n  flex-shrink: 0;\n  align-items: center;\n  gap: 6px;\n  margin-left: auto;\n}\n\n.dchat-files-row[aria-current='location'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-state-business-primary);\n}\n";
 
 // index.jsx
-var import_jsx_runtime54 = require("react/jsx-runtime");
+var import_jsx_runtime55 = require("react/jsx-runtime");
 var panelId = "direct-chat";
 var forgeLocale = "direct-chat-forge";
 var inject = ["slots", "layout", "locale", "uiWorkspace", "workspaces", "contextMenus"];
 function apply(ctx) {
   const getModules = () => ctx.get?.("modules") ?? ctx.modules;
   const forgeT = ctx.locale.bind(forgeLocale);
-  const DocumentWorkspacePane = (props) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(DocumentModulesContext.Provider, { value: getModules, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(WorkspaceDiffPane, { ...props, forgeT }) });
+  const DocumentWorkspacePane = (props) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(DocumentModulesContext.Provider, { value: getModules, children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(WorkspaceDiffPane, { ...props, forgeT }) });
   const history = createSidebarHistory();
   const statusStore = createDirectStatusStore();
   const engineSource = createEngineCatalog();
   const queueDock = createQueueDockSource(ctx);
   const questionComposer = createQuestionComposerSource(ctx);
+  const utilitiesSlot = "conversation.session.header.utilities";
+  const bloomSwitcher = {
+    subscribe: (listener) => ctx.slots.subscribe(utilitiesSlot, listener),
+    getSnapshot: () => ctx.slots.entries(utilitiesSlot).find((entry) => entry.options.id === "dsh-bloom-theme.switcher")?.component ?? null
+  };
   const navigation = createNavigation(history.refresh);
   const archiveListeners = /* @__PURE__ */ new Set();
   let archiveSnapshot = null;
@@ -29509,6 +30375,8 @@ function apply(ctx) {
     }
   };
   const diffController = createWorkspaceDiffController();
+  const workspaceSidebar = createWorkspaceSidebar();
+  ctx.effect(workspaceSidebar.start, "direct-chat: retain sidebar terminals");
   const panelSource = {
     getSnapshot: () => ctx.layout.panelInfo.getSnapshot(),
     subscribe: (listener) => ctx.layout.panelInfo.subscribe(listener)
@@ -29633,11 +30501,12 @@ function apply(ctx) {
     sync();
     return ctx.layout.panelInfo.subscribe(sync);
   }, "direct-chat: close-native-rightbar");
-  const renderRightbar = (props) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+  const renderRightbar = (props) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
     DocumentWorkspacePane,
     {
       ...props,
       controller: diffController,
+      workspaceSidebar,
       contextMenus: ctx.contextMenus,
       panelSource,
       panelId,
@@ -29658,6 +30527,7 @@ function apply(ctx) {
       renderRightbar,
       queueDock,
       questionComposer,
+      bloomSwitcher,
       performanceSettings: ctx.get("configForms")?.get("ui-chat"),
       submissionSettings: ctx.get("configForms")?.get("ui-conversation")
     })
@@ -29666,7 +30536,7 @@ function apply(ctx) {
     name: "shell.overlay",
     id: "direct-chat-workspace-diff",
     locale: panelId,
-    inject: () => ({ controller: diffController, contextMenus: ctx.contextMenus, panelSource, panelId, terminalHost })
+    inject: () => ({ controller: diffController, workspaceSidebar, contextMenus: ctx.contextMenus, panelSource, panelId, terminalHost })
   }, DocumentWorkspacePane));
   ctx.slots.inject("settings.section", () => ctx.slots.register({
     name: "settings.section",
@@ -29682,7 +30552,7 @@ function apply(ctx) {
     locale: panelId,
     label: () => t("engineSettings.pluginLabel"),
     inject: () => ({ engineSource })
-  }, ({ view, ...props }) => view === "page" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(EngineSettings, { ...props }) : t("engineSettings.pluginSummary")));
+  }, ({ view, ...props }) => view === "page" ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(EngineSettings, { ...props }) : t("engineSettings.pluginSummary")));
   ctx.slots.inject("settings.section", () => ctx.slots.register({
     name: "settings.section",
     id: "archived-sessions",
@@ -29820,7 +30690,7 @@ function apply(ctx) {
     id: "direct-chat-native-logo",
     order: 100,
     locale: panelId
-  }, () => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-sidebar-native-logo", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives47.FishLogo, { size: 14 }) })));
+  }, () => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-sidebar-native-logo", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.FishLogo, { size: 14 }) })));
   ctx.slots.inject("shell.overlay", () => ctx.slots.register({
     name: "shell.overlay",
     id: "direct-chat-session-pet",
@@ -29843,7 +30713,7 @@ function NativeInputDockHero({ sessionId, useSessions, useWorkspaces, engineSour
     if (preferred) startDirect(preferred, workspacePath);
   }, [preferred, sessionId, workspacePath, startDirect]);
   if (!session?.blank) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
     EngineDropdown,
     {
       selected: null,

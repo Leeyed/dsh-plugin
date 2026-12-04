@@ -105,6 +105,11 @@
   flex: none;
 }
 
+/* The count extends past the button edge and must survive theme button masks. */
+:is(.dchat-pet-fab, .dchat-pet-header-btn):has(> .dchat-pet-badge) {
+  clip-path: none;
+}
+
 .dchat-pet-header-btn .dchat-pet-badge {
   position: absolute;
   top: 1px;
@@ -848,14 +853,6 @@
     min-height: 96px;
     max-height: 160px;
   }
-}
-
-.dchat-pet-elicit-check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--dsw-alias-label-primary);
 }
 
 .dchat-pet-elicit-input {

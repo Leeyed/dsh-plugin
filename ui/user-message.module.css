@@ -1,0 +1,7 @@
+.bubble {
+  padding: 10px 14px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-module-platform);
+  white-space: pre-wrap;
+  line-height: 1.65;
+}

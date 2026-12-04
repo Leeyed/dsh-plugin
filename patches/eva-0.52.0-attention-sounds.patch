@@ -1,0 +1,76 @@
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -2892,8 +2892,7 @@
+ 
+ 		/** 只订阅宿主状态，不回答审核、不创建会话，也不把历史回放当作任务完成。 */
+ 		function mountAttentionSounds(ctx, options) {
+-			const sessions = ctx.sessions, status = ctx.uiSession?.sessionStatus;
+-			if (typeof sessions?.list?.subscribe !== "function" || typeof status?.subscribe !== "function") return () => {};
++			let sessions, status;
+ 			let disposed = false, audio = null, active = null, generation = 0, deadline = null, blocked = false, previewId = 0;
+ 			let queue = [];
+ 			const bindings = new Map(), seenApprovals = new Set();
+@@ -2949,8 +2948,22 @@
+ 				if (kind === "approval") queue.unshift(item); else queue.push(item);
+ 				if (queue.length > 8) queue.pop(); pump(); return true;
+ 			};
++			const onDirectSound = event => {
++				const detail = event.detail;
++				if (event.defaultPrevented || detail?.source !== "direct-chat" || !["approval", "complete"].includes(detail.kind)) return;
++				const signal = detail.signal;
++				if (!signal || signal.aborted || typeof signal.addEventListener !== "function") return;
++				if (!enqueue(detail.kind, () => !signal.aborted)) return;
++				event.preventDefault();
++				signal.addEventListener("abort", () => {
++					if (disposed) return;
++					queue = queue.filter(fresh);
++					if (active && !fresh(active)) release();
++					pump();
++				}, { once: true });
++			};
+ 			const isPending = (id, key) => {
+-				const pending = status.getSnapshot().get(id)?.pendingInteraction;
++				const pending = status?.getSnapshot().get(id)?.pendingInteraction;
+ 				return pending?.kind === "approval" && pending.key === key && pending.answerable;
+ 			};
+ 			const scanApprovals = () => {
+@@ -3026,11 +3039,24 @@
+ 			});
+ 			observeBootHost();
+ 			document.addEventListener("pointerdown", onGesture, true); document.addEventListener("keydown", onGesture, true);
+-			const stopStatus = status.subscribe(scanApprovals), stopList = sessions.list.subscribe(scanSessions);
++			window.addEventListener("direct-chat:attention-sound", onDirectSound);
++			ctx.inject?.(["sessions", "uiSession"], scope => {
++				scope.effect(() => {
++					sessions = scope.sessions; status = scope.uiSession?.sessionStatus;
++					if (!sessions?.list?.subscribe || !status?.subscribe) return;
++					const stopStatus = status.subscribe(scanApprovals), stopList = sessions.list.subscribe(scanSessions);
++					scanSessions(); scanApprovals();
++					return () => {
++						stopStatus(); stopList();
++						for (const record of bindings.values()) record.stop();
++						bindings.clear(); seenApprovals.clear(); sessions = status = undefined;
++					};
++				}, "eva-magi: native attention sources");
++			});
+ 			previewAttentionRef = preview; refreshAttentionRef = refresh;
+-			scanSessions(); scanApprovals();
+ 			return () => {
+-				disposed = true; queue = []; release(); bootObserver.disconnect(); stopStatus(); stopList();
++				window.removeEventListener("direct-chat:attention-sound", onDirectSound);
++				disposed = true; queue = []; release(); bootObserver.disconnect();
+ 				for (const record of bindings.values()) record.stop(); bindings.clear(); seenApprovals.clear();
+ 				document.removeEventListener("pointerdown", onGesture, true); document.removeEventListener("keydown", onGesture, true);
+ 				if (audio) { audio.removeEventListener("ended", finish); audio.removeEventListener("error", finish); audio.remove(); }
+@@ -3614,10 +3640,8 @@
+ 
+ 			// 可选依赖：客户端 sessions 服务（TPS 波形要读它的 sessionStats 投影）。
+ 			// 同样用子作用域注入：服务缺失时皮肤照常工作，只是波形没有数据。
++			ctx.effect(() => whenBodyReady(() => mountAttentionSounds(ctx, options)), "eva-magi: role attention sounds");
+ 			if (typeof ctx.inject === "function") {
+-				ctx.inject(["sessions", "uiSession"], (scope) => {
+-					scope.effect(() => whenBodyReady(() => mountAttentionSounds(scope, options)), "eva-magi: role attention sounds");
+-				});
+ 				ctx.inject(["sessions"], (scope) => {
+ 					try {
+ 						sessionsRef = scope.sessions || null;

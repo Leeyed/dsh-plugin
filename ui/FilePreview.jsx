@@ -33,13 +33,16 @@ class PreviewErrorBoundary extends React.Component {
   }
 }
 
-export function WorkspaceFiles({ target, selected, controller, getTriggerProps, openIn, t }) {
+export function WorkspaceFiles({ target, selected, location, controller, getTriggerProps, openIn, t }) {
   const [revision, refresh] = useState(0)
   const [expanded, setExpanded] = useState(() => new Set())
+  useLayoutEffect(() => {
+    if (location) setExpanded(previous => new Set([...previous, ...location.folders]))
+  }, [location])
   const id = target?.id
   if (!id || !target.cwd) return <p className="dchat-preview-status" role="status">{t('files.noWorkspace')}</p>
   const files = {
-    id, revision, expanded, visible: !selected, t,
+    id, revision, expanded, location, visible: !selected, t,
     trigger(entry) {
       return getTriggerProps?.({ kind: workspaceEntryTarget, value: {
         sessionId: id, entry, absolutePath: entry.path ? resolveWorkspacePath(target.cwd, entry.path) : target.cwd, openIn,
@@ -78,6 +81,7 @@ export function WorkspaceFiles({ target, selected, controller, getTriggerProps, 
 
 function WorkspaceDirectory({ files, path }) {
   const { id, revision, expanded, visible, t } = files
+  const located = useRef(null)
   const [read, setRead] = useState(null)
   const result = read?.revision === revision ? read.value : null
   useEffect(() => {
@@ -99,16 +103,22 @@ function WorkspaceDirectory({ files, path }) {
     return () => request.abort()
   }, [id, path, revision, visible, result])
 
+  useLayoutEffect(() => {
+    if (visible && files.location && located.current) located.current.scrollIntoView({ block: 'nearest' })
+  }, [result, visible, files.location])
+
   if (!result) return <p className="dchat-files-note" role="status"><StateDot state="ongoing" />{t('files.loading')}</p>
   if (result.error) return <p className="dchat-files-note" role="alert">{t(result.error)}</p>
   if (!result.entries.length) return <p className="dchat-files-note" role="status">{t('files.empty')}</p>
   return <>
     <ul className="dchat-files-list">
       {result.entries.map(entry => {
-        const open = entry.directory && expanded.has(entry.path)
-        const activate = () => entry.directory ? files.toggle(entry.path) : files.open(entry.path)
+        const open = entry.directory && expanded.has(entry.path.replaceAll('\\', '/'))
+        const activate = () => entry.directory ? files.toggle(entry.path.replaceAll('\\', '/')) : files.open(entry.path)
         return <li key={entry.path} className="dchat-files-entry">
           <button type="button" className="dchat-files-row" title={entry.path}
+            ref={entry.path.replaceAll('\\', '/') === files.location?.path ? located : undefined}
+            aria-current={entry.path.replaceAll('\\', '/') === files.location?.path ? 'location' : undefined}
             aria-expanded={entry.directory ? open : undefined}
             {...files.trigger(entry)}
             onClick={activate}>

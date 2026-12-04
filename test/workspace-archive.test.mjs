@@ -71,7 +71,7 @@ test('workspace archive archives idle archivable sessions for the target cwd and
   await mkdir(join(temp, 'server'))
   await Promise.all([
     'index.mjs', 'engines/cli-admin.mjs',
-    'server/agy-session-history.mjs', 'server/account-usage-cache.mjs', 'server/tool-activity.mjs',
+    'server/agy-session-history.mjs', 'server/account-usage-cache.mjs', 'server/tool-activity.mjs', 'server/terminal-retention.mjs',
     'server/workspace-file.mjs', 'server/workspace-worktree.mjs', 'server/native-merge.mjs', 'server/workspace-diff.mjs', 'server/codex-commands.mjs',
   ].map(name => copyFile(new URL('../' + name, import.meta.url), join(temp, name))))
 

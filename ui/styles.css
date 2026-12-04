@@ -19,7 +19,7 @@
   margin: 0;
 }
 
-.dchat-header {
+.dchat > header[data-window-drag] {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -32,7 +32,7 @@
   border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
-html[data-platform='darwin'] .dchat-header {
+html[data-platform='darwin'] .dchat > header[data-window-drag] {
   -webkit-app-region: drag;
 }
 
@@ -47,7 +47,7 @@ html [data-sidebar-drawer] [data-global-panel]:has(.dchat-shell > .dchat) {
   padding-block-start: 0;
 }
 
-html [data-sidebar-drawer] .dchat-header {
+html [data-sidebar-drawer] .dchat > header[data-window-drag] {
   min-height: 50px;
   padding-block: 0;
   padding-inline-end: 12px;
@@ -61,12 +61,25 @@ html [data-sidebar-drawer] .dchat-title {
   overflow-y: auto;
 }
 
-.dchat[data-blank] .dchat-header {
+.dchat[data-blank] > header[data-window-drag] {
   z-index: 2;
   position: relative;
   height: 50px;
   box-sizing: border-box;
   border-bottom: 0;
+}
+
+.dchat > header > [data-conversation-header-leading] {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.dchat[data-blank] > header > [data-conversation-header-leading] {
+  margin-inline-start: auto;
+}
+
+.dchat[data-blank] > header > [data-conversation-header-leading] + :empty {
+  display: none;
 }
 
 .dchat-title {
@@ -407,11 +420,6 @@ html [data-sidebar-drawer] .dchat-title {
   box-sizing: border-box;
   align-self: flex-end;
   max-width: min(100%, 620px);
-  padding: 10px 14px;
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-module-platform);
-  white-space: pre-wrap;
-  line-height: 1.65;
 }
 
 .dchat-status,
@@ -637,17 +645,28 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 .dchat-composer {
-  position: relative;
   min-width: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-panel);
-  background: var(--dsw-specific-input-major);
-  box-shadow: var(--dsw-elevation-soft);
-  font-size: var(--dsh-content-font-size, 14px);
 }
 
 .dchat-composer:focus-within {
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+}
+
+/* The card owns draft focus; themes may paint a second ring with outline or shadow. */
+.dchat-composer-input-wrap > textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none;
+}
+
+.dchat-composer:has(.dchat-composer-input-wrap > textarea:focus-visible) {
+  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .dchat-composer:has(.dchat-composer-input-wrap > textarea:focus-visible) {
+    outline-color: Highlight;
+  }
 }
 
 .dchat-staged-commands {
@@ -1790,14 +1809,6 @@ html [data-sidebar-drawer] .dchat-title {
   cursor: not-allowed;
 }
 
-.dchat-elicitation-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
 .dchat-elicitation-input {
   box-sizing: border-box;
   width: 100%;
@@ -1888,7 +1899,7 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 @container (max-width: 560px) {
-  .dchat-header {
+  .dchat > header[data-window-drag] {
     gap: 6px;
     min-height: 42px;
     padding: 6px 10px;
@@ -2222,28 +2233,15 @@ body[data-ds-dark-theme] .dchat-agy-card {
 }
 
 .dchat-agy-review-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 16px 0;
+  margin: 10px 16px 0;
+  min-width: 0;
+  overflow-x: auto;
 }
 
-.dchat-agy-review-tab {
-  padding: 3px 10px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-pill, 999px);
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dchat-agy-review-tab[aria-selected='true'] {
-  border-color: var(--dsw-alias-state-business-primary, var(--dsw-alias-border-l1));
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-  font-weight: 500;
+.dchat-agy-review-tabs > [role="tablist"] {
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
 }
 
 .dchat-agy-review-summary {
@@ -2334,4 +2332,20 @@ body[data-ds-dark-theme] .dchat-agy-card {
   .dchat-agy-review-actions {
     margin-left: auto;
   }
+}
+
+/* Bloom infers an empty scroll body from the absence of a user bubble.
+   Assistant-only history and live tool output also occupy this region. */
+body[data-bloom-variant] .dchat .dchat-scroll-body:has([data-has-content])::before {
+  content: none;
+}
+
+/* Anchor the theme's negative-z backdrop to the active input region. */
+body[data-bloom-variant] .dchat-input-region[data-composer-seat] {
+  position: relative;
+  isolation: isolate;
+}
+
+html[data-eva-magi] .eva-corner-stack[style*="--dchat-eva-offset"] {
+  translate: 0 var(--dchat-eva-offset);
 }

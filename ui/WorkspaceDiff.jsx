@@ -20,7 +20,10 @@ import { GuideTitle } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/
 import { TerminalIcon } from '@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/TerminalIcon.tsx'
 import { WorkspaceFiles, filesCopy } from './FilePreview.jsx'
 import { ForgeChanges } from './ForgeChanges.jsx'
-import { workspaceSessionKey, workspaceTabMenuGroup } from './workspace-diff-view.mjs'
+import { workspaceFileLocation, workspaceSessionKey, workspaceTabMenuGroup } from './workspace-diff-view.mjs'
+import { createWorkspaceTabDetails, terminalsToRestore, workspaceTerminalIds } from './workspace-sidebar-storage.mjs'
+import { createPtyTerminalModel, createTerminal, createTerminalRetention, listTerminals, newTerminalIdentity, postTerminal } from './terminal-session.mjs'
+import { handleTerminalClipboardKeyDown } from './terminal-clipboard.mjs'
 
 export const workspaceDiffSlot = 'rightbar.direct-chat'
 
@@ -133,8 +136,54 @@ function workspaceTabTitle(kind, t, requested) {
   }
 }
 
+export function createWorkspaceSidebar() {
+  const dockStore = createSidebarRightStore(() => ({ kind: GUIDE_KIND, title: '' }))
+  const retention = createTerminalRetention()
+  const sessions = new Map()
+  return {
+    get(key, sessionId) {
+      let session = sessions.get(key)
+      if (!session) {
+        const scope = sessionId ? key : undefined
+        session = {
+          key, sessionId, dock: dockStore.create(scope), details: createWorkspaceTabDetails(scope),
+          closing: new Map(), creating: new Map(),
+        }
+        sessions.set(key, session)
+      }
+      return session
+    },
+    track(session) {
+      if (!session.sessionId || session.unsubscribe) return
+      const sync = () => {
+        const tabs = session.dock.getSnapshot().bySession[session.key]?.layout.tabs
+        if (tabs) session.details.prune(tabs)
+        const ids = []
+        for (const other of sessions.values()) {
+          if (other.sessionId === session.sessionId) {
+            ids.push(...workspaceTerminalIds(other.dock.getSnapshot().bySession[other.key]?.layout.tabs))
+          }
+        }
+        retention.set(session.sessionId, ids)
+      }
+      session.unsubscribe = session.dock.subscribe(sync)
+      sync()
+    },
+    start() {
+      retention.start()
+      return () => {
+        for (const session of sessions.values()) {
+          session.unsubscribe?.()
+          session.unsubscribe = undefined
+        }
+        retention.dispose()
+      }
+    },
+  }
+}
+
 export function WorkspaceDiffPane({
-  controller, layout, panelSource, panelId, width, viewportWidth, canShow, terminalHost, forgeT, t,
+  controller, workspaceSidebar, layout, panelSource, panelId, width, viewportWidth, canShow, terminalHost, forgeT, t,
   contextMenus, useContextMenu = noContextMenu,
 }) {
   const { open, view, file, target, layoutSeat } = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
@@ -142,45 +191,38 @@ export function WorkspaceDiffPane({
   const menuSource = contextMenus?.active ?? noMenuTarget
   const menuTarget = useSyncExternalStore(menuSource.subscribe, menuSource.getSnapshot)
   const { getTriggerProps } = useContextMenu()
-  const [dock] = useState(() => createSidebarRightStore(() => ({ kind: GUIDE_KIND, title: '' })).create())
+  const sessionKey = workspaceSessionKey(target)
+  const sessionId = target?.id
+  const sidebar = workspaceSidebar.get(sessionKey, sessionId)
+  const { dock, details, closing, creating } = sidebar
   const { bySession } = useSyncExternalStore(dock.subscribe, dock.getSnapshot)
-  const [tabDetails, setTabDetails] = useState({})
+  const tabDetails = useSyncExternalStore(details.subscribe, details.getSnapshot)
+  const [terminalError, setTerminalError] = useState(null)
   const [expanded, setExpanded] = useState(false)
   const previousView = useRef({})
   const titleId = useId()
   const fallback = layout === undefined
-  const shown = open && activePanelId === panelId && (fallback ? !layoutSeat : layoutSeat)
+  const activeSeat = activePanelId === panelId && (fallback ? !layoutSeat : layoutSeat)
+  const shown = open && activeSeat
   const autoFullscreen = !fallback && (!canShow || viewportWidth < 768)
   const fullscreen = !fallback && (expanded || autoFullscreen)
   const requestedFile = view === 'files' && target?.id === file?.id ? file?.requested : null
   const requestedPlan = view === 'plan' && target?.id === file?.id ? file?.requested : null
-  const sessionKey = workspaceSessionKey(target)
   const surface = bySession[sessionKey]
   const dockLayout = surface?.layout
   const actions = dock.actions
   const readSurface = useCallback(() => dock.getSnapshot().bySession[sessionKey], [dock, sessionKey])
 
   const updateTabDetails = useCallback((tabId, patch) => {
-    if (patch !== null && !readSurface()?.layout.tabs[tabId]) return
-    const key = JSON.stringify([sessionKey, tabId])
-    setTabDetails(current => {
-      if (patch === null) {
-        if (!(key in current)) return current
-        const next = { ...current }
-        delete next[key]
-        return next
-      }
-      const previous = current[key] ?? {}
-      if (Object.entries(patch).every(([name, value]) => previous[name] === value)) return current
-      return { ...current, [key]: { ...previous, ...patch } }
-    })
-  }, [sessionKey, readSurface])
+    if (readSurface()?.layout.tabs[tabId]) details.update(tabId, patch)
+  }, [details, readSurface])
 
-  const openTab = useCallback((kind, { paneId, replaceTab, requested, destination } = {}) => {
+  const openContent = useCallback((kind, { paneId, replaceTab, requested, destination, termId, title } = {}) => {
     const current = readSurface()?.layout
     if (!current) return
-    const pane = paneId ? getPane(current, paneId) : getPane(current, activeDockPaneId(current))
-    const dockPane = pane.host === 'dock' ? pane : getPane(current, activeDockPaneId(current))
+    const activePane = getPane(current, activeDockPaneId(current))
+    const pane = paneId && current.nodes[paneId]?.kind === 'pane' ? getPane(current, paneId) : activePane
+    const dockPane = pane.host === 'dock' ? pane : activePane
     const active = current.tabs[dockPane.activeTabId]
     const replace = replaceTab ?? (active?.kind === GUIDE_KIND ? active.id : undefined)
     let contentId = kind
@@ -191,21 +233,19 @@ export function WorkspaceDiffPane({
           ? 'attachment:' + requested.attachmentId
           : 'file:' + requested.path
     }
-    if (kind === 'terminal') {
-      contentId = 'terminal:' + (globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2))
-    }
+    if (kind === 'terminal') contentId = termId
     let openedTab
     actions.openContent(sessionKey, {
-      kind, contentId, title: workspaceTabTitle(kind, t, requested),
+      kind, contentId, title: title || workspaceTabTitle(kind, t, requested),
       paneId: dockPane.id, replaceTab: replace, destination,
-      revealIfOpened: kind !== 'browser' && kind !== 'terminal',
+      revealIfOpened: kind !== 'browser',
     }, tabId => { openedTab = tabId })
     if (requested && openedTab && (!destination || !current.tabs[openedTab])) {
       updateTabDetails(openedTab, { requested })
     }
     if (destination === 'float' && openedTab) {
       const floated = findTabPane(readSurface().layout, openedTab)
-      if (current.floats.includes(floated.id)) return
+      if (current.floats.includes(floated.id)) return openedTab
       const rect = floated.rect
       const width = Math.min(rect.width, window.innerWidth)
       const height = Math.min(rect.height, window.innerHeight)
@@ -215,7 +255,66 @@ export function WorkspaceDiffPane({
         actions.resizeFloat(sessionKey, floated.id, { x, y, width, height })
       }
     }
+    return openedTab
   }, [actions, sessionKey, readSurface, t, updateTabDetails])
+
+  const retireTerminal = useCallback(termId => {
+    const pending = closing.get(termId)
+    if (pending) return pending
+    const request = postTerminal(sessionId, { action: 'close', termId }).then(async response => {
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}))
+        throw new Error(result.error || `HTTP ${response.status}`)
+      }
+    }).finally(() => closing.delete(termId))
+    closing.set(termId, request)
+    return request
+  }, [closing, sessionId])
+
+  const openTab = useCallback((kind, options = {}) => {
+    if (kind !== 'terminal') return openContent(kind, options)
+    if (!sessionId) return
+    const request = options.replaceTab ?? options.paneId ?? ''
+    if (creating.has(request)) return
+    const termId = 'terminal:' + newTerminalIdentity()
+    creating.set(request, termId)
+    setTerminalError(null)
+    void createTerminal(sessionId, termId).then(async terminal => {
+      const replaced = readSurface()?.layout.tabs[options.replaceTab]
+      let replaceTab = options.replaceTab
+      if (replaced?.kind === 'terminal') {
+        try { await retireTerminal(replaced.contentId) } catch (error) {
+          setTerminalError({ sessionKey, message: error.message })
+          replaceTab = undefined
+        }
+      }
+      openContent('terminal', { ...options, replaceTab, termId, title: terminal?.title })
+    }).catch(error => {
+      setTerminalError({ sessionKey, message: error.message })
+    }).finally(() => creating.delete(request))
+  }, [creating, openContent, readSurface, retireTerminal, sessionId, sessionKey])
+
+  useEffect(() => {
+    if (!activeSeat || !sessionId) return
+    workspaceSidebar.track(sidebar)
+    const abort = new AbortController()
+    const remembered = workspaceTerminalIds(readSurface()?.layout.tabs)
+    if (remembered.length) controller.revealRestoredTerminals(sessionKey)
+    const alreadySeen = [...remembered, ...closing.keys(), ...creating.values()]
+    void listTerminals(sessionId, abort.signal).then(terminals => {
+      if (abort.signal.aborted || workspaceSessionKey(controller.getSnapshot().target) !== sessionKey) return
+      const previous = readSurface()?.layout
+      const restored = terminalsToRestore(terminals, previous?.tabs, [...alreadySeen, ...closing.keys(), ...creating.values()])
+      if (!restored.length) return
+      const activeTab = previous && getPane(previous, previous.activePaneId).activeTabId
+      actions.setExpanded(sessionKey, true)
+      for (const { id, title } of restored) openContent('terminal', { termId: id, title })
+      const updated = readSurface().layout
+      if (activeTab && updated.tabs[activeTab]) actions.focusTab(sessionKey, activeTab)
+      controller.revealRestoredTerminals(sessionKey)
+    }).catch(() => {})
+    return () => abort.abort()
+  }, [actions, activeSeat, closing, controller, creating, openContent, readSurface, sessionId, sessionKey, sidebar, workspaceSidebar])
 
   useLayoutEffect(() => {
     if (!shown) return
@@ -247,18 +346,19 @@ export function WorkspaceDiffPane({
     const current = readSurface()
     if (!current || !canCloseTab(current, tabId)) return
     const tab = current.layout.tabs[tabId]
-    actions.closeTab(sessionKey, tabId)
-    updateTabDetails(tabId, null)
-    if (tab.kind === 'terminal' && target?.id) {
-      void fetch('/api/direct-chat/sessions/' + encodeURIComponent(target.id) + '/terminal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ action: 'close', termId: tab.contentId }),
-      }).catch(() => {})
+    const remove = () => {
+      actions.closeTab(sessionKey, tabId)
+      if (!readSurface().layout.expanded && workspaceSessionKey(controller.getSnapshot().target) === sessionKey) {
+        controller.close()
+      }
     }
-    if (!readSurface().layout.expanded) controller.close()
-  }, [actions, controller, sessionKey, readSurface, target?.id, updateTabDetails])
+    if (tab.kind !== 'terminal') {
+      remove()
+      return
+    }
+    setTerminalError(null)
+    void retireTerminal(tab.contentId).then(remove, error => setTerminalError({ sessionKey, message: error.message }))
+  }, [actions, controller, sessionKey, readSurface, retireTerminal])
 
   useEffect(() => {
     if (!shown || !contextMenus) return
@@ -298,7 +398,6 @@ export function WorkspaceDiffPane({
 
   const panelRef = useRef(null)
   const [motion, setMotion] = useState(null)
-  const activeSeat = activePanelId === panelId && (fallback ? !layoutSeat : layoutSeat)
   const phase = motion?.key === sessionKey ? motion.phase : null
   useLayoutEffect(() => {
     if (!activeSeat || !dockLayout) return
@@ -323,7 +422,7 @@ export function WorkspaceDiffPane({
   }, [shown, phase, activeSeat])
   if (!activeSeat || !dockLayout || !phase) return null
   const close = controller.close
-  const detailsFor = tabId => tabDetails[JSON.stringify([sessionKey, tabId])] ?? {}
+  const detailsFor = tabId => tabDetails[tabId] ?? {}
   const duplicateTab = tabId => {
     const tab = dockLayout.tabs[tabId]
     if (!tab) return
@@ -345,7 +444,7 @@ export function WorkspaceDiffPane({
   }))
   const renderTabTitle = tab => {
     const details = detailsFor(tab.id)
-    const title = details.title || workspaceTabTitle(tab.kind, t, details.requested)
+    const title = details.title || (tab.kind === 'terminal' && tab.title) || workspaceTabTitle(tab.kind, t, details.requested)
     switch (tab.kind) {
       case GUIDE_KIND: return <GuideTitle useTabInfo={() => ({ tab: { title } })} />
       case 'files': return <><FileTypeIcon kind="folder" size={14} />{title}</>
@@ -364,13 +463,13 @@ export function WorkspaceDiffPane({
           close: () => {
             // A reveal in another pane leaves this pane usable when it only has the guide.
             const current = readSurface().layout
-            if (current.tabs[tab.id] && getPane(current, paneId).tabs.length > 1) closeTab(tab.id)
+            if (!creating.has(tab.id) && current.tabs[tab.id] && getPane(current, paneId).tabs.length > 1) closeTab(tab.id)
           },
         } } })} useGuideEntries={select => select(guideEntries)} useShortcuts={selectEmpty}
           useEntryPins={selectEmpty} useEntryActions={selectFalse}
           renderSlot={guideFallback} renderSlotChain={guideFallback} t={t} />
       case 'files':
-        return <WorkspaceFiles getTriggerProps={getTriggerProps} target={target} selected={null} controller={controller} t={t}
+        return <WorkspaceFiles location={details.location} getTriggerProps={getTriggerProps} target={target} selected={null} controller={controller} t={t}
           openIn={(path, destination) => {
             const current = controller.getSnapshot()
             if (current.open && workspaceSessionKey(current.target) === sessionKey) {
@@ -379,7 +478,20 @@ export function WorkspaceDiffPane({
           }} />
       case 'file':
         return details.requested && <WorkspaceFiles target={target} selected={details.requested}
-          controller={{ ...controller, browseFiles: () => openTab('files', { paneId }), closeIfOverlay: () => { if (fullscreen || fallback) close() } }} t={t} />
+          controller={{ ...controller, browseFiles: () => {
+            const current = readSurface()?.layout
+            if (!current?.tabs[tab.id]) return
+            const pane = getPane(current, paneId)
+            const existing = pane.tabs.find(id => current.tabs[id]?.kind === 'files')
+            let filesTab = existing
+            if (existing) actions.focusTab(sessionKey, existing)
+            else actions.openContent(sessionKey, {
+              kind: 'files', contentId: pageAddress('files'), title: t('files.title'), paneId,
+              replaceTab: pane.host === 'float' ? tab.id : undefined,
+            }, id => { filesTab = id })
+            if (filesTab) updateTabDetails(filesTab, { location: details.requested.attachmentId ? null
+              : workspaceFileLocation(target.cwd, details.requested.path) })
+          }, closeIfOverlay: () => { if (fullscreen || fallback) close() } }} t={t} />
       case 'plan':
         return details.requested && <PlanSidebarPreview plan={details.requested} target={target} controller={controller} t={t} />
       case 'changes':
@@ -391,7 +503,7 @@ export function WorkspaceDiffPane({
       case 'terminal':
         return <RightbarTerminal id={target?.id} termId={tab.contentId} initialCwd={target?.cwd} terminalHost={terminalHost}
           onTitle={title => updateTabDetails(tab.id, { title })}
-          onReplaceTerminal={() => openTab('terminal', { paneId })} t={t} />
+          onReplaceTerminal={() => openTab('terminal', { paneId, replaceTab: tab.id })} t={t} />
       case 'browser':
         return <RightbarBrowser tab={details} t={t} onNavigate={url => updateTabDetails(tab.id, { url })} />
       default:
@@ -415,6 +527,9 @@ export function WorkspaceDiffPane({
       close()
     }}>
     <h2 id={titleId} className="dchat-diff-visually-hidden">{t('files.sidebar')}</h2>
+    {terminalError?.sessionKey === sessionKey && <p className="dchat-preview-status" role="alert">
+      {t('guide.terminalFailed', { message: terminalError.message })}
+    </p>}
     <div className={panelStyles.panelBody}><DockLayout key={sessionKey} state={dockLayout}
       canSplit={dockPaneIds(dockLayout).length < 2} dropZones="horizontal" minPaneFraction={0.2}
       canAddTab={paneId => !getPane(dockLayout, paneId).tabs.some(id => dockLayout.tabs[id].kind === GUIDE_KIND)}
@@ -471,131 +586,12 @@ class TerminalErrorBoundary extends React.Component {
   }
 }
 
-function createPtyTerminalModel(sessionId, termId, initialCwd, onTitle) {
-  const listeners = new Set()
-  let revision = 0
-  let source = null
-  let state = {
-    phase: 'connecting',
-    writable: false,
-    environment: {
-      cwd: initialCwd || '~',
-      maxInputBytes: 65536,
-      maxCols: 500,
-      maxRows: 200,
-      scrollback: 1000,
-    },
-    info: undefined,
-    render: undefined,
-  }
-  const notify = next => {
-    state = next
-    for (const listener of listeners) listener()
-  }
-  const connect = () => {
-    if (!sessionId) return
-    source?.close()
-    notify({ ...state, phase: 'connecting', error: undefined })
-    const query = new URLSearchParams({
-      termId,
-      cols: String(state.info?.cols || 80),
-      rows: String(state.info?.rows || 24),
-    })
-    const es = new EventSource(`/api/direct-chat/sessions/${encodeURIComponent(sessionId)}/terminal?${query}`)
-    source = es
-    es.onmessage = ({ data }) => {
-      try {
-        const frame = JSON.parse(data)
-        if (frame.type === 'snapshot') {
-          if (frame.info?.title) onTitle?.(frame.info.title)
-          const nextInfo = frame.info ?? state.info ?? {
-            id: termId,
-            title: 'bash',
-            cwd: initialCwd || '~',
-            cols: 80,
-            rows: 24,
-            state: 'running',
-            exitCode: null,
-          }
-          notify({
-            ...state,
-            phase: 'connected',
-            writable: nextInfo.state === 'running',
-            environment: frame.environment ?? state.environment,
-            info: nextInfo,
-            render: {
-              revision: ++revision,
-              frame: { type: 'snapshot', screen: frame.screen || '', info: nextInfo },
-            },
-          })
-        } else if (frame.type === 'output') {
-          notify({
-            ...state,
-            phase: 'connected',
-            render: {
-              revision: ++revision,
-              frame: { type: 'output', data: frame.data || '' },
-            },
-          })
-        } else if (frame.type === 'state') {
-          if (frame.info?.title) onTitle?.(frame.info.title)
-          notify({
-            ...state,
-            info: frame.info ?? state.info,
-            writable: frame.info?.state === 'running',
-          })
-        }
-      } catch {}
-    }
-    es.onerror = () => {
-      if (source === es) {
-        es.close()
-        source = null
-        notify({ ...state, phase: 'disconnected', writable: false })
-      }
-    }
-  }
-  const post = payload => {
-    if (!sessionId) return
-    void fetch(`/api/direct-chat/sessions/${encodeURIComponent(sessionId)}/terminal`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ termId, ...payload }),
-    }).catch(() => {})
-  }
-  return {
-    getSnapshot: () => state,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    mount() {
-      connect()
-      return () => {
-        source?.close()
-        source = null
-      }
-    },
-    connect,
-    refresh: connect,
-    write(data) {
-      post({ action: 'write', data })
-    },
-    resize(cols, rows) {
-      if (state.info && (state.info.cols !== cols || state.info.rows !== rows)) {
-        state = { ...state, info: { ...state.info, cols, rows } }
-      }
-      post({ action: 'resize', cols, rows })
-    },
-    acknowledge() {},
-  }
-}
-
 function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onReplaceTerminal, t }) {
   const [NativeTerminalBody, setNativeTerminalBody] = useState(null)
   const [loadError, setLoadError] = useState('')
-  const model = useMemo(() => createPtyTerminalModel(id, termId, initialCwd, onTitle), [id, termId])
+  const terminalTitle = useRef(onTitle)
+  terminalTitle.current = onTitle
+  const model = useMemo(() => createPtyTerminalModel(id, termId, initialCwd, title => terminalTitle.current(title)), [id, termId, initialCwd])
 
   useEffect(() => {
     let active = true
@@ -644,9 +640,9 @@ function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onRep
       case 'connecting': return t('connecting')
       case 'disconnected': return t('disconnected')
       case 'reconnect':
-      case 'control':
       case 'retry': return t('reconnect')
-      case 'readonly': return t('session.readOnly')
+      case 'control': return t('guide.terminalControl')
+      case 'readonly': return t('guide.terminalReadOnly')
       case 'closed': return t('guide.terminalClosed')
       case 'exited': return t('guide.terminalExited', { code: String(params?.code ?? '—') })
       case 'failed': return t('guide.terminalFailed', { message: String(params?.message ?? '') })
@@ -660,7 +656,7 @@ function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onRep
   if (!NativeTerminalBody) {
     return <p className="dchat-preview-status" role="status"><StateDot state="ongoing" />{t('connecting')}</p>
   }
-  return <div className="dchat-files-pane dchat-native-terminal-host">
+  return <div className="dchat-files-pane dchat-native-terminal-host" onKeyDownCapture={handleTerminalClipboardKeyDown}>
     <TerminalErrorBoundary>
       <NativeTerminalBody
         useTabInfo={useTabInfo}
@@ -750,6 +746,8 @@ export const diffCopy = {
     'guide.terminalTabTitle': 'Terminal',
     'guide.terminalDesc': 'Run commands in the session workspace',
     'guide.terminalClosed': 'Terminal closed.',
+    'guide.terminalReadOnly': 'Another window controls this terminal.',
+    'guide.terminalControl': 'Take control',
     'guide.terminalExited': 'Process exited ({code})',
     'guide.terminalFailed': 'Terminal error: {message}',
     'guide.terminalMissing': 'This terminal no longer exists. Open a new terminal.',
@@ -766,6 +764,8 @@ export const diffCopy = {
     'guide.terminalTabTitle': '终端',
     'guide.terminalDesc': '在会话工作区运行命令',
     'guide.terminalClosed': '终端已关闭。',
+    'guide.terminalReadOnly': '此终端由另一窗口控制。',
+    'guide.terminalControl': '接管终端',
     'guide.terminalExited': '进程已退出（{code}）',
     'guide.terminalFailed': '终端错误：{message}',
     'guide.terminalMissing': '此终端已不存在，请新建终端。',

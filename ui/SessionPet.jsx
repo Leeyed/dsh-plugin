@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Button, FishLogo, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, FishLogo, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   buildElicitationContent, elicitationQuestions, engineLabel,
   resolvePreviewChoice, schemaContentToNativeQuestionAnswer, sessionAction,
 } from './chat-state.mjs'
 import { createNativeFailures, petMood, petTerminalKey } from './pet-failures.mjs'
+import { createAttentionSounds } from './attention-sounds.mjs'
 import { buildPetTaskEntries } from './pet-task-entries.mjs'
 import { EngineLogo } from './EngineHero.jsx'
 
@@ -96,6 +97,8 @@ function playAlertSound(kind, { force = false } = {}) {
   }
 }
 
+const directAttentionSounds = createAttentionSounds(window)
+
 const petAlertStore = {
   subscribe: listener => {
     petAlertListeners.add(listener)
@@ -137,21 +140,23 @@ const petAlertStore = {
         pruned = true
       }
     }
+    const directAlert = directAttentionSounds(tasks)
     if (!hydratedTasks) {
       for (const [k, v] of currentStates) prevTaskStates.set(k, v)
       hydratedTasks = true
       if (pruned) emitPetAlert()
       return
     }
-    let alertKind = null
+    let alertKind = directAlert
     for (const item of tasks) {
+      if (item.kind === 'direct') continue
       const prev = prevTaskStates.get(item.key)
       if (item.state === 'attention' && prev !== 'attention') {
         alertKind = 'attention'
         break
       }
       if (item.state === 'done' && prev === 'running') {
-        alertKind = 'done'
+        alertKind ??= 'done'
       }
     }
     prevTaskStates.clear()
@@ -335,11 +340,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         </button>
       })}
     </div>}
-    {q.kind === 'boolean' && <label className="dchat-pet-elicit-check">
-      <input type="checkbox" checked={Boolean(values[q.key])} disabled={submitting}
-        onChange={event => setField(q.key, event.target.checked)} />
-      <span>{q.title}</span>
-    </label>}
+    {q.kind === 'boolean' && <Checkbox label={q.title} checked={Boolean(values[q.key])} disabled={submitting}
+      onChange={checked => setField(q.key, checked)} />}
     {(q.kind === 'text' || q.kind === 'number') && <input
       type={q.secret ? 'password' : q.kind === 'number' ? 'number' : 'text'}
       step={q.integer ? '1' : 'any'}

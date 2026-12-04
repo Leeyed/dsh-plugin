@@ -11,15 +11,23 @@ import { stripVTControlCharacters } from 'node:util'
 let dshRequire
 function getDshRequire() {
   if (!dshRequire) {
-    try {
-      dshRequire = createRequire('/usr/lib/node_modules/@deepseek-ai/dsh/package.json')
-    } catch {
-      dshRequire = createRequire(import.meta.url)
+    const roots = [process.argv[1], import.meta.url, '/usr/lib/node_modules/@deepseek-ai/dsh/package.json']
+    for (const root of roots) {
+      if (!root) continue
+      try {
+        const candidate = createRequire(root)
+        candidate.resolve('@xterm/headless')
+        candidate.resolve('@xterm/addon-serialize')
+        dshRequire = candidate
+        break
+      } catch {}
     }
+    if (!dshRequire) throw new Error('DSH terminal runtime is unavailable')
   }
   return dshRequire
 }
 
+import { spawnTerminalProcess, TerminalRetention } from './server/terminal-retention.mjs'
 import { createAccountUsageCache, excludesSubscriptionQuota } from './server/account-usage-cache.mjs'
 import { agyDataDirectory, agyIdeDataDirectory, migrateAgySharedHistory } from './server/agy-session-history.mjs'
 import { claudeExternalAuthEnvKeys, spawnCli } from './engines/cli-admin.mjs'
@@ -43,7 +51,7 @@ import { nativeCatalog, nativeId, nativeUuid } from './server/native-history.mjs
 import { commandExecution, completeExecution, toolDiffs, toolErrorText, toolLocations, toolRead, toolSearch } from './server/tool-activity.mjs'
 
 export const name = 'direct-chat'
-export const inject = { webServer: true, connection: true }
+export const inject = { webServer: true, connection: true, subprocess: false }
 const base = '/api/direct-chat/sessions'
 const store = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'direct-chat')
 const reject = (status, message) => Object.assign(new Error(message), { status })
@@ -214,14 +222,15 @@ export function apply(ctx, config = {}) {
     const keys=new Set([...targets,...[...related].flatMap(s=>[s.record.id,changeKey(s.record)])])
     return {aliases,related,keys}
   }
-  function purgeDeleted(ids) {
+  async function purgeDeleted(ids) {
     for (const id of ids) {
       const s=sessions.get(id)
       if (s) {
         clearTimeout(s.idleTimer)
         clearTimeout(s.saveTimer)
         clearInterval(s.indexTimer)
-        for (const term of s.terminals?.values() ?? []) term.dispose()
+        await Promise.allSettled(s.terminalStarts?.values() ?? [])
+        await Promise.all(Array.from(s.terminals?.values() ?? [], term => term.retention.dispose()))
         sessions.delete(id)
         for (const res of s.clients) res.end()
       }
@@ -242,7 +251,7 @@ export function apply(ctx, config = {}) {
     if (deleting.has(id)) throw reject(409,'Session deletion in progress')
     if (deleted.has(id)) {
       const deletedIds=deleted.get(id)
-      purgeDeleted(deletedIds)
+      await purgeDeleted(deletedIds)
       return {deletedIds}
     }
     const native=await catalog.list(true)
@@ -279,7 +288,7 @@ export function apply(ctx, config = {}) {
         deletedIds.push(nativeKey,...aliases.filter(s=>s.record.remoteId===remoteId).map(s=>s.record.id).filter(alias=>alias!==nativeKey))
       }
       for (const removed of deletedIds) deleted.set(removed,deletedIds)
-      purgeDeleted(deletedIds)
+      await purgeDeleted(deletedIds)
       return {deletedIds}
     } finally {
       for (const key of keys) deleting.delete(key)
@@ -1501,7 +1510,7 @@ export function apply(ctx, config = {}) {
     s.idleTimer = setTimeout(() => {
       const adapter = s.adapter
       s.adapter = null
-      if (!s.terminals?.size && !s.record.queue.length && (s.importViewOnly || (s.draft && !s.record.messages.length))) sessions.delete(s.record.id)
+      if (!s.terminals?.size && !s.terminalStarts?.size && !s.record.queue.length && (s.importViewOnly || (s.draft && !s.record.messages.length))) sessions.delete(s.record.id)
       if (!adapter) return
       s.closing = Promise.resolve(adapter.close()).catch(() => {}).finally(() => { s.closing = null })
     }, 10 * 60_000).unref()
@@ -3396,11 +3405,11 @@ export function apply(ctx, config = {}) {
     if (action === 'terminal' && (req.method === 'GET' || req.method === 'POST')) {
       requirePresent(id, s.record)
       s.terminals ??= new Map()
-      const ensureTerminal = (termId, cols = 80, rows = 24) => {
-        let term = s.terminals.get(termId)
-        if (term) return term
+      if (req.method === 'GET' && url.searchParams.get('list') === '1') {
+        return json(res, 200, { terminals: Array.from(s.terminals.values()).filter(term => !term.retention.closed).map(term => term.info) })
+      }
+      const createTerminal = async (termId, cols = 80, rows = 24) => {
         const reqDsh = getDshRequire()
-        const pty = reqDsh('node-pty')
         const { Terminal } = reqDsh('@xterm/headless')
         const { SerializeAddon } = reqDsh('@xterm/addon-serialize')
         const startCwd = s.record.cwd && existsSync(s.record.cwd) ? s.record.cwd : homedir()
@@ -3408,27 +3417,35 @@ export function apply(ctx, config = {}) {
         const shellName = basename(shellPath)
         const validCols = Number.isSafeInteger(cols) && cols >= 2 && cols <= 500 ? cols : 80
         const validRows = Number.isSafeInteger(rows) && rows >= 1 && rows <= 200 ? rows : 24
-        const headless = new Terminal({ cols: validCols, rows: validRows, scrollback: 1000, allowProposedApi: true })
-        const serializer = new SerializeAddon()
-        headless.loadAddon(serializer)
-        const ptyProcess = pty.spawn(shellPath, [], {
-          name: 'xterm-256color',
-          cols: validCols,
-          rows: validRows,
-          cwd: startCwd,
-          env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        const ptyProcess = await spawnTerminalProcess(ctx, getDshRequire, {
+          shellPath, cwd: startCwd, cols: validCols, rows: validRows, signal: controller.signal,
         })
+        let headless, serializer
+        try {
+          controller.signal.throwIfAborted()
+          requirePresent(id, s.record)
+          if (s.closedTerminalIds?.has(termId)) throw reject(410, 'Terminal was closed')
+          headless = new Terminal({ cols: validCols, rows: validRows, scrollback: 1000, allowProposedApi: true })
+          serializer = new SerializeAddon()
+          headless.loadAddon(serializer)
+        } catch (error) {
+          await ptyProcess.terminate()
+          headless?.dispose()
+          throw error
+        }
         const clients = new Set()
         const broadcastTerm = frame => {
           const payload = `data: ${JSON.stringify(frame)}\n\n`
           for (const client of clients) client.write(payload)
         }
-        term = {
+        const term = {
+          holds: new Map(),
           id: termId,
           ptyProcess,
           headless,
           serializer,
           clients,
+          broadcastTerm,
           info: {
             id: termId,
             title: shellName,
@@ -3445,37 +3462,69 @@ export function apply(ctx, config = {}) {
             maxRows: 200,
             scrollback: 1000,
           },
-          dispose() {
-            s.terminals?.delete(termId)
-            try { ptyProcess.kill() } catch {}
-            try { headless.dispose() } catch {}
+        }
+        term.retention = new TerminalRetention({
+          inspect: ptyProcess.inspectActivity,
+          terminate: async () => {
+            await ptyProcess.terminate()
+            s.closedTerminalIds ??= new Set()
+            s.closedTerminalIds.add(termId)
+            s.terminals.delete(termId)
+            for (const hold of term.holds.values()) clearTimeout(hold.timer)
+            term.holds.clear()
+            broadcastTerm({ type: 'missing' })
             for (const client of clients) client.end()
             clients.clear()
+            headless.dispose()
+            if (!controller.signal.aborted) scheduleRelease(s)
           },
-        }
+          onError: () => ctx.logger?.warn?.('Direct Chat terminal cleanup failed'),
+        })
         ptyProcess.onData(data => {
           headless.write(data, () => {
             broadcastTerm({ type: 'output', data })
           })
         })
-        ptyProcess.onExit(({ exitCode }) => {
-          term.info = { ...term.info, state: 'exited', exitCode: typeof exitCode === 'number' ? exitCode : null }
+        ptyProcess.onExit(({ exitCode, error }) => {
+          term.info = { ...term.info, state: error ? 'failed' : 'exited', exitCode: typeof exitCode === 'number' ? exitCode : null }
           broadcastTerm({ type: 'state', info: term.info })
         })
         s.terminals.set(termId, term)
         return term
+      }
+      const ensureTerminal = async (termId, cols, rows) => {
+        const term = s.terminals.get(termId)
+        if (s.closedTerminalIds?.has(termId) || term?.retention.closed) throw reject(410, 'Terminal was closed')
+        if (term) return term
+        s.terminalStarts ??= new Map()
+        if (s.terminalStarts.has(termId)) return s.terminalStarts.get(termId)
+        const start = createTerminal(termId, cols, rows)
+        s.terminalStarts.set(termId, start)
+        try { return await start } finally { s.terminalStarts.delete(termId) }
       }
 
       if (req.method === 'GET') {
         const termId = url.searchParams.get('termId') || 'default'
         const cols = Number(url.searchParams.get('cols')) || 80
         const rows = Number(url.searchParams.get('rows')) || 24
-        const term = ensureTerminal(termId, cols, rows)
+        const term = url.searchParams.get('attach') === '1'
+          ? s.terminals.get(termId)
+          : await ensureTerminal(termId, cols, rows)
+        if (res.destroyed) return
         res.writeHead(200, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-store',
           'X-Accel-Buffering': 'no',
         })
+        const release = term?.retention.hold()
+        if (!release) {
+          res.write('data: {"type":"missing"}\n\n')
+          return res.end()
+        }
+        const attachmentId = url.searchParams.get('attachmentId') || undefined
+        term.controller = res
+        term.info = { ...term.info, controllerId: attachmentId }
+        term.broadcastTerm({ type: 'state', info: term.info })
         res.write(': connected\n\n')
         term.clients.add(res)
         res.write(`data: ${JSON.stringify({
@@ -3485,9 +3534,15 @@ export function apply(ctx, config = {}) {
           environment: term.environment,
         })}\n\n`)
         const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 20_000)
-        req.on('close', () => {
+        res.on('close', () => {
           clearInterval(heartbeat)
+          release()
           term.clients.delete(res)
+          if (term.controller === res) {
+            term.controller = undefined
+            term.info = { ...term.info, controllerId: undefined }
+            term.broadcastTerm({ type: 'state', info: term.info })
+          }
         })
         return
       }
@@ -3495,19 +3550,51 @@ export function apply(ctx, config = {}) {
       const payload = await body(req)
       requirePresent(id, s.record)
       const termId = typeof payload?.termId === 'string' && payload.termId ? payload.termId : 'default'
-      if (payload?.action === 'close') {
-        const term = s.terminals.get(termId)
-        if (term) {
-          term.dispose()
-          scheduleRelease(s)
+      if (payload?.action === 'retain') {
+        const { windowId, termIds } = payload
+        if (typeof windowId !== 'string' || !windowId || windowId.length > 128 || !Array.isArray(termIds)) {
+          throw reject(400, 'Invalid terminal hold')
         }
+        const wanted = new Set(termIds)
+        for (const term of s.terminals.values()) {
+          const old = term.holds.get(windowId)
+          if (old) clearTimeout(old.timer)
+          if (!wanted.has(term.id) || term.retention.closed) {
+            old?.release()
+            term.holds.delete(windowId)
+            continue
+          }
+          const release = old?.release ?? term.retention.hold()
+          if (!release) continue
+          const timer = setTimeout(() => {
+            term.holds.delete(windowId)
+            release()
+          }, 5 * 60_000).unref()
+          term.holds.set(windowId, { release, timer })
+        }
+        return json(res, 200, { ok: true })
+      }
+      if (payload?.action === 'create') {
+        const term = await ensureTerminal(termId, payload.cols, payload.rows)
+        return json(res, 200, { terminal: term.info })
+      }
+      if (payload?.action === 'close') {
+        s.closedTerminalIds ??= new Set()
+        s.closedTerminalIds.add(termId)
+        await s.terminalStarts?.get(termId)?.catch(() => {})
+        await s.terminals.get(termId)?.retention.close()
         return json(res, 200, { closed: true })
       }
       if (payload?.action !== 'write' && payload?.action !== 'resize') throw reject(400, 'Unsupported terminal action')
-      const term = s.terminals.get(termId) ?? ensureTerminal(termId, payload?.cols, payload?.rows)
+      const term = s.terminals.get(termId)
+      if (!term || term.retention.closed) throw reject(404, 'Terminal no longer exists')
+      if (!term.controller || (term.info.controllerId ?? undefined) !== payload.attachmentId) {
+        throw reject(409, 'Terminal input belongs to another connection')
+      }
       if (payload?.action === 'write') {
         if (typeof payload.data === 'string' && payload.data && term.info.state === 'running') {
-          term.ptyProcess.write(payload.data)
+          term.retention.invalidate()
+          await term.ptyProcess.write(payload.data)
         }
         return json(res, 200, { ok: true })
       }
@@ -3517,9 +3604,10 @@ export function apply(ctx, config = {}) {
         if (Number.isSafeInteger(cols) && cols >= 2 && cols <= 500 &&
             Number.isSafeInteger(rows) && rows >= 1 && rows <= 200 &&
             term.info.state === 'running') {
-          term.ptyProcess.resize(cols, rows)
+          await term.ptyProcess.resize(cols, rows)
           term.headless.resize(cols, rows)
           term.info = { ...term.info, cols, rows }
+          term.broadcastTerm({ type: 'state', info: term.info })
         }
         return json(res, 200, { ok: true })
       }
@@ -3719,18 +3807,18 @@ export function apply(ctx, config = {}) {
       loginJobs.clear()
       unregister()
       controller.abort()
+      const closingTerminals = []
       for (const s of sessions.values()) {
         for (const res of s.clients) res.end()
-        if (s.terminals) {
-          for (const term of s.terminals.values()) term.dispose()
-          s.terminals.clear()
-        }
+        for (const pending of s.terminalStarts?.values() ?? []) closingTerminals.push(pending.catch(() => {}))
+        for (const term of s.terminals?.values() ?? []) closingTerminals.push(term.retention.dispose())
         clearTimeout(s.idleTimer)
         clearTimeout(s.executionPreviewTimer)
         clearInterval(s.indexTimer)
         if (s.saveTimer) save(s)
         s.adapter?.close()
       }
+      return Promise.all(closingTerminals)
     }
   })
 }

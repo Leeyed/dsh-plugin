@@ -5,7 +5,7 @@ import { spreadsheetCopy } from './SpreadsheetPreview.jsx'
 import { ArchiveSettings, archiveSettingsCopy } from './ArchiveSettings.jsx'
 import { EngineSettings } from './EngineSettings.jsx'
 import { forgeCopy } from './ForgeChanges.jsx'
-import { WorkspaceDiffPane, diffCopy } from './WorkspaceDiff.jsx'
+import { WorkspaceDiffPane, createWorkspaceSidebar, diffCopy } from './WorkspaceDiff.jsx'
 import { createWorkspaceViewStore } from '@deepseek-ai/dsh-client-ui-workspace/src/client/stores.ts'
 import { createWorkspaceShortcutControls } from '@deepseek-ai/dsh-client-ui-workspace/src/client/shortcuts.ts'
 import { connectSidebarDirectoryFlow, sidebarDirectorySlot } from './sidebar-directory-flow.mjs'
@@ -51,6 +51,12 @@ export function apply(ctx) {
   const engineSource = createEngineCatalog()
   const queueDock = createQueueDockSource(ctx)
   const questionComposer = createQuestionComposerSource(ctx)
+  // Other utilities in this session-scoped slot act on the native DSH session.
+  const utilitiesSlot = 'conversation.session.header.utilities'
+  const bloomSwitcher = {
+    subscribe: listener => ctx.slots.subscribe(utilitiesSlot, listener),
+    getSnapshot: () => ctx.slots.entries(utilitiesSlot).find(entry => entry.options.id === 'dsh-bloom-theme.switcher')?.component ?? null,
+  }
   const navigation = createNavigation(history.refresh)
   const archiveListeners = new Set()
   let archiveSnapshot = null
@@ -66,6 +72,8 @@ export function apply(ctx) {
     },
   }
   const diffController = createWorkspaceDiffController()
+  const workspaceSidebar = createWorkspaceSidebar()
+  ctx.effect(workspaceSidebar.start, 'direct-chat: retain sidebar terminals')
   const panelSource = {
     getSnapshot: () => ctx.layout.panelInfo.getSnapshot(),
     subscribe: listener => ctx.layout.panelInfo.subscribe(listener),
@@ -165,17 +173,17 @@ export function apply(ctx) {
   }, 'direct-chat: close-native-rightbar')
 
   const renderRightbar = props => <DocumentWorkspacePane {...props}
-    controller={diffController} contextMenus={ctx.contextMenus} panelSource={panelSource} panelId={panelId} terminalHost={terminalHost} t={t} />
+    controller={diffController} workspaceSidebar={workspaceSidebar} contextMenus={ctx.contextMenus} panelSource={panelSource} panelId={panelId} terminalHost={terminalHost} t={t} />
 
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: panelId, locale: panelId,
-    inject: () => ({ ...sessionPetProps(), navigation, startNative, workspaceSource, diffController, renderRightbar, queueDock, questionComposer,
+    inject: () => ({ ...sessionPetProps(), navigation, startNative, workspaceSource, diffController, renderRightbar, queueDock, questionComposer, bloomSwitcher,
       performanceSettings: ctx.get('configForms')?.get('ui-chat'),
       submissionSettings: ctx.get('configForms')?.get('ui-conversation') }),
   }, DirectChat))
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'direct-chat-workspace-diff', locale: panelId,
-    inject: () => ({ controller: diffController, contextMenus: ctx.contextMenus, panelSource, panelId, terminalHost }),
+    inject: () => ({ controller: diffController, workspaceSidebar, contextMenus: ctx.contextMenus, panelSource, panelId, terminalHost }),
   }, DocumentWorkspacePane))
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'direct-cli-engines', order: 45, locale: panelId,

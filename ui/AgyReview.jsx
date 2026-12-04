@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   Button, FileTypeIcon, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
-  IconEditOutlineRegular, Modal, StateDot,
+  IconEditOutlineRegular, Modal, SegmentedTabs, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { artifactDisplay, formatAgyReviewQuote } from './agy-review.mjs'
 
@@ -39,6 +39,7 @@ const openedAgySidebarReviews = new Set()
 export function AgyPendingReviewCard({
   artifacts, sessionId, onOpen, autoOpen = false, onApprove, onSubmitFeedback, onDismiss, disabled, t,
 }) {
+  const tabsId = useId()
   const [selectedPath, setSelectedPath] = useState('')
   const [reviseOpen, setReviseOpen] = useState(false)
   const [feedback, setFeedback] = useState('')
@@ -124,26 +125,17 @@ export function AgyPendingReviewCard({
           </div>
 
           {artifacts.length > 1 && (
-            <div className="dchat-agy-review-tabs" role="tablist" aria-label={t('agy.reviewDocuments')}>
-              {artifacts.map(item => {
-                const selected = item.path === active.path
-                return (
-                  <button
-                    key={item.path}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    className="dchat-agy-review-tab"
-                    onClick={() => setSelectedPath(item.path)}
-                  >
-                    {item.name}
-                  </button>
-                )
-              })}
+            <div className="dchat-agy-review-tabs">
+              <SegmentedTabs label={t('agy.reviewDocuments')} value={active.path} onChange={setSelectedPath}
+                items={artifacts.map((item, index) => ({
+                  value: item.path, label: item.name, id: tabsId + '-tab-' + index, panelId: tabsId + '-panel',
+                }))} />
             </div>
           )}
 
-          <div className="dchat-agy-review-summary">
+          <div className="dchat-agy-review-summary" id={tabsId + '-panel'}
+            role={artifacts.length > 1 ? 'tabpanel' : undefined}
+            aria-labelledby={artifacts.length > 1 ? tabsId + '-tab-' + artifacts.indexOf(active) : undefined}>
             <div className="dchat-agy-review-title-row">
               <h4 className="dchat-agy-review-title">{info.title}</h4>
               {info.title !== active.name && <span className="dchat-agy-review-file">{active.name}</span>}

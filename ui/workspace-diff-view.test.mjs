@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appendReviewQuote, createWorkspaceDiffController, workspaceSessionKey, workspaceTabMenuGroup } from './workspace-diff-view.mjs'
+import { workspaceFileLocation, appendReviewQuote, createWorkspaceDiffController, workspaceSessionKey, workspaceTabMenuGroup } from './workspace-diff-view.mjs'
 
-test('the open comparison follows the selected session and ignores a stale target release', () => {
+test('an unopened session starts closed and ignores a stale target release', () => {
   const diff = createWorkspaceDiffController()
   const first = { id: 'fixture-1', cwd: '/first' }
   const second = { id: 'fixture-2', cwd: '/second' }
@@ -10,9 +10,9 @@ test('the open comparison follows the selected session and ignores a stale targe
   diff.toggle()
   const releaseSecond = diff.bindTarget(second)
   releaseFirst()
-  assert.deepEqual(diff.getSnapshot(), { open: true, view: 'changes', target: second, file: null, layoutSeat: false })
+  assert.deepEqual(diff.getSnapshot(), { open: false, view: 'changes', target: second, file: null, layoutSeat: false })
   releaseSecond()
-  assert.deepEqual(diff.getSnapshot(), { open: true, view: 'changes', target: null, file: null, layoutSeat: false })
+  assert.deepEqual(diff.getSnapshot(), { open: false, view: 'changes', target: null, file: null, layoutSeat: false })
   diff.close()
   assert.deepEqual(diff.getSnapshot(), { open: false, view: 'changes', target: null, file: null, layoutSeat: false })
 })
@@ -105,4 +105,63 @@ test('plan previews open the right sidebar for the bound session and ignore blan
     ...target,
     requested: { planKey: 'plan-1', title: 'Rollout Plan', markdown: '# Step 1\n\n- Go' },
   })
+})
+
+test('terminal recovery opens only the active session and honors a saved sidebar hide', () => {
+  const data = new Map()
+  const storage = () => ({
+    getItem: key => data.get(key),
+    setItem: (key, value) => data.set(key, value),
+  })
+  const first = { id: 'first', cwd: '/first' }
+  const second = { id: 'second', cwd: '/second' }
+  const firstKey = workspaceSessionKey(first)
+  const secondKey = workspaceSessionKey(second)
+  const panel = createWorkspaceDiffController(storage)
+  panel.bindTarget(first)
+  panel.revealRestoredTerminals(secondKey)
+  assert.equal(panel.getSnapshot().open, false)
+
+  panel.revealRestoredTerminals(firstKey)
+  assert.equal(panel.getSnapshot().open, true)
+  panel.bindTarget(second)
+  assert.equal(panel.getSnapshot().open, false)
+  panel.bindTarget(first)
+  assert.equal(panel.getSnapshot().open, true)
+
+  panel.close()
+  const reloaded = createWorkspaceDiffController(storage)
+  reloaded.bindTarget(first)
+  reloaded.revealRestoredTerminals(firstKey)
+  assert.equal(reloaded.getSnapshot().open, false)
+  reloaded.bindTarget({ ...first, cwd: '/other' })
+  reloaded.revealRestoredTerminals(workspaceSessionKey(reloaded.getSnapshot().target))
+  assert.equal(reloaded.getSnapshot().open, true)
+})
+
+test('switching before session metadata arrives restores only the destination sidebar', () => {
+  const panel = createWorkspaceDiffController()
+  const first = { id: 'a', cwd: '/repo' }
+  const second = { id: 'b', cwd: '/repo' }
+  panel.bindTarget(first)
+  panel.openGuide()
+  panel.bindTarget(second)
+  panel.toggleFiles()
+  const release = panel.bindTarget(first)
+  assert.equal(panel.getSnapshot().view, 'guide')
+  release()
+  panel.bindTarget(null)
+  assert.equal(panel.getSnapshot().open, false)
+  assert.equal(panel.knownCwd(second.id), second.cwd)
+  panel.bindTarget(second)
+  assert.equal(panel.getSnapshot().open, true)
+  assert.equal(panel.getSnapshot().view, 'files')
+})
+
+test('locating a preview expands only folders inside the session workspace', () => {
+  assert.deepEqual(workspaceFileLocation('/repo', '/repo/src/ui/view.js'), { path: 'src/ui/view.js', folders: ['src', 'src/ui'] })
+  assert.deepEqual(workspaceFileLocation('C:/repo', 'C:\\repo\\src\\a.txt'), { path: 'src/a.txt', folders: ['src'] })
+  assert.deepEqual(workspaceFileLocation('/repo', './readme.md'), { path: 'readme.md', folders: [] })
+  assert.equal(workspaceFileLocation('/repo', '/repo-other/file'), null)
+  assert.equal(workspaceFileLocation('/repo', '../other/file'), null)
 })

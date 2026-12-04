@@ -231,3 +231,8 @@
 .dchat-sidebar-refresh[data-error] {
   color: var(--dsw-alias-state-error-primary);
 }
+
+/* Night City paints these buttons yellow, then also paints every sidebar SVG yellow. */
+body:has(#cp2077-deck) [class*='sidebarCol'] button:is([class*='newSession'], [class*='add']) svg {
+  color: inherit;
+}
