@@ -23,7 +23,7 @@
 
 在「管理连接源」中可按引擎设置默认 DSH 提供商、停用连接源，或按提供商配置路由策略：**自动**（优先走 CLI 原生协议，失败时回退到 DSH 转换）、**直连**（强制原生协议，支持填写自定义 `baseUrl`）或**转换**（强制走 DSH 兼容适配器）；Claude Code 在非转换模式下还支持切换默认 / Bearer 鉴权方式。新会话沿用该提供商保存的模型、推理等级和适用的标题模型。经 DSH 适配器转换的请求会标记「兼容模式」，展开用户消息的「请求路由」可查看实际使用的提供商、模型和错误状态。DeepSeek 官方 API Key 账户可以在用量面板查看余额。
 
-pi-ai 账户优先使用配置或已安装模型目录声明的协议。选择可识别的 API Key 账户和模型后，Direct Chat 自动检查同源的其他协议端点，验证成功后使用直连；未能确认时使用 DSH 转换。
+pi-ai 账户优先使用配置或已安装模型目录声明的协议。选择可识别的 API Key 账户和模型后，Direct Chat 自动检查同源的其他协议端点，验证成功后使用直连；未能确认时使用 DSH 转换。对于 `opencode`、`opencode-go` 等多协议网关，会自动从已安装目录按引擎推导原生协议端点并附带 `x-opencode-session` 请求头，若上游模型拒绝原生路由（如返回 403/404）则自动回退到 DSH 兼容转换。
 
 如果服务商使用特殊路径，可在 Direct Chat 的 `nativeEndpoints` 中指定 SDK 基址。不同 HTTPS 域名共用同一凭据时，在该条目中将 `credentialOrigin` 设为原账户的精确源，例如 `https://gateway.example`。自动发现不会向其他域名转发凭据。Messages 基址后会追加 `/v1/messages`，Responses 基址后会追加 `/responses`。AGY 的 `google-generative-ai` 使用 Gemini SDK 基址（包含 API 版本，例如 `https://generativelanguage.googleapis.com/v1beta`）。省略 `models` 表示该协议适用于此路由的所有兼容模型。多条配置匹配同一个模型和协议时，最后一条生效。修改后重载插件。
 
