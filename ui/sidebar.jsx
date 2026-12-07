@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import {
   Button, FishLogo, HoverCard, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular,
   IconEditOutlineRegular, IconEllipsisOutlineRegular, IconNewChatOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
-  IconProjectAddOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular, IconUnarchiveOutlineRegular, IconUsersOutlineRegular,
+  IconProjectAddOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular, IconTrashOutlineRegular, IconUnarchiveOutlineRegular, IconUsersOutlineRegular,
   Menu, Modal, StateDot, Toast, Tooltip, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { archiveWorkspace, deleteSession, engineLabel, sessionAction } from './chat-state.mjs'
@@ -161,7 +161,7 @@ export function SidebarSessions({ placement, history, t }) {
 const emptyStatusSnapshot = { list: [], byId: new Map() }
 const fallbackStatusStore = { getSnapshot: () => emptyStatusSnapshot, subscribe: () => () => {} }
 
-export function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, startDirect, startNative, usePanelInfo, panelId, engineSource, registerWorkspace, archiveRequest, t }) {
+export function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, startDirect, startNative, requestHandoff, usePanelInfo, panelId, engineSource, registerWorkspace, archiveRequest, t }) {
   const { byCwd } = useSyncExternalStore(history.subscribe, history.getSnapshot)
   const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
   const [agent, setAgent] = useState('all')
@@ -208,6 +208,10 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
     void history.refresh()
     report(t('sidebar.deleted'), true)
   }
+  const directDraft = active && !target.id && target.engine && target.cwd
+    && (agent === 'all' || agent === 'engine:' + target.engine)
+    ? { key: target.key || 'draft', engine: target.engine, cwd: target.cwd, title: t('new') }
+    : null
   const extension = {
     agent,
     directOnly,
@@ -223,18 +227,21 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
         return { id: 'agent:engine:' + id, label, icon: <EngineLogo engine={id} label={label} icon={engine?.meta?.icon} size={16} /> }
       }),
     ],
-    activeId: active && target.id ? `direct-chat:session:${target.id}` : undefined,
+    activeId: active ? (target.id ? `direct-chat:session:${target.id}` : (directDraft ? `direct-chat:draft:${directDraft.key}` : undefined)) : undefined,
     groups: (groups, workspaces, expandedGroups, filter, orderBy) => {
       const nativeGroups = directOnly
         ? groups.filter(group => group.workspaceId !== undefined).map(group => ({ ...group, sessions: [], foldedMembers: [], sessionCount: 0, latestSessionUpdate: 0, containsCurrent: false }))
         : groups
-      const projected = projectSidebarGroups(nativeGroups, workspaces, expandedGroups, expanded, filteredCwds, filter, t('cwd.default'), active, orderBy)
+      const projected = projectSidebarGroups(nativeGroups, workspaces, expandedGroups, expanded, filteredCwds, filter, t('cwd.default'), active, orderBy, directDraft)
       const directStates = directWorkspaceStates(statusSnapshot.list, byCwd, agent, filter, active ? target.id : undefined)
       return projected.map(group => paintSidebarGroup(group, failures, directStates, t('sidebar.status.error')))
     },
     flat: (rows, filter, query = '') => mergeSidebarRows(directOnly ? [] : paintNativeRows(hideNativeDraft(rows, active), failures, t('sidebar.status.error')),
-      [...filteredCwds.values()].flat().filter(row => sidebarRowVisible(row, filter) &&
-        (!query || [row.title, row.cwd, row.id].some(value => value?.toLowerCase().includes(query.toLowerCase()))))),
+      [
+        ...(directDraft && filter !== 'only' && !query ? [{ id: directDraft.key, engine: directDraft.engine, cwd: directDraft.cwd, title: directDraft.title, blank: true, updatedAt: 0 }] : []),
+        ...[...filteredCwds.values()].flat().filter(row => sidebarRowVisible(row, filter) &&
+          (!query || [row.title, row.cwd, row.id].some(value => value?.toLowerCase().includes(query.toLowerCase())))),
+      ]),
     expandGroup(key, open) {
       if (!isVirtualGroup(key)) return false
       setExpanded(current => {
@@ -246,13 +253,22 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
       return true
     },
     renderRow: (node, css, compactTime, formatTime) => {
+      if (node.blank) {
+        return <div key={node.id} role="treeitem" tabIndex={0} data-row-key={`session:${node.id}`} data-direct-row=""
+          className={[css.sessionRow, css.selected].filter(Boolean).join(' ')} aria-selected={true}>
+          <span className={`${css.slot} dchat-sidebar-slot`} aria-hidden="true">
+            <EngineLogo engine={node.directChat.engine} label={engineLabel(engines, node.directChat.engine)} size={14} />
+          </span>
+          <span className={css.title}>{node.directChat.title || t('new')}</span>
+        </div>
+      }
       const isRowActive = active && node.directChat.id === target.id
       const live = !node.archived ? statusSnapshot.byId.get(node.directChat.id) : undefined
       const liveState = (live?.state === 'done' || live?.state === 'error') && isRowActive ? undefined : live?.state
       return <ExternalSessionRow key={node.id}
         node={node} css={css} label={engineLabel(engines, node.directChat.engine)} compactTime={compactTime} formatTime={formatTime}
         active={isRowActive} liveState={liveState} openDirect={openDirect} updateSession={updateSession}
-        rename={setRenameTarget} confirmDelete={setDeleteTarget} copy={copy} report={report} t={t} />
+        handoff={requestHandoff} rename={setRenameTarget} confirmDelete={setDeleteTarget} copy={copy} report={report} t={t} />
     },
     renderFolderActions: (group, css, setGroupExpanded) => {
       if (group.directCwd === undefined) return null
@@ -268,8 +284,8 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
       }
       const startNativeInFolder = async () => {
         try {
-          navigation.selectNative()
           await startNative?.(undefined, group.directCwd)
+          navigation.selectNative()
         } catch (error) {
           report(error?.message || t('sidebar.newSessionFailed'), false)
         }
@@ -483,7 +499,7 @@ function QuickAction({ css, label, Icon, disabled, onClick, pinned = false }) {
   </Tooltip>
 }
 
-function ExternalSessionRow({ node, css, label, compactTime, formatTime, active, liveState, openDirect, updateSession, rename, confirmDelete, copy, report, t }) {
+function ExternalSessionRow({ node, css, label, compactTime, formatTime, active, liveState, openDirect, updateSession, handoff, rename, confirmDelete, copy, report, t }) {
   const row = node.directChat
   const [open, setOpen] = useState(false)
   const [point, setPoint] = useState(null)
@@ -517,6 +533,9 @@ function ExternalSessionRow({ node, css, label, compactTime, formatTime, active,
     { id: 'rename', label: t(row.renameMode === 'local' ? 'sidebar.localRename' : 'sidebar.rename'), icon: icon(IconEditOutlineRegular), disabled: pending || !canRename },
     { id: 'fork', label: t('sidebar.fork'), icon: icon(IconBranchOutlineRegular), disabled: pending || !canFork },
     ...(!canFork ? [{ type: 'label', id: 'fork-unavailable', text: forkReason }] : []),
+    ...(handoff && !node.archived && !row.isChild ? [
+      { id: 'handoff', label: t('handoff.menuTitle'), icon: icon(IconRightUpOutlineRegular), disabled: pending },
+    ] : []),
     { type: 'separator', id: 'copy-separator' },
     { id: 'id', label: t('sidebar.copyId'), icon: icon(IconCopyOutlineRegular) },
     ...(row.cwd ? [{ id: 'path', label: t('sidebar.copyPath'), icon: icon(IconCopyOutlineRegular) }] : []),
@@ -545,6 +564,12 @@ function ExternalSessionRow({ node, css, label, compactTime, formatTime, active,
     if (id === 'id' || id === 'path') return copy(id === 'id' ? row.id : row.cwd)
     if (pending) return
     if (id === 'rename' && canRename) rename(row)
+    else if (id === 'handoff' && handoff && !node.archived) handoff({
+      sourceEngine: row.engine,
+      sourceSessionId: row.id,
+      sourceTitle: title,
+      cwd: row.cwd,
+    })
     else if (id === 'delete' && canDelete) confirmDelete(row)
     else if (id === 'archive') await mutate('archive', { archived: !node.archived },
       node.archived ? 'sidebar.restored' : (isLocalArchive ? 'sidebar.archivedLocal' : 'sidebar.archived'))

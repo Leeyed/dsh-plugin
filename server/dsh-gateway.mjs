@@ -22,6 +22,7 @@ const successfulProbeTtl = 30 * 60 * 1000
 const unsuccessfulProbeTtl = 30 * 60 * 1000
 const originMissThreshold = 2
 const lazyFallbackStatuses = new Set([404, 405, 501])
+const lazyFallbackWithForbiddenStatuses = new Set([403, 404, 405, 501])
 const claudeImageMimeTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 
 function fail(res, status, message) {
@@ -676,10 +677,10 @@ export function createDshGateway(ctx, onChange, onDispatch, nativeEndpoints, get
         })
         const lazy = Boolean(route.lazyFallback && !auxiliaryPath)
         if (!lazy) reportDispatch('direct')
-        const outcome = await forwardNativeDshRequest(ctx,req,res,{route,engine,model,auxiliaryPath,reasoningEffort,
+        const outcome = await forwardNativeDshRequest(ctx,req,res,{route,engine,model,sessionId,auxiliaryPath,reasoningEffort,
           defaultEffort:entry?.defaultEffort,signal:requestSignal,parsedBody,dispatch,
           thinkingConfig:engine==='agy' ? nativeAgyThinkingConfig(route,model,reasoningEffort) : undefined,
-          ...(lazy ? {fallbackStatuses:lazyFallbackStatuses,onCommit:()=>reportDispatch('direct')} : {})})
+          ...(lazy ? {fallbackStatuses:route.fallbackOnForbidden ? lazyFallbackWithForbiddenStatuses : lazyFallbackStatuses,onCommit:()=>reportDispatch('direct')} : {})})
         if (!outcome?.fallbackStatus) return
         if (current.id) cacheProbe(current.id,engine,provider,{expiresAt:Date.now()+unsuccessfulProbeTtl})
         parsedBody = outcome.body

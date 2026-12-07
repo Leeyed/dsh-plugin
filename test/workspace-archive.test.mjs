@@ -81,6 +81,7 @@ test('workspace archive archives idle archivable sessions for the target cwd and
   await Promise.all([
     'index.mjs', 'engines/cli-admin.mjs',
     'server/agy-session-history.mjs', 'server/account-usage-cache.mjs', 'server/tool-activity.mjs', 'server/terminal-retention.mjs',
+    'server/handoff.mjs', 'server/handoff-summary.mjs',
     'server/dsh-gateway.mjs', 'server/dsh-native-route.mjs', 'server/dsh-explicit-routes.mjs', 'server/dsh-protocol-discovery.mjs', 'server/agy-title-route.mjs','server/codex-dsh-responses.mjs','server/agy-dsh-gemini.mjs', 'server/claude-dsh-messages.mjs',
     'server/workspace-file.mjs', 'server/workspace-worktree.mjs', 'server/native-merge.mjs', 'server/workspace-diff.mjs', 'server/codex-commands.mjs',
   ].map(name => copyFile(new URL('../' + name, import.meta.url), join(temp, name))))
@@ -219,6 +220,7 @@ test('engines with localArchive archive and restore locally in DSH without touch
   await Promise.all([
     'index.mjs', 'engines/cli-admin.mjs',
     'server/agy-session-history.mjs', 'server/account-usage-cache.mjs', 'server/tool-activity.mjs', 'server/terminal-retention.mjs',
+    'server/handoff.mjs', 'server/handoff-summary.mjs',
     'server/dsh-gateway.mjs', 'server/dsh-native-route.mjs', 'server/dsh-explicit-routes.mjs', 'server/dsh-protocol-discovery.mjs', 'server/agy-title-route.mjs', 'server/codex-dsh-responses.mjs', 'server/agy-dsh-gemini.mjs', 'server/claude-dsh-messages.mjs',
     'server/workspace-file.mjs', 'server/workspace-worktree.mjs', 'server/native-merge.mjs', 'server/workspace-diff.mjs', 'server/codex-commands.mjs',
   ].map(name => copyFile(new URL('../' + name, import.meta.url), join(temp, name))))

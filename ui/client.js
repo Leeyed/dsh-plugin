@@ -60,8 +60,8 @@ __export(index_exports, {
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
-var import_react50 = require("react");
-var import_dsh_client_ui_primitives47 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react51 = require("react");
+var import_dsh_client_ui_primitives48 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // DocumentPreview.jsx
 var import_react = require("react");
@@ -1073,19 +1073,77 @@ function fromNativeQuestionAnswer(questions, answer) {
   }
   return content;
 }
+function stripClientHandoffEnvelope(text) {
+  if (typeof text !== "string") return "";
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith("<conversation_handoff>")) return text;
+  const endIdx = trimmed.indexOf("</conversation_handoff>");
+  if (endIdx < 0) return text;
+  return trimmed.slice(endIdx + "</conversation_handoff>".length).replace(/^\s+/, "");
+}
+async function handoffJson(url, payload, signal) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(payload),
+    ...signal ? { signal } : {}
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || data.message || `Request failed (${response.status})`);
+    error.status = response.status;
+    if (typeof data.code === "string") error.code = data.code;
+    throw error;
+  }
+  return data;
+}
+function previewHandoff(payload, signal) {
+  return handoffJson("/api/direct-chat/handoff/preview", payload, signal);
+}
+function createHandoff(payload, signal) {
+  return handoffJson("/api/direct-chat/handoff/create", payload, signal);
+}
+function attachNativeHandoff(payload, signal) {
+  return handoffJson("/api/direct-chat/handoff/native/attach", payload, signal);
+}
+function clearNativeHandoff(sessionId) {
+  return handoffJson("/api/direct-chat/handoff/native/clear", { sessionId });
+}
+function clearDirectHandoff(sessionId) {
+  return handoffJson(`${sessionsUrl}/${encodeURIComponent(sessionId)}/clear-handoff`, {});
+}
+async function getHandoffContext(handoffId, signal) {
+  const response = await fetch(`/api/direct-chat/handoff/context/${encodeURIComponent(handoffId)}`, {
+    credentials: "same-origin",
+    ...signal ? { signal } : {}
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || data.message || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
 function createDirectStatusStore() {
   const listeners = /* @__PURE__ */ new Set();
   let completedSeq = 0;
-  let snapshot = { list: [], byId: /* @__PURE__ */ new Map(), lastCompleted: null };
+  let snapshot = { list: [], byId: /* @__PURE__ */ new Map(), lastCompleted: null, nativeHandoffs: { pending: {}, links: {} } };
   let source2 = null;
   let retryTimer = null;
-  const publish = (list, completed) => {
-    const rows = Array.isArray(list) ? list : [];
+  const publish = (list, completed, nativeHandoffs) => {
+    const rows = Array.isArray(list) ? list : snapshot.list;
     const lastCompleted = completed?.id ? { id: completed.id, at: completed.at || 0, seq: ++completedSeq } : snapshot.lastCompleted;
+    const nextNative = nativeHandoffs && typeof nativeHandoffs === "object" ? {
+      pending: nativeHandoffs.pending && typeof nativeHandoffs.pending === "object" ? nativeHandoffs.pending : {},
+      links: nativeHandoffs.links && typeof nativeHandoffs.links === "object" ? nativeHandoffs.links : {}
+    } : snapshot.nativeHandoffs;
     snapshot = {
       list: rows,
       byId: new Map(rows.map((item) => [item.id, item])),
-      lastCompleted
+      lastCompleted,
+      nativeHandoffs: nextNative
     };
     for (const listener of listeners) listener();
   };
@@ -1096,7 +1154,7 @@ function createDirectStatusStore() {
     es.onmessage = ({ data }) => {
       try {
         const parsed = JSON.parse(data);
-        publish(parsed?.sessions, parsed?.completed);
+        publish(parsed?.sessions, parsed?.completed, parsed?.nativeHandoffs);
       } catch {
       }
     };
@@ -1125,6 +1183,25 @@ function createDirectStatusStore() {
           source2 = null;
         }
       };
+    },
+    setNativePending(sessionId, entry) {
+      if (!sessionId) return;
+      const nextPending = { ...snapshot.nativeHandoffs?.pending || {} };
+      if (entry) nextPending[sessionId] = { ...entry, targetSessionId: sessionId };
+      else delete nextPending[sessionId];
+      publish(void 0, void 0, {
+        pending: nextPending,
+        links: snapshot.nativeHandoffs?.links || {}
+      });
+    },
+    async refreshNativeHandoffs() {
+      try {
+        const response = await fetch("/api/direct-chat/handoff/native", { credentials: "same-origin" });
+        if (!response.ok) return;
+        const data = await response.json();
+        publish(void 0, void 0, data);
+      } catch {
+      }
     },
     ack(id) {
       const isTerminalUnread = (state) => state === "done" || state === "error";
@@ -1230,24 +1307,27 @@ function sidebarAgentRows(byCwd, agent) {
 }
 function mergeSidebarRows(nativeRows, externalRows) {
   if (!externalRows.length) return nativeRows;
+  const blanks = [];
   const pinned = [];
   const external = [];
   for (const row of externalRows) {
     const node2 = {
-      id: `direct-chat:session:${row.id}`,
+      id: row.blank ? `direct-chat:draft:${row.id}` : `direct-chat:session:${row.id}`,
       directChat: row,
       updatedAt: time(row),
+      blank: Boolean(row.blank),
       archived: Boolean(row.archived),
-      pinned: Boolean(row.pinned && !row.archived)
+      pinned: Boolean(row.pinned && !row.archived && !row.blank)
     };
-    if (node2.pinned) pinned.push(node2);
+    if (node2.blank) blanks.push(node2);
+    else if (node2.pinned) pinned.push(node2);
     else external.push(node2);
   }
   pinned.sort((a, b) => sidebarTime(b.directChat.pinnedAt) - sidebarTime(a.directChat.pinnedAt) || b.updatedAt - a.updatedAt);
   external.sort((a, b) => b.updatedAt - a.updatedAt);
   const regular = nativeRows.findIndex((row) => !row.blank && !row.pinned);
   const offset = regular < 0 ? nativeRows.length : regular;
-  const combined = nativeRows.slice(0, offset).concat(pinned);
+  const combined = blanks.concat(nativeRows.slice(0, offset), pinned);
   let nextExternal = 0;
   for (const row of nativeRows.slice(offset)) {
     while (nextExternal < external.length && external[nextExternal].updatedAt > time(row)) {
@@ -1301,7 +1381,7 @@ function paintSidebarGroup(group, failures, directStates, failureLabel) {
   for (const row of group.foldedMembers ?? []) liveState = higherState(liveState, nativeState(row, failures));
   return liveState ? { ...group, liveState } : group;
 }
-function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExpansion, byCwd, filter, defaultName, directPanelActive = false, orderBy = "manual") {
+function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExpansion, byCwd, filter, defaultName, directPanelActive = false, orderBy = "manual", directDraft = null) {
   if (directPanelActive) {
     nativeGroups = nativeGroups.map((group) => {
       const sessions = hideNativeDraft(group.sessions, true);
@@ -1314,15 +1394,20 @@ function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExp
       } : group;
     });
   }
-  if (!byCwd.size && orderBy !== "updated") return nativeGroups;
+  const activeDraft = directPanelActive && directDraft?.engine && directDraft?.cwd && filter !== "only" ? { id: directDraft.key || "draft", engine: directDraft.engine, cwd: directDraft.cwd, title: directDraft.title || "", blank: true, updatedAt: 0 } : null;
+  const draftCwdKey = activeDraft ? normalizeCwdKey(activeDraft.cwd) : "";
+  if (!byCwd.size && !activeDraft && orderBy !== "updated") return nativeGroups;
   const nativeById = new Map(nativeGroups.map((group) => [group.workspaceId, group]));
   const expanded = new Set(expandedGroups);
   const registered = new Set(workspaces.map((workspace) => normalizeCwdKey(workspace.path)));
   const groups = [];
   for (const workspace of workspaces) {
+    const wsCwdKey = normalizeCwdKey(workspace.path);
     const rows = sidebarRowsForCwd(byCwd, workspace.path).filter((row) => sidebarRowVisible(row, filter));
+    const hasDraft = Boolean(activeDraft && draftCwdKey === wsCwdKey);
+    const effectiveRows = hasDraft ? [activeDraft, ...rows] : rows;
     const native = nativeById.get(workspace.workspaceId);
-    if (!native && !rows.length) continue;
+    if (!native && !effectiveRows.length) continue;
     const group = native ?? {
       key: workspace.workspaceId,
       workspaceId: workspace.workspaceId,
@@ -1332,17 +1417,33 @@ function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExp
       expanded: expanded.has(workspace.workspaceId),
       sessions: []
     };
-    if (!rows.length) groups.push(group);
-    else groups.push({ ...group, latestSessionUpdate: rows.reduce((latest, row) => Math.max(latest, time(row)), group.latestSessionUpdate || 0), sessions: group.expanded ? mergeSidebarRows(group.sessions, rows) : group.sessions });
+    const nativeLatest = group.latestSessionUpdate || (group.sessions ?? []).reduce((latest, row) => row.blank ? latest : Math.max(latest, time(row)), 0);
+    if (!effectiveRows.length) groups.push(nativeLatest && !group.latestSessionUpdate ? { ...group, latestSessionUpdate: nativeLatest } : group);
+    else groups.push({
+      ...group,
+      ...hasDraft ? { containsCurrent: true } : {},
+      latestSessionUpdate: rows.reduce((latest, row) => Math.max(latest, time(row)), nativeLatest),
+      sessions: group.expanded ? mergeSidebarRows(group.sessions, effectiveRows) : group.sessions
+    });
   }
-  groups.push(...nativeGroups.filter((group) => group.workspaceId === void 0));
-  for (const [cwdKey2, items] of byCwd) {
+  groups.push(...nativeGroups.filter((group) => group.workspaceId === void 0).map((group) => {
+    if (group.latestSessionUpdate) return group;
+    const latest = (group.sessions ?? []).reduce((max, row) => row.blank ? max : Math.max(max, time(row)), 0);
+    return latest ? { ...group, latestSessionUpdate: latest } : group;
+  }));
+  const virtualCwds = new Map(byCwd);
+  if (activeDraft && draftCwdKey && !registered.has(draftCwdKey) && !virtualCwds.has(draftCwdKey)) {
+    virtualCwds.set(draftCwdKey, []);
+  }
+  for (const [cwdKey2, items] of virtualCwds) {
     if (registered.has(cwdKey2)) continue;
     const rows = items.filter((row) => sidebarRowVisible(row, filter));
-    if (!rows.length) continue;
-    const cwd = displayCwd(rows, cwdKey2);
+    const hasDraft = Boolean(activeDraft && draftCwdKey === cwdKey2);
+    const effectiveRows = hasDraft ? [activeDraft, ...rows] : rows;
+    if (!effectiveRows.length) continue;
+    const cwd = displayCwd(effectiveRows, cwdKey2);
     const key = virtualGroupKey(cwdKey2);
-    const expanded2 = extraExpansion.has(key);
+    const isExpanded = extraExpansion.has(key) || hasDraft;
     const created = rows.map((row) => sidebarTime(row.createdAt)).filter(Boolean);
     groups.push({
       key,
@@ -1351,8 +1452,9 @@ function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExp
       label: cwd.split(/[/\\]/).filter(Boolean).at(-1) || cwd || defaultName,
       createdAt: created.length ? Math.min(...created) : void 0,
       latestSessionUpdate: rows.reduce((latest, row) => Math.max(latest, time(row)), 0),
-      expanded: expanded2,
-      sessions: expanded2 ? mergeSidebarRows([], rows) : []
+      ...hasDraft ? { containsCurrent: true } : {},
+      expanded: isExpanded,
+      sessions: isExpanded ? mergeSidebarRows([], effectiveRows) : []
     });
   }
   if (orderBy === "updated") groups.sort((a, b) => (b.latestSessionUpdate || 0) - (a.latestSessionUpdate || 0));
@@ -12266,7 +12368,10 @@ function SessionNodeItem({
         drag.drop(rowHalf(e));
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: Rows_default.slot, children: !row.archived && !row.blank && (showStatus ? /* @__PURE__ */ (0, import_jsx_runtime26.jsx)(SessionStatusDots, { statuses }) : renderSlot("sidebar.session.row.leading", { sessionId: node2.id })) }),
+        /* @__PURE__ */ (0, import_jsx_runtime26.jsxs)("span", { className: Rows_default.slot, children: [
+          !row.archived && renderSlot("sidebar.session.row.leading", { sessionId: node2.id }),
+          !row.archived && !row.blank && showStatus && statuses.map((status) => /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: Rows_default.visuallyHidden, children: status.label }, status.label))
+        ] }),
         /* @__PURE__ */ (0, import_jsx_runtime26.jsx)(
           "span",
           {
@@ -12755,7 +12860,6 @@ function SessionTree({
   };
   const requiredWatermarks = new Map([...baselines].filter(([key]) => !underFoldedAncestor(key)));
   const sessionWatermarks = raiseWatermarks(storedWatermarks, requiredWatermarks);
-  if (sessionWatermarks !== storedWatermarks) setStoredWatermarks((marks) => raiseWatermarks(marks, requiredWatermarks));
   const dropWatermarks = (drop) => {
     if (!Object.keys(storedWatermarks).some(drop)) return;
     setStoredWatermarks((marks) => Object.fromEntries(Object.entries(marks).filter(([key]) => !drop(key))));
@@ -13852,7 +13956,7 @@ function SidebarSessions({ placement, history, t }) {
 var emptyStatusSnapshot = { list: [], byId: /* @__PURE__ */ new Map() };
 var fallbackStatusStore = { getSnapshot: () => emptyStatusSnapshot, subscribe: () => () => {
 } };
-function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, startDirect, startNative, usePanelInfo, panelId: panelId2, engineSource, registerWorkspace, archiveRequest, t }) {
+function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, startDirect, startNative, requestHandoff, usePanelInfo, panelId: panelId2, engineSource, registerWorkspace, archiveRequest, t }) {
   const { byCwd } = (0, import_react25.useSyncExternalStore)(history.subscribe, history.getSnapshot);
   const { engines } = (0, import_react25.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
   const [agent, setAgent] = (0, import_react25.useState)("all");
@@ -13899,6 +14003,7 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
     void history.refresh();
     report(t("sidebar.deleted"), true);
   };
+  const directDraft = active && !target.id && target.engine && target.cwd && (agent === "all" || agent === "engine:" + target.engine) ? { key: target.key || "draft", engine: target.engine, cwd: target.cwd, title: t("new") } : null;
   const extension = {
     agent,
     directOnly,
@@ -13914,16 +14019,19 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
         return { id: "agent:engine:" + id, label, icon: /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(EngineLogo, { engine: id, label, icon: engine?.meta?.icon, size: 16 }) };
       })
     ],
-    activeId: active && target.id ? `direct-chat:session:${target.id}` : void 0,
+    activeId: active ? target.id ? `direct-chat:session:${target.id}` : directDraft ? `direct-chat:draft:${directDraft.key}` : void 0 : void 0,
     groups: (groups, workspaces, expandedGroups, filter, orderBy) => {
       const nativeGroups = directOnly ? groups.filter((group) => group.workspaceId !== void 0).map((group) => ({ ...group, sessions: [], foldedMembers: [], sessionCount: 0, latestSessionUpdate: 0, containsCurrent: false })) : groups;
-      const projected = projectSidebarGroups(nativeGroups, workspaces, expandedGroups, expanded, filteredCwds, filter, t("cwd.default"), active, orderBy);
+      const projected = projectSidebarGroups(nativeGroups, workspaces, expandedGroups, expanded, filteredCwds, filter, t("cwd.default"), active, orderBy, directDraft);
       const directStates = directWorkspaceStates(statusSnapshot.list, byCwd, agent, filter, active ? target.id : void 0);
       return projected.map((group) => paintSidebarGroup(group, failures, directStates, t("sidebar.status.error")));
     },
     flat: (rows, filter, query = "") => mergeSidebarRows(
       directOnly ? [] : paintNativeRows(hideNativeDraft(rows, active), failures, t("sidebar.status.error")),
-      [...filteredCwds.values()].flat().filter((row) => sidebarRowVisible(row, filter) && (!query || [row.title, row.cwd, row.id].some((value) => value?.toLowerCase().includes(query.toLowerCase()))))
+      [
+        ...directDraft && filter !== "only" && !query ? [{ id: directDraft.key, engine: directDraft.engine, cwd: directDraft.cwd, title: directDraft.title, blank: true, updatedAt: 0 }] : [],
+        ...[...filteredCwds.values()].flat().filter((row) => sidebarRowVisible(row, filter) && (!query || [row.title, row.cwd, row.id].some((value) => value?.toLowerCase().includes(query.toLowerCase()))))
+      ]
     ),
     expandGroup(key, open) {
       if (!isVirtualGroup(key)) return false;
@@ -13936,6 +14044,24 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
       return true;
     },
     renderRow: (node2, css, compactTime, formatTime) => {
+      if (node2.blank) {
+        return /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)(
+          "div",
+          {
+            role: "treeitem",
+            tabIndex: 0,
+            "data-row-key": `session:${node2.id}`,
+            "data-direct-row": "",
+            className: [css.sessionRow, css.selected].filter(Boolean).join(" "),
+            "aria-selected": true,
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: `${css.slot} dchat-sidebar-slot`, "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(EngineLogo, { engine: node2.directChat.engine, label: engineLabel(engines, node2.directChat.engine), size: 14 }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: css.title, children: node2.directChat.title || t("new") })
+            ]
+          },
+          node2.id
+        );
+      }
       const isRowActive = active && node2.directChat.id === target.id;
       const live = !node2.archived ? statusSnapshot.byId.get(node2.directChat.id) : void 0;
       const liveState = (live?.state === "done" || live?.state === "error") && isRowActive ? void 0 : live?.state;
@@ -13951,6 +14077,7 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
           liveState,
           openDirect,
           updateSession,
+          handoff: requestHandoff,
           rename: setRenameTarget,
           confirmDelete: setDeleteTarget,
           copy,
@@ -13974,8 +14101,8 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
       };
       const startNativeInFolder = async () => {
         try {
-          navigation.selectNative();
           await startNative?.(void 0, group.directCwd);
+          navigation.selectNative();
         } catch (error) {
           report(error?.message || t("sidebar.newSessionFailed"), false);
         }
@@ -14342,7 +14469,7 @@ function QuickAction({ css, label, Icon, disabled, onClick, pinned = false }) {
     }
   ) });
 }
-function ExternalSessionRow({ node: node2, css, label, compactTime, formatTime, active, liveState, openDirect, updateSession, rename, confirmDelete, copy, report, t }) {
+function ExternalSessionRow({ node: node2, css, label, compactTime, formatTime, active, liveState, openDirect, updateSession, handoff, rename, confirmDelete, copy, report, t }) {
   const row = node2.directChat;
   const [open, setOpen] = (0, import_react25.useState)(false);
   const [point, setPoint] = (0, import_react25.useState)(null);
@@ -14373,6 +14500,9 @@ function ExternalSessionRow({ node: node2, css, label, compactTime, formatTime, 
     { id: "rename", label: t(row.renameMode === "local" ? "sidebar.localRename" : "sidebar.rename"), icon: icon(import_dsh_client_ui_primitives26.IconEditOutlineRegular), disabled: pending || !canRename },
     { id: "fork", label: t("sidebar.fork"), icon: icon(import_dsh_client_ui_primitives26.IconBranchOutlineRegular), disabled: pending || !canFork },
     ...!canFork ? [{ type: "label", id: "fork-unavailable", text: forkReason }] : [],
+    ...handoff && !node2.archived && !row.isChild ? [
+      { id: "handoff", label: t("handoff.menuTitle"), icon: icon(import_dsh_client_ui_primitives26.IconRightUpOutlineRegular), disabled: pending }
+    ] : [],
     { type: "separator", id: "copy-separator" },
     { id: "id", label: t("sidebar.copyId"), icon: icon(import_dsh_client_ui_primitives26.IconCopyOutlineRegular) },
     ...row.cwd ? [{ id: "path", label: t("sidebar.copyPath"), icon: icon(import_dsh_client_ui_primitives26.IconCopyOutlineRegular) }] : [],
@@ -14401,6 +14531,12 @@ function ExternalSessionRow({ node: node2, css, label, compactTime, formatTime, 
     if (id === "id" || id === "path") return copy(id === "id" ? row.id : row.cwd);
     if (pending) return;
     if (id === "rename" && canRename) rename(row);
+    else if (id === "handoff" && handoff && !node2.archived) handoff({
+      sourceEngine: row.engine,
+      sourceSessionId: row.id,
+      sourceTitle: title,
+      cwd: row.cwd
+    });
     else if (id === "delete" && canDelete) confirmDelete(row);
     else if (id === "archive") await mutate(
       "archive",
@@ -14609,7 +14745,7 @@ var allowAllAccess = () => true;
 var emptySubscribe = () => noop2;
 var emptyFactorySlot = () => null;
 function useFallbackAccess(remoteAccess, kind, id, action) {
-  const source2 = typeof remoteAccess?.source === "function" ? remoteAccess.source(kind, id, action) : null;
+  const source2 = id !== void 0 && action !== void 0 && typeof remoteAccess?.source === "function" ? remoteAccess.source(kind, id, action) : null;
   const subscribe = source2?.subscribe ?? emptySubscribe;
   const getSnapshot = source2?.getSnapshot ?? allowAllAccess;
   return Boolean((0, import_react26.useSyncExternalStore)(subscribe, getSnapshot, getSnapshot));
@@ -14622,6 +14758,7 @@ function MergedWorkspaceBrowser({
   openDirect,
   startDirect,
   startNative,
+  requestHandoff,
   panelId: panelId2,
   engineSource,
   archiveRequest,
@@ -14730,6 +14867,7 @@ function MergedWorkspaceBrowser({
         openDirect,
         startDirect,
         startNative,
+        requestHandoff,
         usePanelInfo: browserProps.usePanelInfo,
         panelId: panelId2,
         engineSource,
@@ -16939,12 +17077,12 @@ function NativeQuestion({ source: source2, sessionId, request: request3, disable
 }
 
 // index.jsx
-var import_dsh_client_ui_primitives48 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_dsh_client_ui_primitives49 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // DirectChat.jsx
-var import_react49 = require("react");
+var import_react50 = require("react");
 var import_react_dom7 = require("react-dom");
-var import_dsh_client_ui_primitives46 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_dsh_client_ui_primitives47 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-attachment/src/AttachmentRail.tsx
 var import_react34 = require("react");
@@ -19229,6 +19367,907 @@ function TodoPanel({ todos, t }) {
   ] }) });
 }
 
+// HandoffModal.jsx
+var import_react39 = require("react");
+var import_dsh_client_ui_primitives36 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime44 = require("react/jsx-runtime");
+var SUMMARIZE_PREF_KEY = "dsh-direct-chat.handoff-summarize";
+var contextCache = /* @__PURE__ */ new Map();
+var summarizePrefStore = (() => {
+  let value = false;
+  try {
+    value = localStorage.getItem(SUMMARIZE_PREF_KEY) === "1";
+  } catch {
+  }
+  const listeners = /* @__PURE__ */ new Set();
+  return {
+    getSnapshot: () => value,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set(next) {
+      const bool = Boolean(next);
+      if (bool === value) return;
+      value = bool;
+      try {
+        localStorage.setItem(SUMMARIZE_PREF_KEY, bool ? "1" : "0");
+      } catch {
+      }
+      for (const listener of listeners) listener();
+    }
+  };
+})();
+function cacheHandoffContext(handoffId, context) {
+  if (handoffId && context) contextCache.set(handoffId, context);
+}
+function useCachedHandoffContext(handoffId, initialContext) {
+  const cached = initialContext || (handoffId ? contextCache.get(handoffId) : null) || null;
+  const [context, setContext] = (0, import_react39.useState)(cached);
+  const [loading, setLoading] = (0, import_react39.useState)(!cached && Boolean(handoffId));
+  (0, import_react39.useEffect)(() => {
+    if (initialContext) {
+      if (handoffId) contextCache.set(handoffId, initialContext);
+      setContext(initialContext);
+      setLoading(false);
+      return;
+    }
+    if (!handoffId) {
+      setContext(null);
+      setLoading(false);
+      return;
+    }
+    const existing = contextCache.get(handoffId);
+    if (existing) {
+      setContext(existing);
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    getHandoffContext(handoffId, controller.signal).then((data) => {
+      if (!controller.signal.aborted) {
+        contextCache.set(handoffId, data);
+        setContext(data);
+      }
+    }).catch(() => {
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [handoffId, initialContext]);
+  return { context, loading };
+}
+function AgentAvatar({ engine, size = 14 }) {
+  if (engine === "native" || engine === null) {
+    return /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.FishLogo, { size });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(EngineLogo, { engine, size });
+}
+function agentDisplayName(engines, engine, t) {
+  if (engine === "native" || engine === null) return t("handoff.nativeAgent");
+  return engineLabel(engines || [], engine);
+}
+function availableTargets(engines, currentEngine, t) {
+  const installed = (engines || []).filter((item) => item.status?.installed !== false);
+  const list = [
+    { id: "native", label: t("handoff.nativeAgent"), icon: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.FishLogo, { size: 14 }) },
+    ...installed.map((item) => ({
+      id: item.id,
+      label: item.label || item.id,
+      icon: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(EngineLogo, { engine: item.id, size: 14 })
+    }))
+  ];
+  return list.map((item) => ({ ...item, current: item.id === currentEngine }));
+}
+function createInstantHandoffController({
+  navigation,
+  history,
+  statusStore,
+  openDirect,
+  openNative,
+  openNativeBlank
+}) {
+  let state = { busy: false, sourceKey: "", summarizing: false, error: null };
+  const listeners = /* @__PURE__ */ new Set();
+  const emit = (next) => {
+    state = next;
+    for (const listener of listeners) listener();
+  };
+  const run = async (payload, { forceDirect = false } = {}) => {
+    if (state.busy) return false;
+    const summarize = !forceDirect && Boolean(payload.summarize);
+    const sourceKey = `${payload.sourceEngine}:${payload.sourceSessionId}`;
+    emit({ busy: true, sourceKey, summarizing: summarize, error: null });
+    try {
+      const result = await createHandoff({
+        sourceEngine: payload.sourceEngine,
+        sourceSessionId: payload.sourceSessionId,
+        targetEngine: payload.targetEngine,
+        summarize
+      });
+      if (payload.targetEngine === "native") {
+        navigation?.selectNative?.();
+        if (result.handoffId) {
+          await getHandoffContext(result.handoffId).then((ctx) => cacheHandoffContext(result.handoffId, ctx)).catch(() => {
+          });
+        }
+        if (result.seeded && result.targetSessionId) {
+          await statusStore?.refreshNativeHandoffs?.();
+          openNative?.(result.targetSessionId);
+          emit({ busy: false, sourceKey: "", summarizing: false, error: null });
+          return true;
+        }
+        const targetCwd = result.cwd || payload.cwd;
+        const optimisticPending = {
+          id: result.handoffId,
+          source: result.source,
+          mode: result.source?.mode,
+          stats: result.stats,
+          createdAt: Date.now()
+        };
+        const nativeSessionId = await openNativeBlank?.(void 0, targetCwd, (sessionId) => {
+          statusStore?.setNativePending?.(sessionId, optimisticPending);
+        });
+        if (!nativeSessionId) {
+          throw new Error("Could not bind handoff to the new DSH session");
+        }
+        await attachNativeHandoff({ handoffId: result.handoffId, targetSessionId: nativeSessionId });
+        await statusStore?.refreshNativeHandoffs?.();
+        emit({ busy: false, sourceKey: "", summarizing: false, error: null });
+        return true;
+      }
+      if (result?.session?.id) {
+        if (result.session.handoffContext && result.handoffId) {
+          cacheHandoffContext(result.handoffId, result.session.handoffContext);
+        }
+        await history?.refresh?.().catch(() => {
+        });
+        openDirect?.(result.session.id);
+        emit({ busy: false, sourceKey: "", summarizing: false, error: null });
+        return true;
+      }
+      throw new Error("Request failed");
+    } catch (err) {
+      emit({
+        busy: false,
+        sourceKey: "",
+        summarizing: false,
+        error: {
+          message: err?.message || "Request failed",
+          summarizeFailed: summarize,
+          payload
+        }
+      });
+      return false;
+    }
+  };
+  return {
+    getSnapshot: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    run,
+    clearError() {
+      if (state.error) emit({ ...state, error: null });
+    }
+  };
+}
+function AgentSwitchControl({
+  currentEngine,
+  engines,
+  hasMessages = false,
+  disabled = false,
+  switching = false,
+  summarizing = false,
+  onSelectTarget,
+  t
+}) {
+  const [open, setOpen] = (0, import_react39.useState)(false);
+  const summarize = (0, import_react39.useSyncExternalStore)(summarizePrefStore.subscribe, summarizePrefStore.getSnapshot, summarizePrefStore.getSnapshot);
+  const targets2 = (0, import_react39.useMemo)(() => availableTargets(engines, currentEngine, t), [engines, currentEngine, t]);
+  const hasOther = targets2.some((item) => !item.current);
+  if (!hasOther) return null;
+  const label = agentDisplayName(engines, currentEngine, t);
+  const items = [
+    ...targets2.map((item) => ({
+      id: item.id,
+      label: item.label,
+      icon: item.icon,
+      disabled: item.current
+    })),
+    ...hasMessages ? [
+      { type: "separator", id: "__handoff_sep" },
+      {
+        id: "__toggle_summarize",
+        label: t("handoff.menuSummarize"),
+        icon: summarize ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconCheckOutlineRegular, { size: 14, className: "dchat-handoff-check-on" }) : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconSparkleRegular, { size: 14 })
+      }
+    ] : []
+  ];
+  const buttonText = switching ? summarizing ? t("handoff.summarizing", { engine: label }) : t("handoff.switching") : label;
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+    import_dsh_client_ui_primitives36.Menu,
+    {
+      open: open && !disabled && !switching,
+      portal: true,
+      side: "top",
+      align: "end",
+      onClose: () => setOpen(false),
+      items,
+      selectedId: currentEngine,
+      onSelect: (targetId) => {
+        if (targetId === "__toggle_summarize") {
+          summarizePrefStore.set(!summarize);
+          return;
+        }
+        setOpen(false);
+        if (!targetId || targetId === currentEngine) return;
+        onSelectTarget?.(targetId, { summarize: hasMessages && summarize });
+      },
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+        import_dsh_client_ui_primitives36.Button,
+        {
+          size: "sm",
+          className: "dchat-option-trigger dchat-agent-switch",
+          title: t("handoff.switchAgent"),
+          "aria-label": `${t("handoff.switchAgent")}: ${label}`,
+          "aria-expanded": open,
+          disabled: disabled || switching,
+          onClick: () => setOpen((value) => !value),
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-agent-switch-icon", "aria-hidden": "true", children: switching ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(AgentAvatar, { engine: currentEngine, size: 14 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-agent-switch-label", children: buttonText }),
+            !switching && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconChevronDownOutlineRegular, { size: 12 })
+          ]
+        }
+      )
+    }
+  );
+}
+function HandoffTurnList({ context, engines, defaultRecent = 2, defaultExpanded = false, t }) {
+  const [expanded, setExpanded] = (0, import_react39.useState)(defaultExpanded);
+  const turns = Array.isArray(context?.turns) ? context.turns : [];
+  const hiddenCount = !expanded && defaultRecent > 0 && turns.length > defaultRecent ? turns.length - defaultRecent : 0;
+  const visibleTurns = hiddenCount > 0 ? turns.slice(turns.length - defaultRecent) : turns;
+  const sourceName = agentDisplayName(engines, context?.source?.engine, t);
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-turns", children: [
+    context?.summary && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-summary-card", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-summary-head", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconSparkleRegular, { size: 13 }),
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.summaryHeading") }),
+        context.summaryModel && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", children: context.summaryModel })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-summary-text", children: context.summary })
+    ] }),
+    context?.omittedTurns > 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-omitted", children: t("handoff.omittedNotice", { count: context.omittedTurns }) }),
+    turns.length > defaultRecent && defaultRecent > 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+      "button",
+      {
+        type: "button",
+        className: "dchat-handoff-expand-btn",
+        onClick: () => setExpanded((value) => !value),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+            import_dsh_client_ui_primitives36.IconChevronRightOutlineRegular,
+            {
+              size: 12,
+              className: "dchat-handoff-preview-chevron",
+              "data-open": expanded || void 0
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: expanded ? t("handoff.collapseEarlier") : t("handoff.showEarlier", { count: hiddenCount }) })
+        ]
+      }
+    ),
+    visibleTurns.map((turn, idx) => /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-turn", children: [
+      turn.user && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-bubble", "data-role": "user", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-bubble-role", children: t("you") }),
+        turn.user.text && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-bubble-text", children: turn.user.text }),
+        turn.user.attachments?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-actions-list", children: turn.user.attachments.map((name, i) => /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", children: name }, i)) })
+      ] }),
+      turn.assistant && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-bubble", "data-role": "assistant", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-bubble-role", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(AgentAvatar, { engine: context?.source?.engine, size: 12 }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: sourceName })
+        ] }),
+        turn.assistant.actions?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-actions-list", children: turn.assistant.actions.map((action, i) => /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", "data-failed": action.failed || void 0, children: action.label }, i)) }),
+        turn.assistant.text && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-bubble-text", children: turn.assistant.text })
+      ] })
+    ] }, turn.index ?? idx))
+  ] });
+}
+function HandoffContextModal({
+  open,
+  handoffId,
+  initialContext,
+  fallbackPrompt,
+  handoffFrom,
+  engines,
+  openDirect,
+  openNative,
+  onClose,
+  t
+}) {
+  const { context, loading } = useCachedHandoffContext(open ? handoffId : null, initialContext);
+  const [tab, setTab] = (0, import_react39.useState)("formatted");
+  (0, import_react39.useEffect)(() => {
+    if (open) setTab("formatted");
+  }, [open, handoffId]);
+  if (!open) return null;
+  const source2 = context?.source || handoffFrom;
+  const sourceName = agentDisplayName(engines, source2?.engine, t);
+  const rawPrompt = context?.prompt || fallbackPrompt || "";
+  const hasFormatted = Boolean(context && ((context.turns?.length ?? 0) > 0 || context.summary));
+  const jumpToOriginal = () => {
+    if (!source2?.sessionId) return;
+    onClose?.();
+    if (source2.engine === "native") openNative?.(source2.sessionId);
+    else openDirect?.(source2.sessionId);
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+    import_dsh_client_ui_primitives36.Modal,
+    {
+      open: true,
+      title: t("handoff.historyTitle", { engine: sourceName }),
+      closeLabel: t("close"),
+      className: "dchat-handoff-preview-modal",
+      onClose,
+      footer: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_jsx_runtime44.Fragment, { children: [
+        source2?.sessionId && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_dsh_client_ui_primitives36.Button, { variant: "outline", onClick: jumpToOriginal, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.openOriginal") }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconRightUpOutlineRegular, { size: 13 })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.Button, { variant: "primary", onClick: onClose, children: t("close") })
+      ] }),
+      children: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-context-modal", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-context-bar", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-context-meta", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-endpoint", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(AgentAvatar, { engine: source2?.engine, size: 14 }),
+              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: source2?.title || sourceName })
+            ] }),
+            context?.workspace?.isGit && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-chip", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconBranchOutlineRegular, { size: 11 }),
+              context.workspace.branch || "HEAD"
+            ] }),
+            context?.totalTurns > 0 && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", children: t("handoff.statsTurns", { count: context.totalTurns }) })
+          ] }),
+          hasFormatted && rawPrompt && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-tabs", role: "tablist", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+              "button",
+              {
+                type: "button",
+                role: "tab",
+                "aria-selected": tab === "formatted",
+                className: "dchat-handoff-tab",
+                "data-active": tab === "formatted" || void 0,
+                onClick: () => setTab("formatted"),
+                children: t("handoff.viewFormatted")
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+              "button",
+              {
+                type: "button",
+                role: "tab",
+                "aria-selected": tab === "raw",
+                className: "dchat-handoff-tab",
+                "data-active": tab === "raw" || void 0,
+                onClick: () => setTab("raw"),
+                children: t("handoff.viewRaw")
+              }
+            )
+          ] })
+        ] }),
+        loading && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-loading", role: "status", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.StateDot, { state: "ongoing" }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.contextLoading") })
+        ] }),
+        !loading && tab === "formatted" && hasFormatted && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-context-scroll", children: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+          HandoffTurnList,
+          {
+            context,
+            engines,
+            defaultRecent: 0,
+            defaultExpanded: true,
+            t
+          }
+        ) }),
+        !loading && (tab === "raw" || !hasFormatted) && rawPrompt && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("pre", { className: "dchat-handoff-preview-code", children: rawPrompt })
+      ] })
+    }
+  );
+}
+function HandoffHistorySection({
+  handoffId,
+  handoffContext,
+  handoffFrom,
+  pendingPrompt,
+  pending = false,
+  nativePending = false,
+  onClearPending,
+  targetEngine,
+  engines,
+  openDirect,
+  openNative,
+  compact = false,
+  t
+}) {
+  const resolvedId = handoffId || handoffContext?.id || handoffFrom?.id;
+  const { context, loading } = useCachedHandoffContext(resolvedId, handoffContext);
+  const [modalOpen, setModalOpen] = (0, import_react39.useState)(false);
+  const [clearing, setClearing] = (0, import_react39.useState)(false);
+  const source2 = context?.source || handoffFrom;
+  if (!source2 && !context) return null;
+  const sourceName = agentDisplayName(engines, source2?.engine, t);
+  const targetName = agentDisplayName(engines, targetEngine, t);
+  const modeKey = `handoff.mode.${context?.mode || handoffFrom?.mode || "full"}`;
+  const rawPrompt = context?.prompt || pendingPrompt;
+  const jumpToOriginal = () => {
+    if (!source2?.sessionId) return;
+    if (source2.engine === "native") openNative?.(source2.sessionId);
+    else openDirect?.(source2.sessionId);
+  };
+  const handleClear = async () => {
+    if (clearing || !onClearPending) return;
+    setClearing(true);
+    try {
+      await onClearPending();
+    } finally {
+      setClearing(false);
+    }
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+    "section",
+    {
+      className: "dchat-handoff-history",
+      "data-compact": compact || void 0,
+      "data-native-pending": nativePending || void 0,
+      "aria-label": t("handoff.historyTitle", { engine: sourceName }),
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-history-head", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-history-title", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(AgentAvatar, { engine: source2?.engine, size: 14 }),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.historyTitle", { engine: sourceName }) }),
+            source2?.title && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-history-name", children: [
+              "\xB7 ",
+              source2.title
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", children: t(modeKey) }),
+            pending && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", "data-pending": "true", children: t("handoff.pendingTag") })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-history-actions", children: [
+            (rawPrompt || resolvedId) && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("button", { type: "button", className: "dchat-handoff-inline-btn", onClick: () => setModalOpen(true), children: t("handoff.viewRaw") }),
+            source2?.sessionId && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "dchat-handoff-inline-btn",
+                title: t("handoff.originJump", { engine: sourceName, title: source2.title || sourceName }),
+                onClick: jumpToOriginal,
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.openOriginal") }),
+                  /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconRightUpOutlineRegular, { size: 11 })
+                ]
+              }
+            ),
+            pending && onClearPending && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "dchat-handoff-inline-btn",
+                "data-danger": "true",
+                disabled: clearing,
+                title: t("handoff.remove"),
+                onClick: () => void handleClear(),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconCloseOutlineRegular, { size: 12 }),
+                  /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.cancelPending") })
+                ]
+              }
+            )
+          ] })
+        ] }),
+        loading && !context && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-loading", role: "status", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.StateDot, { state: "ongoing" }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.contextLoading") })
+        ] }),
+        context && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+          HandoffTurnList,
+          {
+            context,
+            engines,
+            defaultRecent: 2,
+            defaultExpanded: false,
+            t
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-divider", role: "separator", children: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-divider-pill", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(AgentAvatar, { engine: targetEngine, size: 12 }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.divider", { engine: targetName }) })
+        ] }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+          HandoffContextModal,
+          {
+            open: modalOpen,
+            handoffId: resolvedId,
+            initialContext: context,
+            fallbackPrompt: rawPrompt,
+            handoffFrom: source2,
+            engines,
+            openDirect,
+            openNative,
+            onClose: () => setModalOpen(false),
+            t
+          }
+        )
+      ]
+    }
+  );
+}
+function HandoffOriginBadge({ handoffFrom, handoffContext, engines, openDirect, openNative, t }) {
+  const [open, setOpen] = (0, import_react39.useState)(false);
+  if (!handoffFrom?.engine || !handoffFrom?.sessionId) return null;
+  const name = agentDisplayName(engines, handoffFrom.engine, t);
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_jsx_runtime44.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+      "button",
+      {
+        type: "button",
+        className: "dchat-handoff-origin",
+        title: t("handoff.originView", { engine: name, title: handoffFrom.title || name }),
+        onClick: () => setOpen(true),
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(AgentAvatar, { engine: handoffFrom.engine, size: 12 }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.originBadge", { engine: name }) })
+        ]
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+      HandoffContextModal,
+      {
+        open,
+        handoffId: handoffFrom.id,
+        initialContext: handoffContext,
+        handoffFrom,
+        engines,
+        openDirect,
+        openNative,
+        onClose: () => setOpen(false),
+        t
+      }
+    )
+  ] });
+}
+function HandoffModalHost({
+  handoffRequest,
+  instantHandoff,
+  engineSource,
+  navigation,
+  history,
+  statusStore,
+  openDirect,
+  openNative,
+  openNativeBlank,
+  t
+}) {
+  const request3 = (0, import_react39.useSyncExternalStore)(handoffRequest.subscribe, handoffRequest.getSnapshot, handoffRequest.getSnapshot);
+  const instantState = (0, import_react39.useSyncExternalStore)(
+    instantHandoff.subscribe,
+    instantHandoff.getSnapshot,
+    instantHandoff.getSnapshot
+  );
+  const { engines } = (0, import_react39.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot);
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_jsx_runtime44.Fragment, { children: [
+    request3 && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+      HandoffModalInner,
+      {
+        request: request3,
+        engines,
+        navigation,
+        history,
+        statusStore,
+        openDirect,
+        openNative,
+        openNativeBlank,
+        close: () => handoffRequest.set(null),
+        t
+      },
+      `${request3.sourceEngine}:${request3.sourceSessionId}:${request3.targetEngine || ""}`
+    ),
+    instantState.error && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+      import_dsh_client_ui_primitives36.Modal,
+      {
+        open: true,
+        title: t("handoff.instantFailedTitle"),
+        closeLabel: t("close"),
+        className: "dchat-handoff-modal",
+        onClose: () => instantHandoff.clearError(),
+        footer: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_jsx_runtime44.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.Button, { variant: "outline", onClick: () => instantHandoff.clearError(), children: t("close") }),
+          instantState.error.summarizeFailed && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+            import_dsh_client_ui_primitives36.Button,
+            {
+              variant: "primary",
+              disabled: instantState.busy,
+              onClick: () => {
+                const payload = instantState.error.payload;
+                instantHandoff.clearError();
+                void instantHandoff.run(payload, { forceDirect: true });
+              },
+              children: t("handoff.fallbackDirect")
+            }
+          )
+        ] }),
+        children: /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("p", { className: "dchat-handoff-error", role: "alert", children: instantState.error.message })
+      }
+    )
+  ] });
+}
+function HandoffModalInner({
+  request: request3,
+  engines,
+  navigation,
+  history,
+  statusStore,
+  openDirect,
+  openNative,
+  openNativeBlank,
+  close,
+  t
+}) {
+  const candidates = (0, import_react39.useMemo)(
+    () => availableTargets(engines, request3.sourceEngine, t).filter((item) => !item.current),
+    [engines, request3.sourceEngine, t]
+  );
+  const [targetEngine, setTargetEngine] = (0, import_react39.useState)(
+    () => request3.targetEngine && candidates.some((c) => c.id === request3.targetEngine) ? request3.targetEngine : candidates[0]?.id ?? ""
+  );
+  const [preview, setPreview] = (0, import_react39.useState)(null);
+  const [loadingPreview, setLoadingPreview] = (0, import_react39.useState)(false);
+  const [previewError, setPreviewError] = (0, import_react39.useState)("");
+  const [showPreviewText, setShowPreviewText] = (0, import_react39.useState)(false);
+  const [summarize, setSummarize] = (0, import_react39.useState)(() => summarizePrefStore.getSnapshot());
+  const [submitting, setSubmitting] = (0, import_react39.useState)(false);
+  const [submitError, setSubmitError] = (0, import_react39.useState)("");
+  const [summaryFailed, setSummaryFailed] = (0, import_react39.useState)(false);
+  const abortRef = (0, import_react39.useRef)(null);
+  const initialTargetRef = (0, import_react39.useRef)(targetEngine);
+  (0, import_react39.useEffect)(() => {
+    const initialTarget = initialTargetRef.current;
+    if (!initialTarget) return;
+    const controller = new AbortController();
+    setLoadingPreview(true);
+    setPreviewError("");
+    previewHandoff({
+      sourceEngine: request3.sourceEngine,
+      sourceSessionId: request3.sourceSessionId,
+      targetEngine: initialTarget
+    }, controller.signal).then((data) => {
+      if (!controller.signal.aborted) setPreview(data);
+    }).catch((error) => {
+      if (!controller.signal.aborted) {
+        setPreview(null);
+        setPreviewError(error?.message || t("request.failed"));
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoadingPreview(false);
+    });
+    return () => controller.abort();
+  }, [request3.sourceEngine, request3.sourceSessionId]);
+  (0, import_react39.useEffect)(() => () => {
+    abortRef.current?.abort();
+  }, []);
+  const sourceName = agentDisplayName(engines, request3.sourceEngine, t);
+  const targetName = agentDisplayName(engines, targetEngine, t);
+  const canSummarize = preview ? Boolean(preview.canSummarize) : true;
+  const submit = async (forceDirect = false) => {
+    if (!targetEngine || submitting) return;
+    const useSummary = !forceDirect && summarize && canSummarize;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setSubmitting(true);
+    setSubmitError("");
+    setSummaryFailed(false);
+    try {
+      const result = await createHandoff({
+        sourceEngine: request3.sourceEngine,
+        sourceSessionId: request3.sourceSessionId,
+        targetEngine,
+        summarize: useSummary
+      }, controller.signal);
+      if (targetEngine === "native") {
+        navigation?.selectNative?.();
+        if (result.handoffId) {
+          await getHandoffContext(result.handoffId).then((ctx) => cacheHandoffContext(result.handoffId, ctx)).catch(() => {
+          });
+        }
+        if (result.seeded && result.targetSessionId) {
+          await statusStore?.refreshNativeHandoffs?.();
+          openNative?.(result.targetSessionId);
+          close();
+          return;
+        }
+        const targetCwd = result.cwd || preview?.source?.cwd || request3.cwd;
+        const optimisticPending = {
+          id: result.handoffId,
+          source: result.source,
+          mode: result.source?.mode,
+          stats: result.stats,
+          createdAt: Date.now()
+        };
+        const nativeSessionId = await openNativeBlank?.(void 0, targetCwd, (sessionId) => {
+          statusStore?.setNativePending?.(sessionId, optimisticPending);
+        });
+        if (!nativeSessionId) {
+          throw new Error(t("handoff.attachFailed"));
+        }
+        await attachNativeHandoff({ handoffId: result.handoffId, targetSessionId: nativeSessionId });
+        await statusStore?.refreshNativeHandoffs?.();
+        close();
+        return;
+      }
+      if (result?.session?.id) {
+        if (result.session.handoffContext && result.handoffId) {
+          cacheHandoffContext(result.handoffId, result.session.handoffContext);
+        }
+        await history?.refresh?.().catch(() => {
+        });
+        openDirect?.(result.session.id);
+        close();
+        return;
+      }
+      throw new Error(t("request.failed"));
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setSubmitError(error?.message || t("request.failed"));
+      if (useSummary) setSummaryFailed(true);
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setSubmitting(false);
+    }
+  };
+  const handleClose = () => {
+    abortRef.current?.abort();
+    close();
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+    import_dsh_client_ui_primitives36.Modal,
+    {
+      open: true,
+      title: t("handoff.modalTitle"),
+      description: t("handoff.modalDescription"),
+      closeLabel: t("close"),
+      className: "dchat-handoff-modal",
+      onClose: handleClose,
+      footer: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_jsx_runtime44.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.Button, { variant: "outline", onClick: handleClose, children: t("cancel") }),
+        summaryFailed && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+          import_dsh_client_ui_primitives36.Button,
+          {
+            variant: "outline",
+            disabled: submitting,
+            onClick: () => void submit(true),
+            children: t("handoff.fallbackDirect")
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+          import_dsh_client_ui_primitives36.Button,
+          {
+            variant: "primary",
+            disabled: !targetEngine || submitting || loadingPreview || Boolean(previewError),
+            onClick: () => void submit(false),
+            children: submitting ? summarize && canSummarize ? t("handoff.summarizing", { engine: sourceName }) : t("handoff.creating") : t("handoff.confirm")
+          }
+        )
+      ] }),
+      children: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-body", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-route", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-endpoint", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(AgentAvatar, { engine: request3.sourceEngine, size: 15 }),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: sourceName })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconChevronRightOutlineRegular, { size: 14, className: "dchat-handoff-arrow" }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-endpoint", "data-target": "true", children: [
+            targetEngine && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(AgentAvatar, { engine: targetEngine, size: 15 }),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: targetName })
+          ] })
+        ] }),
+        candidates.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("p", { className: "dchat-handoff-error", role: "alert", children: t("handoff.noTarget") }) : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-targets", role: "radiogroup", "aria-label": t("handoff.targetLabel"), children: candidates.map((item) => /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            "aria-checked": targetEngine === item.id,
+            className: "dchat-handoff-target-pill",
+            "data-selected": targetEngine === item.id || void 0,
+            disabled: submitting,
+            onClick: () => {
+              setTargetEngine(item.id);
+              setSubmitError("");
+              setSummaryFailed(false);
+            },
+            children: [
+              item.icon,
+              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: item.label })
+            ]
+          },
+          item.id
+        )) }),
+        /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-source-meta", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-source-title", title: preview?.source?.title || request3.sourceTitle, children: preview?.source?.title || request3.sourceTitle || sourceName }),
+          (preview?.source?.cwd || request3.cwd) && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("div", { className: "dchat-handoff-source-cwd", title: preview?.source?.cwd || request3.cwd, children: preview?.source?.cwd || request3.cwd })
+        ] }),
+        loadingPreview && !preview && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-loading", role: "status", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.StateDot, { state: "ongoing" }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.loading") })
+        ] }),
+        previewError && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("p", { className: "dchat-handoff-error", role: "alert", children: previewError }),
+        preview && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(import_jsx_runtime44.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-stats", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", children: t(`handoff.mode.${summarize && canSummarize ? "summary" : preview.mode}`) }),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", children: t("handoff.statsTurns", { count: preview.stats.turnCount }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-chip", children: t("handoff.statsTokens", { tokens: preview.stats.estimatedTokens.toLocaleString() }) }),
+            preview.workspace?.isGit && /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-chip", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconBranchOutlineRegular, { size: 12 }),
+              preview.workspace.dirtyCount > 0 ? t("handoff.statsGitDirty", { branch: preview.workspace.branch || "HEAD", count: preview.workspace.dirtyCount }) : t("handoff.statsGitClean", { branch: preview.workspace.branch || "HEAD" })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("label", { className: "dchat-handoff-toggle", "data-disabled": !canSummarize || submitting || void 0, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+              "input",
+              {
+                type: "checkbox",
+                checked: canSummarize && summarize,
+                disabled: !canSummarize || submitting,
+                onChange: (event2) => {
+                  setSummarize(event2.target.checked);
+                  summarizePrefStore.set(event2.target.checked);
+                  setSubmitError("");
+                  setSummaryFailed(false);
+                }
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-toggle-copy", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: "dchat-handoff-toggle-title", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconSparkleRegular, { size: 13 }),
+                t("handoff.summarizeLabel", { engine: sourceName })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: "dchat-handoff-toggle-hint", children: canSummarize ? t("handoff.summarizeHint") : t("handoff.summarizeUnavailable") })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("div", { className: "dchat-handoff-preview-section", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "dchat-handoff-preview-toggle",
+                "aria-expanded": showPreviewText,
+                onClick: () => setShowPreviewText((v) => !v),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+                    import_dsh_client_ui_primitives36.IconChevronRightOutlineRegular,
+                    {
+                      size: 13,
+                      className: "dchat-handoff-preview-chevron",
+                      "data-open": showPreviewText || void 0
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { children: t("handoff.previewToggle") })
+                ]
+              }
+            ),
+            showPreviewText && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("pre", { className: "dchat-handoff-preview-code", children: preview.previewPrompt })
+          ] })
+        ] }),
+        submitError && /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("p", { className: "dchat-handoff-error", role: "alert", children: submitError })
+      ] })
+    }
+  );
+}
+
 // worktree-prompt.mjs
 function createWorktreePrompt(cwd, from, api = { createSession, createWorktree, sessionAction }) {
   let path;
@@ -19323,8 +20362,8 @@ function avoidComposerOverlap(region) {
 }
 
 // WorktreeToggle.jsx
-var import_react39 = require("react");
-var import_dsh_client_ui_primitives36 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react40 = require("react");
+var import_dsh_client_ui_primitives37 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // ../node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/src/client/WorktreeToggle.module.css
 var WorktreeToggle_default = {
@@ -19342,7 +20381,7 @@ var WorktreeToggle_default = {
 };
 
 // WorktreeToggle.jsx
-var import_jsx_runtime44 = require("react/jsx-runtime");
+var import_jsx_runtime45 = require("react/jsx-runtime");
 var worktreeKeys = [
   "worktree.label",
   "worktree.hint",
@@ -19362,8 +20401,8 @@ var worktreeCopy = {
   zh: pickKeys(zh)
 };
 function BaseMenu({ base, current, branches, disabled, onRefresh, onSelect, t }) {
-  const [open, setOpen] = (0, import_react39.useState)(false);
-  const [loading, setLoading] = (0, import_react39.useState)(false);
+  const [open, setOpen] = (0, import_react40.useState)(false);
+  const [loading, setLoading] = (0, import_react40.useState)(false);
   const toggle = () => {
     if (open) {
       setOpen(false);
@@ -19383,14 +20422,14 @@ function BaseMenu({ base, current, branches, disabled, onRefresh, onSelect, t })
     { type: "label", id: "title", text: t("worktree.baseMenu") },
     ...(branches ?? []).map((name) => ({
       id: name,
-      label: name === current ? /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: WorktreeToggle_default.option, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.optionName, children: name }),
-        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.optionNote, children: t("worktree.currentBranch") })
-      ] }) : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.optionName, children: name })
+      label: name === current ? /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)("span", { className: WorktreeToggle_default.option, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: WorktreeToggle_default.optionName, children: name }),
+        /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: WorktreeToggle_default.optionNote, children: t("worktree.currentBranch") })
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: WorktreeToggle_default.optionName, children: name })
     }))
   ];
-  return /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
-    import_dsh_client_ui_primitives36.Menu,
+  return /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
+    import_dsh_client_ui_primitives37.Menu,
     {
       open,
       items,
@@ -19403,9 +20442,9 @@ function BaseMenu({ base, current, branches, disabled, onRefresh, onSelect, t })
       side: "bottom",
       align: "end",
       portal: true,
-      anchor: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("button", { type: "button", className: WorktreeToggle_default.base, "aria-haspopup": "menu", "aria-expanded": open, disabled: loading || disabled, onClick: toggle, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.baseLabel, children: base === null ? t("worktree.baseHead") : t("worktree.base", { branch: base }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconChevronDownOutlineRegular, { size: 12, className: clsx_default(WorktreeToggle_default.chevron, open && WorktreeToggle_default.chevronOpen) })
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)("button", { type: "button", className: WorktreeToggle_default.base, "aria-haspopup": "menu", "aria-expanded": open, disabled: loading || disabled, onClick: toggle, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: WorktreeToggle_default.baseLabel, children: base === null ? t("worktree.baseHead") : t("worktree.base", { branch: base }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives37.IconChevronDownOutlineRegular, { size: 12, className: clsx_default(WorktreeToggle_default.chevron, open && WorktreeToggle_default.chevronOpen) })
       ] })
     }
   );
@@ -19418,8 +20457,8 @@ function WorktreeToggle({ gitInfo, enabled, from, disabled, onToggle, onSelectBa
   const branchTip = enabled || gitInfo.current === null ? branchText : t("worktree.currentBranchTip", { branch: gitInfo.current });
   const usable = Boolean(gitInfo.commit) && (gitInfo.branches?.length ?? 0) > 0;
   const checkboxDisabled = Boolean(disabled) || !gitInfo.commit && !enabled;
-  return /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("span", { className: WorktreeToggle_default.root, "data-forge-worktree": "", children: [
-    enabled && usable ? /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)("span", { className: WorktreeToggle_default.root, "data-forge-worktree": "", children: [
+    enabled && usable ? /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
       BaseMenu,
       {
         base: base ?? null,
@@ -19430,7 +20469,7 @@ function WorktreeToggle({ gitInfo, enabled, from, disabled, onToggle, onSelectBa
         onSelect: onSelectBase,
         t
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.Tooltip, { label: branchTip, side: "bottom", portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)(
+    ) : /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives37.Tooltip, { label: branchTip, side: "bottom", portal: true, openOnClick: true, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(
       "button",
       {
         type: "button",
@@ -19439,13 +20478,13 @@ function WorktreeToggle({ gitInfo, enabled, from, disabled, onToggle, onSelectBa
         "data-forge-current-branch": enabled ? void 0 : "",
         "data-forge-base-branch": enabled ? "" : void 0,
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.IconBranchOutlineRegular, { size: 14 }),
-          /* @__PURE__ */ (0, import_jsx_runtime44.jsx)("span", { className: WorktreeToggle_default.baseLabel, children: branchText })
+          /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives37.IconBranchOutlineRegular, { size: 14 }),
+          /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: WorktreeToggle_default.baseLabel, children: branchText })
         ]
       }
     ) }),
-    /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(import_dsh_client_ui_primitives36.Tooltip, { label: t("worktree.hint"), side: "bottom", delayMs: 500, children: /* @__PURE__ */ (0, import_jsx_runtime44.jsxs)("label", { className: WorktreeToggle_default.toggle, "data-disabled": checkboxDisabled ? "" : void 0, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime44.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives37.Tooltip, { label: t("worktree.hint"), side: "bottom", delayMs: 500, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)("label", { className: WorktreeToggle_default.toggle, "data-disabled": checkboxDisabled ? "" : void 0, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
         "input",
         {
           type: "checkbox",
@@ -19461,13 +20500,13 @@ function WorktreeToggle({ gitInfo, enabled, from, disabled, onToggle, onSelectBa
 }
 
 // ComposerCommands.jsx
-var import_react41 = require("react");
-var import_dsh_client_ui_primitives39 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react42 = require("react");
+var import_dsh_client_ui_primitives40 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.tsx
-var import_dsh_client_ui_primitives37 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_react40 = require("react");
 var import_dsh_client_ui_primitives38 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react41 = require("react");
+var import_dsh_client_ui_primitives39 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.module.css
 var MenuView_default = {
@@ -19495,38 +20534,38 @@ var MenuView_default = {
 };
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.tsx
-var import_jsx_runtime45 = require("react/jsx-runtime");
+var import_jsx_runtime46 = require("react/jsx-runtime");
 var MAX_HEIGHT = 400;
 var TOP_MARGIN = 84;
 function optionId(source2, index2) {
   return `dsh-slash-option-${source2}-${index2}`;
 }
 function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
-  const state = (0, import_react40.useSyncExternalStore)(
+  const state = (0, import_react41.useSyncExternalStore)(
     (fn) => menu.subscribe(fn),
     () => menu.getSnapshot()
   );
-  const crumbs = (0, import_react40.useSyncExternalStore)(
+  const crumbs = (0, import_react41.useSyncExternalStore)(
     (fn) => headers.subscribe(fn),
     () => headers.getSnapshot()
   );
-  const listRef = (0, import_react40.useRef)(null);
-  const viewportRef = (0, import_react40.useRef)(null);
-  const [hasOverflowBelow, setHasOverflowBelow] = (0, import_react40.useState)(false);
-  const maxHeight = (0, import_dsh_client_ui_primitives38.useAnchoredMaxHeight)(listRef, MAX_HEIGHT, state, TOP_MARGIN);
-  const updateOverflowHint = (0, import_react40.useCallback)(() => {
+  const listRef = (0, import_react41.useRef)(null);
+  const viewportRef = (0, import_react41.useRef)(null);
+  const [hasOverflowBelow, setHasOverflowBelow] = (0, import_react41.useState)(false);
+  const maxHeight = (0, import_dsh_client_ui_primitives39.useAnchoredMaxHeight)(listRef, MAX_HEIGHT, state, TOP_MARGIN);
+  const updateOverflowHint = (0, import_react41.useCallback)(() => {
     const viewport = viewportRef.current;
     setHasOverflowBelow(viewport !== null && viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1);
   }, []);
-  (0, import_react40.useLayoutEffect)(() => {
+  (0, import_react41.useLayoutEffect)(() => {
     updateOverflowHint();
   }, [state, maxHeight, updateOverflowHint]);
   const highlight = state.open ? state.highlight : null;
-  (0, import_react40.useEffect)(() => {
+  (0, import_react41.useEffect)(() => {
     if (highlight === null) return;
     document.getElementById(optionId(highlight.source, highlight.index))?.scrollIntoView({ block: "nearest" });
   }, [highlight]);
-  (0, import_react40.useEffect)(() => {
+  (0, import_react41.useEffect)(() => {
     if (!state.open) return;
     const onPointerDown = (ev) => {
       if (!(ev.target instanceof Node)) return;
@@ -19544,8 +20583,8 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
   return (
     // The listbox role sits on the scrolling viewport, not this shell: a
     // breadcrumb header is not an option, and a listbox may not carry one.
-    /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(
-      import_dsh_client_ui_primitives37.MenuSurface,
+    /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)(
+      import_dsh_client_ui_primitives38.MenuSurface,
       {
         ref: listRef,
         className: MenuView_default.menu,
@@ -19555,9 +20594,9 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
         children: [
           state.groups.map((group) => {
             const trail = crumbs.get(group.source);
-            return trail === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("nav", { className: MenuView_default.crumbs, "aria-label": t("crumbs.aria"), children: trail.map((crumb, index2) => /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(import_react40.Fragment, { children: [
-              index2 > 0 && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.crumbSeparator, "aria-hidden": true, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives38.IconChevronRightOutlineRegular, {}) }),
-              /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
+            return trail === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("nav", { className: MenuView_default.crumbs, "aria-label": t("crumbs.aria"), children: trail.map((crumb, index2) => /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)(import_react41.Fragment, { children: [
+              index2 > 0 && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("span", { className: MenuView_default.crumbSeparator, "aria-hidden": true, children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives39.IconChevronRightOutlineRegular, {}) }),
+              /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(
                 "button",
                 {
                   type: "button",
@@ -19573,7 +20612,7 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
               )
             ] }, `${String(index2)}-${crumb.value}`)) }, group.source);
           }),
-          /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(
             "div",
             {
               ref: viewportRef,
@@ -19582,16 +20621,16 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
               "aria-label": t("suggestions.aria"),
               "aria-activedescendant": highlight !== null ? optionId(highlight.source, highlight.index) : void 0,
               onScroll: updateOverflowHint,
-              children: state.groups.map((group) => group.status === "ready" && group.items.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(import_react40.Fragment, { children: [
-                group.showGroupTitle === false || group.items.some((item) => item.section !== void 0) ? null : /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: MenuView_default.groupTitle, role: "presentation", "data-source": group.source, children: t(group.source) }),
-                group.status === "pending" && group.items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)("div", { role: "status", "aria-label": t("loading"), "data-source": group.source, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: MenuView_default.skeletonRow, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.skeletonBar, style: { width: "32%" } }) }),
-                  /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: MenuView_default.skeletonRow, children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.skeletonBar, style: { width: "48%" } }) })
+              children: state.groups.map((group) => group.status === "ready" && group.items.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)(import_react41.Fragment, { children: [
+                group.showGroupTitle === false || group.items.some((item) => item.section !== void 0) ? null : /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("div", { className: MenuView_default.groupTitle, role: "presentation", "data-source": group.source, children: t(group.source) }),
+                group.status === "pending" && group.items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)("div", { role: "status", "aria-label": t("loading"), "data-source": group.source, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("div", { className: MenuView_default.skeletonRow, children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("span", { className: MenuView_default.skeletonBar, style: { width: "32%" } }) }),
+                  /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("div", { className: MenuView_default.skeletonRow, children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("span", { className: MenuView_default.skeletonBar, style: { width: "48%" } }) })
                 ] }) : group.items.map((item, index2) => {
                   const active = highlight !== null && highlight.source === group.source && highlight.index === index2;
-                  return /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(import_react40.Fragment, { children: [
-                    item.section !== void 0 && item.section !== group.items[index2 - 1]?.section ? /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("div", { className: MenuView_default.sectionTitle, role: "presentation", children: item.section }) : null,
-                    /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)(
+                  return /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)(import_react41.Fragment, { children: [
+                    item.section !== void 0 && item.section !== group.items[index2 - 1]?.section ? /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("div", { className: MenuView_default.sectionTitle, role: "presentation", children: item.section }) : null,
+                    /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)(
                       "button",
                       {
                         id: optionId(group.source, index2),
@@ -19607,14 +20646,14 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
                           onHover(group.source, index2);
                         },
                         children: [
-                          item.icon !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.itemIcon, "aria-hidden": true, children: typeof item.icon === "string" ? /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives38.ReferenceIconRegular, { kind: item.icon, size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(item.icon, { size: 14 }) }),
-                          /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.itemName, children: item.label ?? item.name }),
-                          item.label !== void 0 && item.label.toLowerCase() !== item.name.toLowerCase() && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.itemAlias, children: item.name }),
-                          item.description !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.itemDescription, children: item.description }),
-                          item.drill === true && /* @__PURE__ */ (0, import_jsx_runtime45.jsxs)("span", { className: MenuView_default.trailing, children: [
-                            /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("span", { className: MenuView_default.drillHintText, "aria-hidden": true, children: t("drill.hint") }),
-                            /* @__PURE__ */ (0, import_jsx_runtime45.jsx)("kbd", { className: MenuView_default.drillHint, "aria-hidden": true, children: t("drill.key") }),
-                            /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(
+                          item.icon !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("span", { className: MenuView_default.itemIcon, "aria-hidden": true, children: typeof item.icon === "string" ? /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives39.ReferenceIconRegular, { kind: item.icon, size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(item.icon, { size: 14 }) }),
+                          /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("span", { className: MenuView_default.itemName, children: item.label ?? item.name }),
+                          item.label !== void 0 && item.label.toLowerCase() !== item.name.toLowerCase() && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("span", { className: MenuView_default.itemAlias, children: item.name }),
+                          item.description !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("span", { className: MenuView_default.itemDescription, children: item.description }),
+                          item.drill === true && /* @__PURE__ */ (0, import_jsx_runtime46.jsxs)("span", { className: MenuView_default.trailing, children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("span", { className: MenuView_default.drillHintText, "aria-hidden": true, children: t("drill.hint") }),
+                            /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("kbd", { className: MenuView_default.drillHint, "aria-hidden": true, children: t("drill.key") }),
+                            /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(
                               "span",
                               {
                                 role: "button",
@@ -19625,7 +20664,7 @@ function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t }) {
                                   ev.stopPropagation();
                                   onPick(group.source, index2, "drill");
                                 },
-                                children: /* @__PURE__ */ (0, import_jsx_runtime45.jsx)(import_dsh_client_ui_primitives38.IconChevronRightOutlineRegular, { size: 12 })
+                                children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives39.IconChevronRightOutlineRegular, { size: 12 })
                               }
                             )
                           ] })
@@ -19736,31 +20775,31 @@ function composerMenuEntries(entries, addItems, query, t) {
 }
 
 // ComposerCommands.jsx
-var import_jsx_runtime46 = require("react/jsx-runtime");
+var import_jsx_runtime47 = require("react/jsx-runtime");
 var noSubscription2 = () => () => {
 };
 var emptyHeaders = /* @__PURE__ */ new Map();
 function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, addItems, sessionId, disabled, t }) {
-  const source2 = `direct-chat-command-${(0, import_react41.useId)()}`;
-  const mentionSource = `direct-chat-mention-${(0, import_react41.useId)()}`;
-  const caretAfterUpdate = (0, import_react41.useRef)(null);
-  const composing = (0, import_react41.useRef)(false);
-  const compositionEnded = (0, import_react41.useRef)(false);
-  const fileCache = (0, import_react41.useRef)(/* @__PURE__ */ new Map());
-  const [selection2, setSelection] = (0, import_react41.useState)(null);
-  const [dismissedDraft, setDismissedDraft] = (0, import_react41.useState)(null);
-  const [plusOpen, setPlusOpen] = (0, import_react41.useState)(false);
-  const [selectedId, setSelectedId] = (0, import_react41.useState)(null);
-  const [mentionState, setMentionState] = (0, import_react41.useState)({ key: "", status: "idle", entries: [] });
+  const source2 = `direct-chat-command-${(0, import_react42.useId)()}`;
+  const mentionSource = `direct-chat-mention-${(0, import_react42.useId)()}`;
+  const caretAfterUpdate = (0, import_react42.useRef)(null);
+  const composing = (0, import_react42.useRef)(false);
+  const compositionEnded = (0, import_react42.useRef)(false);
+  const fileCache = (0, import_react42.useRef)(/* @__PURE__ */ new Map());
+  const [selection2, setSelection] = (0, import_react42.useState)(null);
+  const [dismissedDraft, setDismissedDraft] = (0, import_react42.useState)(null);
+  const [plusOpen, setPlusOpen] = (0, import_react42.useState)(false);
+  const [selectedId, setSelectedId] = (0, import_react42.useState)(null);
+  const [mentionState, setMentionState] = (0, import_react42.useState)({ key: "", status: "idle", entries: [] });
   const typedRange = selection2 && slashCommandAt(draft, selection2.start, selection2.end);
   const slashRange = !plusOpen && dismissedDraft !== draft ? typedRange : null;
   const mentionRange = !disabled && !plusOpen && !slashRange && dismissedDraft !== draft && selection2 ? atMentionAt(draft, selection2.start, selection2.end) : null;
   const mentionParts = mentionRange ? splitMentionQuery(mentionRange.query) : null;
   const mentionKey = mentionParts && sessionId ? `${sessionId}:${mentionParts.dir}` : "";
-  (0, import_react41.useEffect)(() => {
+  (0, import_react42.useEffect)(() => {
     fileCache.current.clear();
   }, [sessionId]);
-  (0, import_react41.useEffect)(() => {
+  (0, import_react42.useEffect)(() => {
     if (!mentionKey || !sessionId || !mentionParts) return;
     const cached = fileCache.current.get(mentionKey);
     if (cached) {
@@ -19845,14 +20884,14 @@ function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, a
     if (node2?.value === text) node2.setSelectionRange(caret, caret);
     else caretAfterUpdate.current = caret;
   };
-  (0, import_react41.useLayoutEffect)(() => {
+  (0, import_react42.useLayoutEffect)(() => {
     if (caretAfterUpdate.current === null) return;
     const caret = caretAfterUpdate.current;
     caretAfterUpdate.current = null;
     input.current?.setSelectionRange(caret, caret);
     setSelection({ start: caret, end: caret });
   }, [draft, input]);
-  (0, import_react41.useEffect)(() => {
+  (0, import_react42.useEffect)(() => {
     if (disabled) setPlusOpen(false);
   }, [disabled]);
   const choose = (entry, range = slashRange, action) => {
@@ -19920,7 +20959,7 @@ function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, a
     "drill.aria": t("mention.drillAria")
   })[key] ?? key;
   return {
-    dropdown: open && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)("div", { className: InputBar_default.overlayAnchor, "data-composer-overlay": true, children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(
+    dropdown: open && /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("div", { className: InputBar_default.overlayAnchor, "data-composer-overlay": true, children: /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(
       MenuView,
       {
         menu,
@@ -19940,7 +20979,7 @@ function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, a
         onDismiss: close
       }
     ) }),
-    plus: (addItems.length > 0 || entries.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives39.Tooltip, { label: t("plus.title"), side: "top", delayMs: 500, portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(
+    plus: (addItems.length > 0 || entries.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives40.Tooltip, { label: t("plus.title"), side: "top", delayMs: 500, portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(
       "button",
       {
         type: "button",
@@ -19951,12 +20990,12 @@ function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, a
         disabled,
         onMouseDown: (event2) => event2.preventDefault(),
         onClick: (event2) => {
-          if (!event2.detail || !(0, import_dsh_client_ui_primitives39.isMobileDevice)()) refocus();
+          if (!event2.detail || !(0, import_dsh_client_ui_primitives40.isMobileDevice)()) refocus();
           if (plusOpen) return close();
           setSelectedId(null);
           setPlusOpen(true);
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime46.jsx)(import_dsh_client_ui_primitives39.IconPlusOutlineMedium, { size: 14 })
+        children: /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives40.IconPlusOutlineMedium, { size: 14 })
       }
     ) }),
     stageText(text) {
@@ -20004,8 +21043,8 @@ function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, a
 }
 
 // ReviewCommand.jsx
-var import_react42 = require("react");
-var import_dsh_client_ui_primitives40 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react43 = require("react");
+var import_dsh_client_ui_primitives41 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // review-command.mjs
 function codexPromptCommand(text) {
@@ -20020,7 +21059,7 @@ function reviewDraft(target, value) {
 }
 
 // ReviewCommand.jsx
-var import_jsx_runtime47 = require("react/jsx-runtime");
+var import_jsx_runtime48 = require("react/jsx-runtime");
 var targets = [
   ["uncommitted", "/review uncommitted"],
   ["base", "/review base <branch>"],
@@ -20028,12 +21067,12 @@ var targets = [
   ["custom", "/review custom <instructions>"]
 ];
 function ReviewCommand({ replaceDraft, close, stage, t }) {
-  const name = (0, import_react42.useId)();
-  const [target, setTarget] = (0, import_react42.useState)(null);
-  const [value, setValue] = (0, import_react42.useState)("");
+  const name = (0, import_react43.useId)();
+  const [target, setTarget] = (0, import_react43.useState)(null);
+  const [value, setValue] = (0, import_react43.useState)("");
   const command = reviewDraft(target, value);
-  return /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)(
-    import_dsh_client_ui_primitives40.Modal,
+  return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
+    import_dsh_client_ui_primitives41.Modal,
     {
       open: true,
       title: t("composer.reviewTitle"),
@@ -20042,15 +21081,15 @@ function ReviewCommand({ replaceDraft, close, stage, t }) {
       onClose: close,
       className: "dchat-command-dialog",
       contentClassName: "dchat-command-dialog-content",
-      footer: /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)(import_jsx_runtime47.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives40.Button, { variant: "outline", onClick: close, children: t("cancel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(import_dsh_client_ui_primitives40.Button, { variant: "primary", disabled: !command, onClick: () => {
+      footer: /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { variant: "outline", onClick: close, children: t("cancel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { variant: "primary", disabled: !command, onClick: () => {
           if (command) stage(command);
         }, children: t("composer.stageCommand") })
       ] }),
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("div", { className: "dchat-review-targets", role: "radiogroup", "aria-label": t("composer.reviewTarget"), children: targets.map(([key, syntax], index2) => /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("label", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime47.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("div", { className: "dchat-review-targets", role: "radiogroup", "aria-label": t("composer.reviewTarget"), children: targets.map(([key, syntax], index2) => /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("label", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
             "input",
             {
               name,
@@ -20063,24 +21102,24 @@ function ReviewCommand({ replaceDraft, close, stage, t }) {
               }
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("span", { children: [
             t(`composer.review.${key}`),
-            /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("code", { children: syntax })
+            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("code", { children: syntax })
           ] })
         ] }, key)) }),
-        target && target !== "uncommitted" && /* @__PURE__ */ (0, import_jsx_runtime47.jsxs)("label", { className: "dchat-review-argument", children: [
+        target && target !== "uncommitted" && /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("label", { className: "dchat-review-argument", children: [
           t(`composer.reviewValue.${target}`),
-          target === "custom" ? /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("textarea", { rows: 3, value, onChange: (event2) => setValue(event2.currentTarget.value) }) : /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("input", { value, onChange: (event2) => setValue(event2.currentTarget.value), autoComplete: "off", spellCheck: false })
+          target === "custom" ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("textarea", { rows: 3, value, onChange: (event2) => setValue(event2.currentTarget.value) }) : /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("input", { value, onChange: (event2) => setValue(event2.currentTarget.value), autoComplete: "off", spellCheck: false })
         ] }),
-        replaceDraft && /* @__PURE__ */ (0, import_jsx_runtime47.jsx)("p", { className: "dchat-command-replace-note", children: t("composer.replacesDraft") })
+        replaceDraft && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("p", { className: "dchat-command-replace-note", children: t("composer.replacesDraft") })
       ]
     }
   );
 }
 
 // PlanReview.jsx
-var import_react43 = require("react");
-var import_dsh_client_ui_primitives41 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react44 = require("react");
+var import_dsh_client_ui_primitives42 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // plan-review.mjs
 var approveValues = /* @__PURE__ */ new Set(["approve", "implement"]);
@@ -20127,26 +21166,26 @@ function planReviewContent(plan, value, feedback) {
 }
 
 // PlanReview.jsx
-var import_jsx_runtime48 = require("react/jsx-runtime");
+var import_jsx_runtime49 = require("react/jsx-runtime");
 var noopSubscribe = () => () => {
 };
 var noopSnapshot = () => void 0;
 var planCardSnapshot = () => ({ channel: "waterfall" });
 var openedSidebarPlans = /* @__PURE__ */ new Set();
 function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabled, submit, preview, openSidebar, autoOpen = false, t }) {
-  const Composer = (0, import_react43.useSyncExternalStore)(source2?.subscribe ?? noopSubscribe, source2?.getPlanSnapshot ?? noopSnapshot, noopSnapshot);
-  const [dialog, setDialog] = (0, import_react43.useState)(null);
-  const [feedback, setFeedback] = (0, import_react43.useState)("");
-  const [error, setError] = (0, import_react43.useState)("");
-  const [submitting, setSubmitting] = (0, import_react43.useState)(false);
-  const [presentation, setPresentation] = (0, import_react43.useState)(0);
-  const submission = (0, import_react43.useRef)(false);
+  const Composer = (0, import_react44.useSyncExternalStore)(source2?.subscribe ?? noopSubscribe, source2?.getPlanSnapshot ?? noopSnapshot, noopSnapshot);
+  const [dialog, setDialog] = (0, import_react44.useState)(null);
+  const [feedback, setFeedback] = (0, import_react44.useState)("");
+  const [error, setError] = (0, import_react44.useState)("");
+  const [submitting, setSubmitting] = (0, import_react44.useState)(false);
+  const [presentation, setPresentation] = (0, import_react44.useState)(0);
+  const submission = (0, import_react44.useRef)(false);
   const heading = plan.title || t("planReview.title");
   const reviseLabel = plan.supportsFeedback ? t("planReview.requestChanges") : plan.revise.label;
   const approveLabel = plan.supportsFeedback ? t("planReview.approve") : plan.approve.label;
   const blocked = disabled || submitting;
   const key = [requestKey, presentation].join(":");
-  const question = (0, import_react43.useMemo)(() => planReviewQuestion(plan, heading), [plan, heading]);
+  const question = (0, import_react44.useMemo)(() => planReviewQuestion(plan, heading), [plan, heading]);
   const commit = async (decision, note) => {
     if (disabled || submission.current) throw new Error(t("request.failed"));
     submission.current = true;
@@ -20184,34 +21223,34 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
     }
     return commit(plan.approve.value);
   };
-  (0, import_react43.useEffect)(() => {
+  (0, import_react44.useEffect)(() => {
     if (!autoOpen || !openSidebar || !plan.markdown) return;
     const identity = `${sessionId || ""}:${requestKey}`;
     if (openedSidebarPlans.has(identity)) return;
     openedSidebarPlans.add(identity);
     openSidebar();
   }, [autoOpen, openSidebar, plan.markdown, sessionId, requestKey]);
-  const previewButton = plan.markdown && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "outline", onClick: () => openSidebar ? openSidebar() : setDialog("preview"), children: t("planReview.preview") });
+  const previewButton = plan.markdown && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", onClick: () => openSidebar ? openSidebar() : setDialog("preview"), children: t("planReview.preview") });
   const fallback = () => {
-    const summary = plan.markdown && (0, import_dsh_client_ui_primitives41.extractMarkdownPlainText)?.(plan.markdown, { mode: "first-line" });
-    return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("section", { className: "dchat-approval dchat-plan-review", "aria-label": heading, "aria-busy": submitting, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-plan-review-heading", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("h3", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.StateDot, { state: submitting ? "ongoing" : "warning" }),
+    const summary = plan.markdown && (0, import_dsh_client_ui_primitives42.extractMarkdownPlainText)?.(plan.markdown, { mode: "first-line" });
+    return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("section", { className: "dchat-approval dchat-plan-review", "aria-label": heading, "aria-busy": submitting, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-plan-review-heading", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("h3", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.StateDot, { state: submitting ? "ongoing" : "warning" }),
           summary || heading
         ] }),
         previewButton
       ] }),
-      plan.description && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("p", { children: plan.description }),
-      error && dialog !== "revise" && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("p", { className: "dchat-error", role: "alert", children: error }),
-      /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("div", { className: "dchat-approval-actions", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "outline", disabled: blocked, onClick: () => void requestChanges().catch(showError), children: reviseLabel }),
-        /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { size: "sm", variant: "primary", disabled: blocked, onClick: () => void commit(plan.approve.value).catch(showError), children: approveLabel })
+      plan.description && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("p", { children: plan.description }),
+      error && dialog !== "revise" && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("p", { className: "dchat-error", role: "alert", children: error }),
+      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-approval-actions", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", disabled: blocked, onClick: () => void requestChanges().catch(showError), children: reviseLabel }),
+        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "primary", disabled: blocked, onClick: () => void commit(plan.approve.value).catch(showError), children: approveLabel })
       ] })
     ] });
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-    Composer && plan.markdown ? /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(NativeQuestionBoundary, { resetKey: key, composer: Composer, fallback, children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("fieldset", { className: "dchat-native-question dchat-plan-review-host", disabled: blocked, children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+    Composer && plan.markdown ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(NativeQuestionBoundary, { resetKey: key, composer: Composer, fallback, children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("fieldset", { className: "dchat-native-question dchat-plan-review-host", disabled: blocked, children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
       Composer,
       {
         matched: {
@@ -20232,8 +21271,8 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
       },
       key
     ) }) }) : fallback(),
-    /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
-      import_dsh_client_ui_primitives41.Modal,
+    /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+      import_dsh_client_ui_primitives42.Modal,
       {
         open: dialog === "preview",
         title: t("planReview.preview"),
@@ -20241,11 +21280,11 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
         closeLabel: t("close"),
         className: "dchat-plan-preview-dialog",
         contentClassName: "dchat-command-dialog-content",
-        children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.MarkdownDelegateProvider, { openFile: preview.openFile, openExternalLink: preview.openExternalLink, children: /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.MarkdownText, { text: normalizeMarkdownFileUrls(plan.markdown), labels: preview.labels, fileMentions: preview.fileMentions }) })
+        children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.MarkdownDelegateProvider, { openFile: preview.openFile, openExternalLink: preview.openExternalLink, children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.MarkdownText, { text: normalizeMarkdownFileUrls(plan.markdown), labels: preview.labels, fileMentions: preview.fileMentions }) })
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(
-      import_dsh_client_ui_primitives41.Modal,
+    /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+      import_dsh_client_ui_primitives42.Modal,
       {
         open: dialog === "revise",
         title: t("planReview.requestChanges"),
@@ -20253,14 +21292,14 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
         closeLabel: t("close"),
         className: "dchat-command-dialog",
         contentClassName: "dchat-command-dialog-content",
-        footer: /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)(import_jsx_runtime48.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { variant: "outline", disabled: submitting, onClick: closeDialog, children: t("cancel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(import_dsh_client_ui_primitives41.Button, { variant: "primary", disabled: blocked, onClick: sendFeedback, children: reviseLabel })
+        footer: /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { variant: "outline", disabled: submitting, onClick: closeDialog, children: t("cancel") }),
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { variant: "primary", disabled: blocked, onClick: sendFeedback, children: reviseLabel })
         ] }),
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime48.jsxs)("label", { className: "dchat-review-argument", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("label", { className: "dchat-review-argument", children: [
             t("planReview.feedback"),
-            /* @__PURE__ */ (0, import_jsx_runtime48.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
               "textarea",
               {
                 "data-modal-autofocus": "",
@@ -20271,7 +21310,7 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
               }
             )
           ] }),
-          error && /* @__PURE__ */ (0, import_jsx_runtime48.jsx)("p", { className: "dchat-error", role: "alert", children: error })
+          error && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("p", { className: "dchat-error", role: "alert", children: error })
         ]
       }
     )
@@ -20279,8 +21318,8 @@ function DirectPlanReview({ source: source2, sessionId, requestKey, plan, disabl
 }
 
 // SessionPet.jsx
-var import_react44 = require("react");
-var import_dsh_client_ui_primitives42 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_react45 = require("react");
+var import_dsh_client_ui_primitives43 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // pet-failures.mjs
 function createNativeFailures() {
@@ -20515,7 +21554,7 @@ function buildPetTaskEntries(item, t) {
 }
 
 // SessionPet.jsx
-var import_jsx_runtime49 = require("react/jsx-runtime");
+var import_jsx_runtime50 = require("react/jsx-runtime");
 var PET_POS_KEY = "dsh-direct-chat.pet-pos";
 var PET_SOUND_KEY = "dsh-direct-chat.pet-sound";
 var PET_SIZE_KEY = "dsh-direct-chat.pet-size";
@@ -20684,7 +21723,7 @@ var petAlertStore = {
   }
 };
 function SoundIcon({ enabled, size = 16 }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
     "svg",
     {
       width: size,
@@ -20697,11 +21736,11 @@ function SoundIcon({ enabled, size = 16 }) {
       strokeLinejoin: "round",
       "aria-hidden": "true",
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M2.5 6.2H5l3.5-2.7v9L5 9.8H2.5a.5.5 0 0 1-.5-.5V6.7a.5.5 0 0 1 .5-.5Z" }),
-        enabled ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M10.8 5.6a3.3 3.3 0 0 1 0 4.8" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M12.7 3.9a5.7 5.7 0 0 1 0 8.2" })
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m11 5.8 3.4 4.4m0-4.4L11 10.2" })
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M2.5 6.2H5l3.5-2.7v9L5 9.8H2.5a.5.5 0 0 1-.5-.5V6.7a.5.5 0 0 1 .5-.5Z" }),
+        enabled ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M10.8 5.6a3.3 3.3 0 0 1 0 4.8" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M12.7 3.9a5.7 5.7 0 0 1 0 8.2" })
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m11 5.8 3.4 4.4m0-4.4L11 10.2" })
       ]
     }
   );
@@ -20727,7 +21766,7 @@ function clampPos(x, y) {
 function PetSprite({ mood }) {
   const fallen = mood === "fallen";
   const cycling = mood === "running";
-  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
     "svg",
     {
       className: "dchat-pet-svg",
@@ -20741,64 +21780,64 @@ function PetSprite({ mood }) {
       strokeLinejoin: "round",
       "aria-hidden": "true",
       children: [
-        (cycling || fallen) && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { transform: fallen ? "translate(-2 -4) rotate(-27 13 24) scale(.67)" : void 0, children: [
-          [9, 31].map((x) => /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { transform: `translate(${x} 31)`, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("circle", { r: "6", fill: "#d6f5e8", strokeWidth: "2.6" }),
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { className: cycling ? "dchat-pet-wheel" : void 0, d: "M0-4V0l3.5 2M0 0l-3.5 2", stroke: "#599887", strokeWidth: "1.4" })
+        (cycling || fallen) && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("g", { transform: fallen ? "translate(-2 -4) rotate(-27 13 24) scale(.67)" : void 0, children: [
+          [9, 31].map((x) => /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("g", { transform: `translate(${x} 31)`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("circle", { r: "6", fill: "#d6f5e8", strokeWidth: "2.6" }),
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { className: cycling ? "dchat-pet-wheel" : void 0, d: "M0-4V0l3.5 2M0 0l-3.5 2", stroke: "#599887", strokeWidth: "1.4" })
           ] }, x)),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M9 31l7-10 5 10H9m12 0 6-12 4 12m-7-12h4", stroke: "#197969", strokeWidth: "2.8" })
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M9 31l7-10 5 10H9m12 0 6-12 4 12m-7-12h4", stroke: "#197969", strokeWidth: "2.8" })
         ] }),
-        fallen && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M5 36h29", stroke: "#9a8073", strokeWidth: "1.3" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m29 28 2-4 1 4 4-1-2 4", stroke: "#c05a39", strokeWidth: "1.8" })
+        fallen && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("g", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M5 36h29", stroke: "#9a8073", strokeWidth: "1.3" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m29 28 2-4 1 4 4-1-2 4", stroke: "#c05a39", strokeWidth: "1.8" })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { transform: fallen ? "translate(5 4) rotate(78 17 18)" : cycling ? "translate(4 -2) scale(.87)" : "translate(0 2)", children: [
-          cycling ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m12 25 2 5 5 1", stroke: "#b36530", strokeWidth: "2.4" }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { fill: "#ffb14c", strokeWidth: "1.4", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m10 26 1 7-4 2 8-.4-2-2-1-7Z" }),
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m16 26 1 6-2 2 8-.5-4-2-1-6Z" })
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("g", { transform: fallen ? "translate(5 4) rotate(78 17 18)" : cycling ? "translate(4 -2) scale(.87)" : "translate(0 2)", children: [
+          cycling ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m12 25 2 5 5 1", stroke: "#b36530", strokeWidth: "2.4" }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("g", { fill: "#ffb14c", strokeWidth: "1.4", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m10 26 1 7-4 2 8-.4-2-2-1-7Z" }),
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m16 26 1 6-2 2 8-.5-4-2-1-6Z" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { fill: "#fff5dc", d: "M3 19q4 2 8 0 4-3 4-9 0-7 6-7 6 0 7 6l-5 6q1 12-8 14Q5 31 3 19Z" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { fill: "#ffb14c", d: "m23 10 14 1q-4 9-11 8-4-1-5-6Z" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m24 11 11 1", stroke: "#975829", strokeWidth: "1.2" }),
-          fallen ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m19 7 3 3m0-3-3 3" }) : mood === "idle" ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M18 9q2 2 4 0" }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("circle", { cx: "21", cy: "8.5", r: "1.45", fill: "#293746", stroke: "none" }),
-          mood !== "idle" && mood !== "attention" && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: cycling ? "M9 20q5 8 15 1" : "M7 22q5 6 11 0", stroke: "#9a8073" })
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { fill: "#fff5dc", d: "M3 19q4 2 8 0 4-3 4-9 0-7 6-7 6 0 7 6l-5 6q1 12-8 14Q5 31 3 19Z" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { fill: "#ffb14c", d: "m23 10 14 1q-4 9-11 8-4-1-5-6Z" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m24 11 11 1", stroke: "#975829", strokeWidth: "1.2" }),
+          fallen ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m19 7 3 3m0-3-3 3" }) : mood === "idle" ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M18 9q2 2 4 0" }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("circle", { cx: "21", cy: "8.5", r: "1.45", fill: "#293746", stroke: "none" }),
+          mood !== "idle" && mood !== "attention" && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: cycling ? "M9 20q5 8 15 1" : "M7 22q5 6 11 0", stroke: "#9a8073" })
         ] }),
-        cycling && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { className: "dchat-pet-leg", d: "m15 22 6 2-2 4 4 1", stroke: "#b36530", strokeWidth: "2.6" }),
-        mood === "idle" && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { className: "dchat-pet-cup", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M32 26h2q5 0 2 5l-4 1", fill: "#ffe0a2" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M21 25h12v6q0 5-6 5t-6-5Z", fill: "#ef885d" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { className: "dchat-pet-steam", d: "M27 22q-2-2 0-4", stroke: "#a96c50" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M10 22q5 1 11 5l2 1q-7 4-13-2", fill: "#fff5dc", stroke: "#9a8073", strokeWidth: "1.5" })
+        cycling && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { className: "dchat-pet-leg", d: "m15 22 6 2-2 4 4 1", stroke: "#b36530", strokeWidth: "2.6" }),
+        mood === "idle" && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("g", { className: "dchat-pet-cup", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M32 26h2q5 0 2 5l-4 1", fill: "#ffe0a2" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M21 25h12v6q0 5-6 5t-6-5Z", fill: "#ef885d" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { className: "dchat-pet-steam", d: "M27 22q-2-2 0-4", stroke: "#a96c50" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M10 22q5 1 11 5l2 1q-7 4-13-2", fill: "#fff5dc", stroke: "#9a8073", strokeWidth: "1.5" })
         ] }),
-        mood === "attention" && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { className: "dchat-pet-flag", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m22 36 1-14", strokeWidth: "2.5" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m23 22 13-2-3 6 3 3-13 2Z", fill: "#ff9d62" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "M10 22q5 1 11 5l2 1q-7 4-13-2", fill: "#fff5dc", stroke: "#9a8073", strokeWidth: "1.5" })
+        mood === "attention" && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("g", { className: "dchat-pet-flag", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m22 36 1-14", strokeWidth: "2.5" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m23 22 13-2-3 6 3 3-13 2Z", fill: "#ff9d62" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "M10 22q5 1 11 5l2 1q-7 4-13-2", fill: "#fff5dc", stroke: "#9a8073", strokeWidth: "1.5" })
         ] }),
-        mood === "done" && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("g", { className: "dchat-pet-check", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("circle", { cx: "29", cy: "29", r: "8", fill: "#70d7a2" }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("path", { d: "m25 29 3 3 5-6", strokeWidth: "2.6" })
+        mood === "done" && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("g", { className: "dchat-pet-check", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("circle", { cx: "29", cy: "29", r: "8", fill: "#70d7a2" }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("path", { d: "m25 29 3 3 5-6", strokeWidth: "2.6" })
         ] })
       ]
     }
   );
 }
 function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, onOpen, showOpen = true, t }) {
-  const questions = (0, import_react44.useMemo)(() => elicitationQuestions(elicit.requestedSchema), [elicit.requestedSchema]);
-  const [index2, setIndex] = (0, import_react44.useState)(0);
-  const [hoveredByKey, setHoveredByKey] = (0, import_react44.useState)({});
-  const [focusedByKey, setFocusedByKey] = (0, import_react44.useState)({});
-  const [values, setValues] = (0, import_react44.useState)(() => {
+  const questions = (0, import_react45.useMemo)(() => elicitationQuestions(elicit.requestedSchema), [elicit.requestedSchema]);
+  const [index2, setIndex] = (0, import_react45.useState)(0);
+  const [hoveredByKey, setHoveredByKey] = (0, import_react45.useState)({});
+  const [focusedByKey, setFocusedByKey] = (0, import_react45.useState)({});
+  const [values, setValues] = (0, import_react45.useState)(() => {
     const initial = {};
     for (const q2 of questions) {
       if (Object.hasOwn(q2, "defaultValue")) initial[q2.key] = q2.defaultValue;
     }
     return initial;
   });
-  const { content, valid } = (0, import_react44.useMemo)(() => buildElicitationContent(questions, values), [questions, values]);
+  const { content, valid } = (0, import_react45.useMemo)(() => buildElicitationContent(questions, values), [questions, values]);
   const safeIndex = Math.min(index2, Math.max(0, questions.length - 1));
   const q = questions[safeIndex] ?? null;
-  const urlTarget = (0, import_react44.useMemo)(() => {
+  const urlTarget = (0, import_react45.useMemo)(() => {
     if (elicit.mode !== "url" || typeof elicit.url !== "string" || !elicit.url) return null;
     try {
       const parsed = new URL(elicit.url);
@@ -20825,8 +21864,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
   const oneClickSingle = questions.length === 1 && q?.kind === "single" && q.choices.length > 0 && !q.otherKey && !hasPreviews;
   const hasNext = safeIndex < questions.length - 1;
   const count = questions.length || elicit.questionCount || 0;
-  const choiceControls = q ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-    q.kind === "single" && q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+  const choiceControls = q ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+    q.kind === "single" && q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
       "div",
       {
         className: "dchat-pet-elicit-choices",
@@ -20839,7 +21878,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         children: q.choices.map((choice) => {
           const selected = values[q.key] === choice.value;
           const previewing = Boolean(previewChoice && previewChoice.value === choice.value);
-          return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+          return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
             "button",
             {
               type: "button",
@@ -20860,8 +21899,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
                 else toggleSingle(q.key, choice.value);
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-choice-label", children: choice.label }),
-                choice.description && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-choice-desc", children: choice.description })
+                /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-elicit-choice-label", children: choice.label }),
+                choice.description && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-elicit-choice-desc", children: choice.description })
               ]
             },
             choice.value
@@ -20869,7 +21908,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         })
       }
     ),
-    q.kind === "multi" && q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+    q.kind === "multi" && q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
       "div",
       {
         className: "dchat-pet-elicit-choices",
@@ -20882,7 +21921,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         children: q.choices.map((choice) => {
           const selected = Array.isArray(values[q.key]) && values[q.key].includes(choice.value);
           const previewing = Boolean(previewChoice && previewChoice.value === choice.value);
-          return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+          return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
             "button",
             {
               type: "button",
@@ -20901,8 +21940,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
                 toggleMulti(q.key, choice.value);
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-choice-label", children: choice.label }),
-                choice.description && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-choice-desc", children: choice.description })
+                /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-elicit-choice-label", children: choice.label }),
+                choice.description && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-elicit-choice-desc", children: choice.description })
               ]
             },
             choice.value
@@ -20910,8 +21949,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         })
       }
     ),
-    q.kind === "boolean" && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
-      import_dsh_client_ui_primitives42.Checkbox,
+    q.kind === "boolean" && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+      import_dsh_client_ui_primitives43.Checkbox,
       {
         label: q.title,
         checked: Boolean(values[q.key]),
@@ -20919,7 +21958,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         onChange: (checked) => setField(q.key, checked)
       }
     ),
-    (q.kind === "text" || q.kind === "number") && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+    (q.kind === "text" || q.kind === "number") && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
       "input",
       {
         type: q.secret ? "password" : q.kind === "number" ? "number" : "text",
@@ -20938,7 +21977,7 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
         }
       }
     ),
-    q.otherKey && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+    q.otherKey && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
       "input",
       {
         type: "text",
@@ -20957,9 +21996,9 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
       }
     )
   ] }) : null;
-  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-approval-card", children: [
-    questions.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-elicit-pager", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-approval-card", children: [
+    questions.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-elicit-pager", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
         "button",
         {
           type: "button",
@@ -20967,15 +22006,15 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
           "aria-label": t("pet.questionPrev"),
           disabled: submitting || safeIndex === 0,
           onClick: () => setIndex((i) => Math.max(0, i - 1)),
-          children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronLeftOutlineRegular, { size: 14 })
+          children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronLeftOutlineRegular, { size: 14 })
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { children: [
         safeIndex + 1,
         " / ",
         questions.length
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
         "button",
         {
           type: "button",
@@ -20983,41 +22022,41 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
           "aria-label": t("pet.questionNext"),
           disabled: submitting || !hasNext,
           onClick: () => setIndex((i) => Math.min(questions.length - 1, i + 1)),
-          children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { size: 14 })
+          children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronRightOutlineRegular, { size: 14 })
         }
       )
     ] }),
-    q ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-      q.header && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-elicit-eyebrow", children: q.header }),
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-approval-title", children: [
+    q ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+      q.header && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-elicit-eyebrow", children: q.header }),
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-approval-title", children: [
         q.title,
-        q.kind === "multi" && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: "dchat-pet-elicit-hint", children: [
+        q.kind === "multi" && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: "dchat-pet-elicit-hint", children: [
           " \xB7 ",
           t("question.multiHint")
         ] })
       ] }),
-      q.description && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-elicit-desc", children: q.description }),
-      previewChoice ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-elicit-split", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-elicit-controls", children: choiceControls }),
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-elicit-preview-box", "aria-live": "polite", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-elicit-preview-head", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-elicit-preview-tag", children: t("question.preview") }),
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("strong", { className: "dchat-pet-elicit-preview-title", children: previewChoice.label })
+      q.description && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-elicit-desc", children: q.description }),
+      previewChoice ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-elicit-split", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-elicit-controls", children: choiceControls }),
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-elicit-preview-box", "aria-live": "polite", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-elicit-preview-head", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-elicit-preview-tag", children: t("question.preview") }),
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("strong", { className: "dchat-pet-elicit-preview-title", children: previewChoice.label })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("pre", { className: "dchat-pet-elicit-preview-body", children: previewChoice.preview })
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("pre", { className: "dchat-pet-elicit-preview-body", children: previewChoice.preview })
         ] })
       ] }) : choiceControls
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-title", children: elicit.message || t("question.title") }),
-      urlTarget && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-elicit-desc", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("a", { href: urlTarget, target: "_blank", rel: "noreferrer", children: urlTarget }) }),
-      count > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-detail", children: t("pet.questionPrompt", { count }) })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval-title", children: elicit.message || t("question.title") }),
+      urlTarget && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-elicit-desc", children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("a", { href: urlTarget, target: "_blank", rel: "noreferrer", children: urlTarget }) }),
+      count > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval-detail", children: t("pet.questionPrompt", { count }) })
     ] }),
-    failed && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { role: "alert", children: t("request.failed") }),
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-approval-actions", children: [
-      showOpen && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", disabled: submitting, onClick: onOpen, children: t("pet.questionGo") }),
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", disabled: submitting, onClick: onDecline, children: t("question.cancel") }),
-      hasNext && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
-        import_dsh_client_ui_primitives42.Button,
+    failed && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { role: "alert", children: t("request.failed") }),
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-approval-actions", children: [
+      showOpen && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.Button, { size: "sm", variant: "outline", disabled: submitting, onClick: onOpen, children: t("pet.questionGo") }),
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.Button, { size: "sm", variant: "outline", disabled: submitting, onClick: onDecline, children: t("question.cancel") }),
+      hasNext && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+        import_dsh_client_ui_primitives43.Button,
         {
           size: "sm",
           variant: valid ? "outline" : "primary",
@@ -21026,8 +22065,8 @@ function PetElicitationCard({ elicit, submitting, failed, onAnswer, onDecline, o
           children: t("pet.questionNext")
         }
       ),
-      !oneClickSingle && (!hasNext || valid) && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
-        import_dsh_client_ui_primitives42.Button,
+      !oneClickSingle && (!hasNext || valid) && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+        import_dsh_client_ui_primitives43.Button,
         {
           size: "sm",
           variant: "primary",
@@ -21061,36 +22100,36 @@ function SessionPet({
   t
 }) {
   if (typeof nativeApprovalBridge === "function") nativeApprovalBridgeCheck = nativeApprovalBridge;
-  const directSnap = (0, import_react44.useSyncExternalStore)(statusStore.subscribe, statusStore.getSnapshot);
-  const failures = (0, import_react44.useSyncExternalStore)(nativeFailures.subscribe, nativeFailures.getSnapshot);
-  const nativeSnap = (0, import_react44.useSyncExternalStore)(nativeSessions.subscribe, nativeSessions.getSnapshot);
+  const directSnap = (0, import_react45.useSyncExternalStore)(statusStore.subscribe, statusStore.getSnapshot);
+  const failures = (0, import_react45.useSyncExternalStore)(nativeFailures.subscribe, nativeFailures.getSnapshot);
+  const nativeSnap = (0, import_react45.useSyncExternalStore)(nativeSessions.subscribe, nativeSessions.getSnapshot);
   const nativeLiveSessions = useSessions((snapshot) => snapshot);
   const nativeStatus = useSessionStatus((snapshot) => snapshot);
   const archivedNativeIds = useWorkspaces((snapshot) => snapshot?.archivedSessionIds);
   const slotPanelSnap = usePanelInfo((snapshot) => snapshot);
-  const { engines } = (0, import_react44.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
-  const navSnap = (0, import_react44.useSyncExternalStore)(navigation?.subscribe ?? noopSubscribe2, navigation?.getSnapshot ?? noopSnapshot2);
-  const layoutSnap = (0, import_react44.useSyncExternalStore)(panelInfo?.subscribe ?? noopSubscribe2, panelInfo?.getSnapshot ?? noopSnapshot2);
-  const { soundEnabled, petSize, seenRevision } = (0, import_react44.useSyncExternalStore)(petAlertStore.subscribe, petAlertStore.getSnapshot);
-  const [open, setOpen] = (0, import_react44.useState)(false);
-  const [approvingKey, setApprovingKey] = (0, import_react44.useState)(null);
-  const [failedApprovalKey, setFailedApprovalKey] = (0, import_react44.useState)(null);
-  const [dismissedBubbleKeys, setDismissedBubbleKeys] = (0, import_react44.useState)(() => /* @__PURE__ */ new Set());
-  const [expandedBubbleKey, setExpandedBubbleKey] = (0, import_react44.useState)(void 0);
-  const [pos, setPos] = (0, import_react44.useState)(() => readSavedPos());
-  const dragRef = (0, import_react44.useRef)(null);
-  const rootRef = (0, import_react44.useRef)(null);
-  const panelRef = (0, import_react44.useRef)(null);
-  const closeRef = (0, import_react44.useRef)(null);
+  const { engines } = (0, import_react45.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
+  const navSnap = (0, import_react45.useSyncExternalStore)(navigation?.subscribe ?? noopSubscribe2, navigation?.getSnapshot ?? noopSnapshot2);
+  const layoutSnap = (0, import_react45.useSyncExternalStore)(panelInfo?.subscribe ?? noopSubscribe2, panelInfo?.getSnapshot ?? noopSnapshot2);
+  const { soundEnabled, petSize, seenRevision } = (0, import_react45.useSyncExternalStore)(petAlertStore.subscribe, petAlertStore.getSnapshot);
+  const [open, setOpen] = (0, import_react45.useState)(false);
+  const [approvingKey, setApprovingKey] = (0, import_react45.useState)(null);
+  const [failedApprovalKey, setFailedApprovalKey] = (0, import_react45.useState)(null);
+  const [dismissedBubbleKeys, setDismissedBubbleKeys] = (0, import_react45.useState)(() => /* @__PURE__ */ new Set());
+  const [expandedBubbleKey, setExpandedBubbleKey] = (0, import_react45.useState)(void 0);
+  const [pos, setPos] = (0, import_react45.useState)(() => readSavedPos());
+  const dragRef = (0, import_react45.useRef)(null);
+  const rootRef = (0, import_react45.useRef)(null);
+  const panelRef = (0, import_react45.useRef)(null);
+  const closeRef = (0, import_react45.useRef)(null);
   const isHeader = variant === "header";
   const closePanel = () => setOpen(false);
   const activePanelSnap = layoutSnap ?? slotPanelSnap;
-  (0, import_react44.useEffect)(() => {
+  (0, import_react45.useEffect)(() => {
     const onResize = () => setPos((prev) => prev ? clampPos(prev.x, prev.y) : prev);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react45.useEffect)(() => {
     if (!open || isHeader) return;
     const onPointerDown2 = (event2) => {
       const inRoot = rootRef.current && rootRef.current.contains(event2.target);
@@ -21100,7 +22139,7 @@ function SessionPet({
     window.addEventListener("pointerdown", onPointerDown2);
     return () => window.removeEventListener("pointerdown", onPointerDown2);
   }, [open, isHeader]);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react45.useEffect)(() => {
     if (!open || !isHeader) return;
     const viewport = window.matchMedia(mobileViewport);
     const onChange = (event2) => {
@@ -21109,7 +22148,7 @@ function SessionPet({
     viewport.addEventListener("change", onChange);
     return () => viewport.removeEventListener("change", onChange);
   }, [open, isHeader]);
-  const tasks = (0, import_react44.useMemo)(() => {
+  const tasks = (0, import_react45.useMemo)(() => {
     const items = [];
     for (const item of directSnap.list ?? []) {
       items.push({
@@ -21150,7 +22189,7 @@ function SessionPet({
     const rank = { attention: 0, error: 1, running: 2, done: 3 };
     return items.sort((a, b) => rank[a.state] - rank[b.state] || b.updatedAt - a.updatedAt);
   }, [directSnap.list, nativeSnap, nativeLiveSessions, nativeStatus, archivedNativeIds, engines, failures]);
-  const counts = (0, import_react44.useMemo)(() => {
+  const counts = (0, import_react45.useMemo)(() => {
     let running = 0;
     let attention = 0;
     let error = 0;
@@ -21170,10 +22209,10 @@ function SessionPet({
     }
     return { running, attention, error, unseenError, done, unseenDone };
   }, [tasks, seenRevision]);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react45.useEffect)(() => {
     petAlertStore.syncTasks(tasks, { completed: directSnap.lastCompleted });
   }, [tasks, directSnap.lastCompleted]);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react45.useEffect)(() => {
     if (open) petAlertStore.markTerminalSeen(tasks);
   }, [open, tasks]);
   const mood = petMood(counts);
@@ -21182,7 +22221,7 @@ function SessionPet({
   const onDirectPanel = !panelId2 || activePanelSnap?.activePanelId === panelId2;
   const activeDirectId = onDirectPanel ? navSnap?.id : null;
   const activeNativeId = !onDirectPanel && activePanelSnap?.activePanelId == null ? Object.values(nativeLiveSessions?.byId ?? {}).find((row) => (row?.retainedBy?.mainView ?? 0) > 0)?.id ?? null : null;
-  const bubbleEntries = (0, import_react44.useMemo)(() => {
+  const bubbleEntries = (0, import_react45.useMemo)(() => {
     if (isHeader) return [];
     const list = [];
     for (const item of tasks) {
@@ -21202,7 +22241,7 @@ function SessionPet({
     }
     return list;
   }, [isHeader, tasks, activeDirectId, activeNativeId, dismissedBubbleKeys, seenRevision, t]);
-  (0, import_react44.useEffect)(() => {
+  (0, import_react45.useEffect)(() => {
     if (bubbleEntries.length === 0) setExpandedBubbleKey(void 0);
   }, [bubbleEntries.length]);
   const activeBubbleKey = expandedBubbleKey === null ? null : bubbleEntries.some((entry) => entry.key === expandedBubbleKey) ? expandedBubbleKey : bubbleEntries.find((entry) => entry.kind !== "plan-review")?.key ?? null;
@@ -21287,12 +22326,12 @@ function SessionPet({
     if (closeAfter) closePanel();
   };
   const renderEntryCard = (entry, { showOpen = true, closeAfterOpen = false } = {}) => {
-    if (entry.kind === "error") return /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { role: "status", className: "dchat-pet-approval-detail", children: entry.item.error || entry.kindLabel });
+    if (entry.kind === "error") return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { role: "status", className: "dchat-pet-approval-detail", children: entry.item.error || entry.kindLabel });
     if (entry.kind === "plan-review") {
-      return /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-card", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-actions", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", onClick: () => openEntrySession(entry.item, closeAfterOpen), children: entry.kindLabel }) }) }, entry.key);
+      return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval-card", children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval-actions", children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.Button, { size: "sm", variant: "outline", onClick: () => openEntrySession(entry.item, closeAfterOpen), children: entry.kindLabel }) }) }, entry.key);
     }
     if (entry.kind === "elicitation") {
-      return /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+      return /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
         PetElicitationCard,
         {
           elicit: entry.elicit,
@@ -21307,13 +22346,13 @@ function SessionPet({
         entry.key
       );
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-approval-card", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-title", children: entry.perm.title || t("permission.tool") }),
-      entry.perm.detail && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-detail", title: String(entry.perm.detail), children: String(entry.perm.detail) }),
-      entry.kind === "native-review" ? showOpen && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-actions", children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.Button, { size: "sm", variant: "outline", onClick: () => openEntrySession(entry.item, closeAfterOpen), children: t("pet.questionGo") }) }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-        failedApprovalKey === entry.key && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { role: "alert", children: t("pet.approvalFailed") }),
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval-actions", children: entry.perm.options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
-          import_dsh_client_ui_primitives42.Button,
+    return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-approval-card", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval-title", children: entry.perm.title || t("permission.tool") }),
+      entry.perm.detail && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval-detail", title: String(entry.perm.detail), children: String(entry.perm.detail) }),
+      entry.kind === "native-review" ? showOpen && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval-actions", children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.Button, { size: "sm", variant: "outline", onClick: () => openEntrySession(entry.item, closeAfterOpen), children: t("pet.questionGo") }) }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+        failedApprovalKey === entry.key && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { role: "alert", children: t("pet.approvalFailed") }),
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval-actions", children: entry.perm.options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+          import_dsh_client_ui_primitives43.Button,
           {
             size: "sm",
             variant: option.kind?.startsWith("allow") ? "primary" : "outline",
@@ -21328,15 +22367,15 @@ function SessionPet({
   };
   const hasDirectCompletion = tasks.some((item) => item.kind === "direct" && (item.state === "done" || item.state === "error"));
   const hasNativeCompletion = tasks.some((item) => item.kind === "native" && (item.state === "done" || item.state === "error"));
-  const panel = /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("header", { className: "dchat-pet-panel-header", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("h2", { className: "dchat-pet-panel-title", children: t("pet.title") }),
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-panel-actions", children: [
-        hasDirectCompletion && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("button", { type: "button", className: "dchat-pet-ack", onClick: () => {
+  const panel = /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("header", { className: "dchat-pet-panel-header", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("h2", { className: "dchat-pet-panel-title", children: t("pet.title") }),
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-panel-actions", children: [
+        hasDirectCompletion && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("button", { type: "button", className: "dchat-pet-ack", onClick: () => {
           if (isHeader) closeRef.current?.focus();
           void statusStore.ack();
         }, children: t(hasNativeCompletion ? "pet.clearDirectDone" : "pet.clearDone") }),
-        !isHeader && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-size-group", role: "group", "aria-label": t("pet.sizeLabel"), title: t("pet.sizeLabel"), children: PET_SIZES.map((size) => /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+        !isHeader && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-size-group", role: "group", "aria-label": t("pet.sizeLabel"), title: t("pet.sizeLabel"), children: PET_SIZES.map((size) => /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
           "button",
           {
             type: "button",
@@ -21348,7 +22387,7 @@ function SessionPet({
           },
           size
         )) }),
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
           "button",
           {
             type: "button",
@@ -21358,10 +22397,10 @@ function SessionPet({
             "aria-label": t(soundEnabled ? "pet.soundOn" : "pet.soundOff"),
             title: t(soundEnabled ? "pet.soundOn" : "pet.soundOff"),
             onClick: () => petAlertStore.toggleSound(),
-            children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(SoundIcon, { enabled: soundEnabled, size: isHeader ? 18 : 15 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(SoundIcon, { enabled: soundEnabled, size: isHeader ? 18 : 15 })
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
           "button",
           {
             type: "button",
@@ -21370,33 +22409,33 @@ function SessionPet({
             "aria-label": t("close"),
             onClick: closePanel,
             "data-modal-autofocus": isHeader ? "" : void 0,
-            children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconCloseOutlineRegular, { size: isHeader ? 20 : 16 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconCloseOutlineRegular, { size: isHeader ? 20 : 16 })
           }
         )
       ] })
     ] }),
-    tasks.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-empty", children: [
-      isHeader && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(PetSprite, { mood: "idle" }),
-      /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("p", { children: t("pet.empty") })
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("ul", { className: "dchat-pet-list", children: tasks.map((item) => {
+    tasks.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-empty", children: [
+      isHeader && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(PetSprite, { mood: "idle" }),
+      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("p", { children: t("pet.empty") })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("ul", { className: "dchat-pet-list", children: tasks.map((item) => {
       const itemEntries = buildPetTaskEntries(item, t);
-      return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("li", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("button", { type: "button", className: "dchat-pet-item", "data-live-state": item.state, onClick: () => {
+      return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("li", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("button", { type: "button", className: "dchat-pet-item", "data-live-state": item.state, onClick: () => {
           openEntrySession(item, true);
           if (item.kind === "direct" && (item.state === "done" || item.state === "error")) void statusStore.ack(item.id);
         }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-item-logo", "aria-hidden": "true", children: item.kind === "direct" ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(EngineLogo, { engine: item.engine, label: item.source, size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.FishLogo, { size: 16 }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: "dchat-pet-item-body", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-item-title", children: item.title }),
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: "dchat-pet-item-meta", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-item-logo", "aria-hidden": "true", children: item.kind === "direct" ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(EngineLogo, { engine: item.engine, label: item.source, size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.FishLogo, { size: 16 }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: "dchat-pet-item-body", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-item-title", children: item.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: "dchat-pet-item-meta", children: [
               item.source,
               !isHeader && ` \xB7 ${t(`sidebar.status.${item.state}`)}`
             ] })
           ] }),
-          isHeader && /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(import_jsx_runtime49.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("span", { className: "dchat-pet-item-status", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
-                import_dsh_client_ui_primitives42.StateDot,
+          isHeader && /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: "dchat-pet-item-status", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+                import_dsh_client_ui_primitives43.StateDot,
                 {
                   size: item.state === "running" ? 12 : 7,
                   state: item.state === "running" ? "ongoing" : item.state === "attention" ? "warning" : item.state === "error" ? "error" : "done"
@@ -21404,14 +22443,14 @@ function SessionPet({
               ),
               t(item.kind === "native" && item.state === "attention" ? "pet.nativeAttention" : `sidebar.status.${item.state}`)
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { className: "dchat-pet-item-chevron", size: 16, "aria-hidden": "true" })
+            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronRightOutlineRegular, { className: "dchat-pet-item-chevron", size: 16, "aria-hidden": "true" })
           ] })
         ] }),
-        itemEntries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-approval", onClick: (event2) => event2.stopPropagation(), children: itemEntries.map((entry) => renderEntryCard(entry, { showOpen: true, closeAfterOpen: true })) })
+        itemEntries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-approval", onClick: (event2) => event2.stopPropagation(), children: itemEntries.map((entry) => renderEntryCard(entry, { showOpen: true, closeAfterOpen: true })) })
       ] }, item.key);
     }) })
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
     "div",
     {
       ref: rootRef,
@@ -21421,8 +22460,8 @@ function SessionPet({
       "data-positioned": style ? "" : void 0,
       style,
       children: [
-        isHeader ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
-          import_dsh_client_ui_primitives42.Modal,
+        isHeader ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+          import_dsh_client_ui_primitives43.Modal,
           {
             open,
             onClose: closePanel,
@@ -21432,7 +22471,7 @@ function SessionPet({
             className: "dchat-pet-panel-fullscreen",
             children: panel
           }
-        ) : open ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+        ) : open ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
           "div",
           {
             ref: panelRef,
@@ -21444,7 +22483,7 @@ function SessionPet({
             children: panel
           }
         ) : null,
-        !isHeader && bubbleEntries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+        !isHeader && bubbleEntries.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
           "div",
           {
             className: "dchat-pet-bubble",
@@ -21456,9 +22495,9 @@ function SessionPet({
             children: bubbleEntries.map((entry) => {
               const opensConversation = entry.kind === "plan-review";
               const isExpanded = entry.key === activeBubbleKey;
-              return /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("section", { className: "dchat-pet-bubble-entry", "data-expanded": isExpanded || void 0, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)("div", { className: "dchat-pet-bubble-head", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+              return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("section", { className: "dchat-pet-bubble-entry", "data-expanded": isExpanded || void 0, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: "dchat-pet-bubble-head", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
                     "button",
                     {
                       type: "button",
@@ -21466,14 +22505,14 @@ function SessionPet({
                       "aria-expanded": opensConversation ? void 0 : isExpanded,
                       onClick: () => opensConversation ? openEntrySession(entry.item) : setExpandedBubbleKey(isExpanded ? null : entry.key),
                       children: [
-                        !opensConversation && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-bubble-chevron", "aria-hidden": "true", children: isExpanded ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronDownOutlineRegular, { size: 13 }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconChevronRightOutlineRegular, { size: 13 }) }),
-                        entry.item.kind === "direct" ? /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(EngineLogo, { engine: entry.item.engine, label: entry.item.source, size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.FishLogo, { size: 14 }),
-                        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-bubble-task-title", children: entry.item.title }),
-                        /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-bubble-kind", children: entry.kindLabel })
+                        !opensConversation && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-bubble-chevron", "aria-hidden": "true", children: isExpanded ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 13 }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronRightOutlineRegular, { size: 13 }) }),
+                        entry.item.kind === "direct" ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(EngineLogo, { engine: entry.item.engine, label: entry.item.source, size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.FishLogo, { size: 14 }),
+                        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-bubble-task-title", children: entry.item.title }),
+                        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-bubble-kind", children: entry.kindLabel })
                       ]
                     }
                   ),
-                  isExpanded && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+                  isExpanded && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
                     "button",
                     {
                       type: "button",
@@ -21482,7 +22521,7 @@ function SessionPet({
                       children: t("pet.questionGo")
                     }
                   ),
-                  /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
                     "button",
                     {
                       type: "button",
@@ -21494,16 +22533,16 @@ function SessionPet({
                         next.add(entry.key);
                         return next;
                       }),
-                      children: /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(import_dsh_client_ui_primitives42.IconCloseOutlineRegular, { size: 14 })
+                      children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconCloseOutlineRegular, { size: 14 })
                     }
                   )
                 ] }),
-                !opensConversation && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("div", { className: "dchat-pet-bubble-body", hidden: !isExpanded, children: renderEntryCard(entry, { showOpen: false }) })
+                !opensConversation && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: "dchat-pet-bubble-body", hidden: !isExpanded, children: renderEntryCard(entry, { showOpen: false }) })
               ] }, entry.key);
             })
           }
         ),
-        isHeader ? /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+        isHeader ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
           "button",
           {
             type: "button",
@@ -21517,11 +22556,11 @@ function SessionPet({
               setOpen(true);
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(PetSprite, { mood }),
-              badgeCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-badge", "data-mood": badgeMood, children: badgeCount > 99 ? "99+" : badgeCount })
+              /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(PetSprite, { mood }),
+              badgeCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-badge", "data-mood": badgeMood, children: badgeCount > 99 ? "99+" : badgeCount })
             ]
           }
-        ) : /* @__PURE__ */ (0, import_jsx_runtime49.jsxs)(
+        ) : /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
           "button",
           {
             type: "button",
@@ -21533,8 +22572,8 @@ function SessionPet({
             onPointerMove,
             onPointerUp,
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime49.jsx)(PetSprite, { mood }),
-              badgeCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime49.jsx)("span", { className: "dchat-pet-badge", "data-mood": badgeMood, children: badgeCount > 99 ? "99+" : badgeCount })
+              /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(PetSprite, { mood }),
+              badgeCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: "dchat-pet-badge", "data-mood": badgeMood, children: badgeCount > 99 ? "99+" : badgeCount })
             ]
           }
         )
@@ -21544,12 +22583,12 @@ function SessionPet({
 }
 
 // RunningJobs.jsx
-var import_react47 = require("react");
+var import_react48 = require("react");
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-jobs/src/client/JobListAction.tsx
-var import_react45 = require("react");
+var import_react46 = require("react");
 var import_react_dom6 = require("react-dom");
-var import_dsh_client_ui_primitives43 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_dsh_client_ui_primitives44 = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-jobs/src/client/JobListAction.module.css
 var JobListAction_default = {
@@ -21592,7 +22631,7 @@ var JobListAction_default = {
 };
 
 // ../node_modules/@deepseek-ai/dsh-client-ui-jobs/src/client/JobListAction.tsx
-var import_jsx_runtime50 = require("react/jsx-runtime");
+var import_jsx_runtime51 = require("react/jsx-runtime");
 var NO_JOBS = [];
 var FOCUSABLE = 'button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 var KILL_ARM_MS = 3e3;
@@ -21692,10 +22731,10 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
   const status = statusLabel2(job.status, t);
   const detail = jobDetail(job);
   const observable = isObservable(job);
-  const labels = (0, import_react45.useMemo)(() => terminalLabels(t), [t]);
+  const labels = (0, import_react46.useMemo)(() => terminalLabels(t), [t]);
   const elapsed = live ? now - job.startedAt : (job.finishedAt ?? job.startedAt) - job.startedAt;
   const duration = formatDuration2(elapsed, t);
-  const durationCell = /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+  const durationCell = /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
     "span",
     {
       className: JobListAction_default.duration,
@@ -21703,29 +22742,29 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
       children: duration
     }
   );
-  const body = live ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: dotState(job.status), className: JobListAction_default.rowDot }),
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: JobListAction_default.main, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.primary, children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.label, title: job.label, children: job.label }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: JobListAction_default.secondary, title: detail ?? status, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.kind, children: job.kind }),
-        detail !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.status, children: detail }) : null,
+  const body = live ? /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.StateDot, { state: dotState(job.status), className: JobListAction_default.rowDot }),
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("span", { className: JobListAction_default.main, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.primary, children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.label, title: job.label, children: job.label }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("span", { className: JobListAction_default.secondary, title: detail ?? status, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.kind, children: job.kind }),
+        detail !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.status, children: detail }) : null,
         durationCell
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.chevronBox, children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: expanded ? `${JobListAction_default.chevron} ${JobListAction_default.chevronOpen}` : JobListAction_default.chevron }) })
-  ] }) : /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(import_jsx_runtime50.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: dotState(job.status), className: JobListAction_default.rowDot }),
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.kind, children: job.kind }),
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.label, title: job.label, children: job.label }),
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.status, title: detail ?? status, children: detail ?? status }),
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.chevronBox, children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconChevronDownOutlineRegular, { size: 12, className: expanded ? `${JobListAction_default.chevron} ${JobListAction_default.chevronOpen}` : JobListAction_default.chevron }) })
+  ] }) : /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.StateDot, { state: dotState(job.status), className: JobListAction_default.rowDot }),
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.kind, children: job.kind }),
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.label, title: job.label, children: job.label }),
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.status, title: detail ?? status, children: detail ?? status }),
     durationCell,
-    observable ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.chevronBox, children: /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: expanded ? `${JobListAction_default.chevron} ${JobListAction_default.chevronOpen}` : JobListAction_default.chevron }) }) : null
+    observable ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.chevronBox, children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconChevronDownOutlineRegular, { size: 12, className: expanded ? `${JobListAction_default.chevron} ${JobListAction_default.chevronOpen}` : JobListAction_default.chevron }) }) : null
   ] });
   const killTitle = kill === void 0 ? void 0 : kill.state === "armed" ? t("kill.confirm") : kill.state === "failed" ? t("kill.failed") : t("kill.stop", { label: job.label });
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("li", { className: JobListAction_default.item, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: live ? `${JobListAction_default.rowLine} ${JobListAction_default.rowLineLive}` : JobListAction_default.rowLine, children: [
-      observable ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("li", { className: JobListAction_default.item, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: live ? `${JobListAction_default.rowLine} ${JobListAction_default.rowLineLive}` : JobListAction_default.rowLine, children: [
+      observable ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
         "button",
         {
           type: "button",
@@ -21735,8 +22774,8 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
           onClick: onToggle,
           children: body
         }
-      ) : /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: `${JobListAction_default.row} ${JobListAction_default.rowSettled} ${JobListAction_default.rowStatic}`, children: body }),
-      kill !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
+      ) : /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: `${JobListAction_default.row} ${JobListAction_default.rowSettled} ${JobListAction_default.rowStatic}`, children: body }),
+      kill !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(
         "button",
         {
           type: "button",
@@ -21747,17 +22786,17 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
           title: killTitle,
           onClick: kill.onPress,
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconStopFillRegular, { size: 10 }),
-            kill.state === "armed" ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { className: JobListAction_default.stopLabel, children: t("kill.confirmAction") }) : null
+            /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconStopFillRegular, { size: 10 }),
+            kill.state === "armed" ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: JobListAction_default.stopLabel, children: t("kill.confirmAction") }) : null
           ]
         }
       ) : null
     ] }),
-    expanded && view !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { className: JobListAction_default.panel, children: [
-      view.gapBefore ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: JobListAction_default.notice, children: t("output.gap") }) : null,
-      view.error !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("div", { className: `${JobListAction_default.notice} ${JobListAction_default.noticeError}`, children: t("output.error", { error: view.error }) }) : null,
-      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
-        import_dsh_client_ui_primitives43.TerminalBlock,
+    expanded && view !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: JobListAction_default.panel, children: [
+      view.gapBefore ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: JobListAction_default.notice, children: t("output.gap") }) : null,
+      view.error !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: `${JobListAction_default.notice} ${JobListAction_default.noticeError}`, children: t("output.error", { error: view.error }) }) : null,
+      /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
+        import_dsh_client_ui_primitives44.TerminalBlock,
         {
           command: job.label,
           output: view.text,
@@ -21772,27 +22811,27 @@ function JobItem({ job, view, expanded, now, onToggle, kill, t }) {
   ] });
 }
 function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
-  const activityId = (0, import_react45.useId)();
+  const activityId = (0, import_react46.useId)();
   const jobs = useJobs((state) => state.rows[sessionId]) ?? NO_JOBS;
   const observedViews = useJobs((state) => state.observed);
-  const [menuState, setMenuState] = (0, import_react45.useState)(
+  const [menuState, setMenuState] = (0, import_react46.useState)(
     { sessionId, mode: "closed" }
   );
-  const hoverOpenTimer = (0, import_react45.useRef)(void 0);
-  const hoverCloseTimer = (0, import_react45.useRef)(void 0);
+  const hoverOpenTimer = (0, import_react46.useRef)(void 0);
+  const hoverCloseTimer = (0, import_react46.useRef)(void 0);
   if (menuState.sessionId !== sessionId) setMenuState({ sessionId, mode: "closed" });
-  const [expandedKey, setExpandedKey] = (0, import_react45.useState)(void 0);
-  const [now, setNow] = (0, import_react45.useState)(() => Date.now());
-  const [settledOpen, setSettledOpen] = (0, import_react45.useState)(void 0);
-  const [clearedKeys, setClearedKeys] = (0, import_react45.useState)(() => /* @__PURE__ */ new Set());
-  const [killPhase, setKillPhase] = (0, import_react45.useState)(void 0);
-  const rootRef = (0, import_react45.useRef)(null);
-  const triggerRef = (0, import_react45.useRef)(null);
-  const countRef = (0, import_react45.useRef)(null);
-  const menuRef = (0, import_react45.useRef)(null);
-  const rows = (0, import_react45.useMemo)(() => ordered(jobs), [jobs]);
-  const liveRows = (0, import_react45.useMemo)(() => rows.filter(isLive), [rows]);
-  const settledRows = (0, import_react45.useMemo)(
+  const [expandedKey, setExpandedKey] = (0, import_react46.useState)(void 0);
+  const [now, setNow] = (0, import_react46.useState)(() => Date.now());
+  const [settledOpen, setSettledOpen] = (0, import_react46.useState)(void 0);
+  const [clearedKeys, setClearedKeys] = (0, import_react46.useState)(() => /* @__PURE__ */ new Set());
+  const [killPhase, setKillPhase] = (0, import_react46.useState)(void 0);
+  const rootRef = (0, import_react46.useRef)(null);
+  const triggerRef = (0, import_react46.useRef)(null);
+  const countRef = (0, import_react46.useRef)(null);
+  const menuRef = (0, import_react46.useRef)(null);
+  const rows = (0, import_react46.useMemo)(() => ordered(jobs), [jobs]);
+  const liveRows = (0, import_react46.useMemo)(() => rows.filter(isLive), [rows]);
+  const settledRows = (0, import_react46.useMemo)(
     () => rows.filter((job) => !isLive(job) && !clearedKeys.has(String(job.id))),
     [rows, clearedKeys]
   );
@@ -21800,13 +22839,13 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
   const visibleCount = liveRows.length + settledRows.length;
   const hasJobs = visibleCount > 0;
   const open = hasJobs && menuState.sessionId === sessionId && menuState.mode !== "closed";
-  const cancelHover = (0, import_react45.useCallback)(() => {
+  const cancelHover = (0, import_react46.useCallback)(() => {
     clearTimeout(hoverOpenTimer.current);
     clearTimeout(hoverCloseTimer.current);
     hoverOpenTimer.current = void 0;
     hoverCloseTimer.current = void 0;
   }, []);
-  const changeOpen = (0, import_react45.useCallback)((next) => {
+  const changeOpen = (0, import_react46.useCallback)((next) => {
     cancelHover();
     if (next) setNow(Date.now());
     setMenuState({ sessionId, mode: next ? "pinned" : "closed" });
@@ -21832,10 +22871,10 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
       setMenuState({ sessionId, mode: "closed" });
     }, 120);
   };
-  (0, import_react45.useEffect)(() => cancelHover, [cancelHover, sessionId, hasJobs]);
-  const anchorName = `--dsh-jobs-${(0, import_react45.useId)().replaceAll(":", "")}`;
-  (0, import_dsh_client_ui_primitives43.useDismissOnOutsidePointer)(rootRef, open, changeOpen, menuRef);
-  (0, import_react45.useEffect)(() => {
+  (0, import_react46.useEffect)(() => cancelHover, [cancelHover, sessionId, hasJobs]);
+  const anchorName = `--dsh-jobs-${(0, import_react46.useId)().replaceAll(":", "")}`;
+  (0, import_dsh_client_ui_primitives44.useDismissOnOutsidePointer)(rootRef, open, changeOpen, menuRef);
+  (0, import_react46.useEffect)(() => {
     if (!open) return;
     const dismiss = (event2) => {
       if (event2.key !== "Escape" || event2.defaultPrevented) return;
@@ -21847,8 +22886,8 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
       document.removeEventListener("keydown", dismiss);
     };
   }, [open, changeOpen]);
-  (0, import_react45.useEffect)(() => watchRows(sessionId), [sessionId, watchRows]);
-  (0, import_react45.useEffect)(() => {
+  (0, import_react46.useEffect)(() => watchRows(sessionId), [sessionId, watchRows]);
+  (0, import_react46.useEffect)(() => {
     if (!open || liveRows.length === 0) return;
     setNow(Date.now());
     const timer = setInterval(() => {
@@ -21860,19 +22899,19 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
   }, [open, liveRows.length]);
   const expandedRow = open && expandedKey !== void 0 ? rows.find((job) => String(job.id) === expandedKey) : void 0;
   const activeJob = expandedRow !== void 0 && isObservable(expandedRow) ? expandedRow.id : void 0;
-  (0, import_react45.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (activeJob === void 0) return;
     return observe(sessionId, activeJob);
   }, [sessionId, activeJob, observe]);
-  (0, import_react45.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (!hasJobs) changeOpen(false);
   }, [hasJobs, changeOpen]);
-  (0, import_react45.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (expandedKey !== void 0 && !rows.some((job) => String(job.id) === expandedKey)) {
       setExpandedKey(void 0);
     }
   }, [rows, expandedKey]);
-  (0, import_react45.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (killPhase === void 0 || killPhase.state === "pending") return;
     const timer = setTimeout(
       () => {
@@ -21884,7 +22923,7 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
       clearTimeout(timer);
     };
   }, [killPhase]);
-  (0, import_react45.useEffect)(() => {
+  (0, import_react46.useEffect)(() => {
     if (killPhase !== void 0 && !rows.some((job) => String(job.id) === killPhase.key && job.status === "running")) {
       setKillPhase(void 0);
     }
@@ -21934,7 +22973,7 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
       trigger.focus();
     }
   };
-  const item = (job) => /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
+  const item = (job) => /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
     JobItem,
     {
       job,
@@ -21956,8 +22995,8 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
     },
     String(job.id)
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("div", { ref: rootRef, style: { anchorName }, onKeyDown, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.Tooltip, { label: countLabel, disabled: open, delayMs: 500, portal: true, side: "bottom", children: /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { ref: rootRef, style: { anchorName }, onKeyDown, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.Tooltip, { label: countLabel, disabled: open, delayMs: 500, portal: true, side: "bottom", children: /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(
       "button",
       {
         ref: triggerRef,
@@ -21980,18 +23019,18 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
           });
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("span", { className: JobListAction_default.activitySlot, "aria-hidden": true, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChecklistOutlineRegular, { size: 14, className: liveRows.length > 0 ? JobListAction_default.compactIcon : void 0 }),
-            liveRows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.StateDot, { state: "ongoing", className: JobListAction_default.textModeActivity })
+          /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("span", { className: JobListAction_default.activitySlot, "aria-hidden": true, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconChecklistOutlineRegular, { size: 14, className: liveRows.length > 0 ? JobListAction_default.compactIcon : void 0 }),
+            liveRows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.StateDot, { state: "ongoing", className: JobListAction_default.textModeActivity })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { ref: countRef, className: JobListAction_default.count, "data-job-count": true, children: countLabel })
+          /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { ref: countRef, className: JobListAction_default.count, "data-job-count": true, children: countLabel })
         ]
       }
     ) }),
-    liveRows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("span", { id: activityId, hidden: true, children: t("section.live") }),
+    liveRows.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { id: activityId, hidden: true, children: t("section.live") }),
     open ? (0, import_react_dom6.createPortal)(
-      /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(
-        import_dsh_client_ui_primitives43.MenuSurface,
+      /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
+        import_dsh_client_ui_primitives44.MenuSurface,
         {
           ref: menuRef,
           className: JobListAction_default.menu,
@@ -22004,11 +23043,11 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
           onFocusCapture: () => {
             changeOpen(true);
           },
-          children: /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("ul", { className: JobListAction_default.menuBody, "aria-label": t("list.aria"), children: [
-            liveRows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("li", { className: JobListAction_default.sectionHeader, "aria-hidden": "true", children: t("section.live") }) : null,
+          children: /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("ul", { className: JobListAction_default.menuBody, "aria-label": t("list.aria"), children: [
+            liveRows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("li", { className: JobListAction_default.sectionHeader, "aria-hidden": "true", children: t("section.live") }) : null,
             liveRows.map(item),
-            settledRows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)("li", { className: JobListAction_default.sectionHeader, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime50.jsxs)(
+            settledRows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("li", { className: JobListAction_default.sectionHeader, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(
                 "button",
                 {
                   type: "button",
@@ -22018,12 +23057,12 @@ function JobListAction({ sessionId, useJobs, watchRows, observe, killJob, t }) {
                     setSettledOpen(!settledExpanded);
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime50.jsx)(import_dsh_client_ui_primitives43.IconChevronDownOutlineRegular, { size: 12, className: settledExpanded ? `${JobListAction_default.sectionChevron} ${JobListAction_default.sectionChevronOpen}` : JobListAction_default.sectionChevron }),
+                    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconChevronDownOutlineRegular, { size: 12, className: settledExpanded ? `${JobListAction_default.sectionChevron} ${JobListAction_default.sectionChevronOpen}` : JobListAction_default.sectionChevron }),
                     t("section.settledCount", { count: settledRows.length })
                   ]
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime50.jsx)("button", { type: "button", className: JobListAction_default.sectionClear, onClick: clearSettled, children: t("section.clear") })
+              /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("button", { type: "button", className: JobListAction_default.sectionClear, onClick: clearSettled, children: t("section.clear") })
             ] }) : null,
             settledExpanded ? settledRows.map(item) : null
           ] })
@@ -22117,18 +23156,18 @@ var en3 = {
 };
 
 // TranscriptActivity.jsx
-var import_react46 = require("react");
-var import_dsh_client_ui_primitives44 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_jsx_runtime51 = require("react/jsx-runtime");
+var import_react47 = require("react");
+var import_dsh_client_ui_primitives45 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime52 = require("react/jsx-runtime");
 var toolIcons = {
-  read: import_dsh_client_ui_primitives44.IconBrowseOutlineRegular,
-  edit: import_dsh_client_ui_primitives44.IconEditOutlineRegular,
-  write: import_dsh_client_ui_primitives44.IconEditOutlineRegular,
-  delete: import_dsh_client_ui_primitives44.IconTrashOutlineRegular,
-  search: import_dsh_client_ui_primitives44.IconSearchOutlineRegular,
-  move: import_dsh_client_ui_primitives44.IconFolderOpenRegular,
-  fetch: import_dsh_client_ui_primitives44.IconGlobeOutlineRegular,
-  execute: import_dsh_client_ui_primitives44.IconApiOutlineRegular
+  read: import_dsh_client_ui_primitives45.IconBrowseOutlineRegular,
+  edit: import_dsh_client_ui_primitives45.IconEditOutlineRegular,
+  write: import_dsh_client_ui_primitives45.IconEditOutlineRegular,
+  delete: import_dsh_client_ui_primitives45.IconTrashOutlineRegular,
+  search: import_dsh_client_ui_primitives45.IconSearchOutlineRegular,
+  move: import_dsh_client_ui_primitives45.IconFolderOpenRegular,
+  fetch: import_dsh_client_ui_primitives45.IconGlobeOutlineRegular,
+  execute: import_dsh_client_ui_primitives45.IconApiOutlineRegular
 };
 function codeToolbarLabels(t) {
   return { codeLabel: t("codeBlock.title"), wrapLabel: t("codeBlock.wrap"), unwrapLabel: t("codeBlock.unwrap") };
@@ -22172,7 +23211,7 @@ function searchBlockLabels(t) {
 function describeTool(tool, t) {
   const execution = tool.execution;
   const locations = Array.isArray(tool.locations) ? tool.locations : [];
-  const Icon = toolIcons[tool.kind] ?? import_dsh_client_ui_primitives44.IconSparkleRegular;
+  const Icon = toolIcons[tool.kind] ?? import_dsh_client_ui_primitives45.IconSparkleRegular;
   const knownKind = Object.hasOwn(toolIcons, tool.kind);
   const title = knownKind ? t(`activity.${tool.kind}`) : tool.title || t("permission.tool");
   const legacyCommand = !execution && tool.kind === "execute" && !locations.length && typeof tool.title === "string";
@@ -22194,7 +23233,7 @@ function FileLocation({ location, openFile, t }) {
   const path = uri?.path ?? raw;
   const line2 = Number.isSafeInteger(location.line) && location.line > 0 ? location.line : uri?.line;
   const label = line2 ? `${path}:${line2}` : path;
-  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(
     "button",
     {
       type: "button",
@@ -22245,9 +23284,9 @@ ${stderr}` : combined ?? stdout ?? stderr;
     expandAria: (n) => t("activity.expandOutput", { n }),
     expand: (n) => t("activity.expandOutput", { n })
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
-      import_dsh_client_ui_primitives44.TerminalBlock,
+  return /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)(import_jsx_runtime52.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(
+      import_dsh_client_ui_primitives45.TerminalBlock,
       {
         command: command ?? t("activity.commandUnavailable"),
         output,
@@ -22260,11 +23299,11 @@ ${stderr}` : combined ?? stdout ?? stderr;
         className: "dchat-flow-terminal"
       }
     ),
-    input && /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: "dchat-flow-input", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { children: t("activity.input") }),
-      /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("pre", { children: input })
+    input && /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("div", { className: "dchat-flow-input", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { children: t("activity.input") }),
+      /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("pre", { children: input })
     ] }),
-    (commandTruncated || inputTruncated || outputTruncated) && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("small", { className: "dchat-flow-truncated", children: [
+    (commandTruncated || inputTruncated || outputTruncated) && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("small", { className: "dchat-flow-truncated", children: [
       commandTruncated && t("activity.commandTruncated"),
       inputTruncated && t("activity.inputTruncated"),
       outputTruncated && t("activity.outputTruncated")
@@ -22272,7 +23311,7 @@ ${stderr}` : combined ?? stdout ?? stderr;
   ] });
 }
 function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) {
-  const [localOpen, setLocalOpen] = (0, import_react46.useState)(false);
+  const [localOpen, setLocalOpen] = (0, import_react47.useState)(false);
   const { execution, locations, Icon, title, command, detailedCommand, summary } = describeTool(tool, t);
   const running = tool.status === "in_progress" || tool.status === "pending";
   const stopped = tool.status === "cancelled" || tool.status === "interrupted";
@@ -22282,23 +23321,23 @@ function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) 
   const read = !failed && tool.read ? tool.read : null;
   const search = !failed && tool.search ? tool.search : null;
   const errorText = failed && typeof tool.error === "string" && tool.error ? tool.error : null;
-  const diffStat = (0, import_react46.useMemo)(() => {
+  const diffStat = (0, import_react47.useMemo)(() => {
     if (!diffs) return null;
-    const { added, removed } = (0, import_dsh_client_ui_primitives44.diffTotals)(diffs);
+    const { added, removed } = (0, import_dsh_client_ui_primitives45.diffTotals)(diffs);
     return `+${added} -${removed}`;
   }, [diffs]);
-  const diffLabels = (0, import_react46.useMemo)(() => diffBlockLabels(t), [t]);
-  const readLabels = (0, import_react46.useMemo)(() => readBlockLabels(t), [t]);
-  const searchLabels = (0, import_react46.useMemo)(() => searchBlockLabels(t), [t]);
+  const diffLabels = (0, import_react47.useMemo)(() => diffBlockLabels(t), [t]);
+  const readLabels = (0, import_react47.useMemo)(() => readBlockLabels(t), [t]);
+  const searchLabels = (0, import_react47.useMemo)(() => searchBlockLabels(t), [t]);
   const sharedDisclosure = execution && tool.toolCallId && toggleExecution;
   const open = sharedDisclosure ? expandedTools?.has(tool.toolCallId) ?? false : localOpen;
   const expandable = Boolean(execution || detailedCommand || diffs || read || search || errorText) || locations.length > 1;
   const status = running ? tool.status : stopped && execution ? "activity.stopped" : failed ? "failed" : execution && tool.status === "completed" ? "completed" : void 0;
   const firstErrorLine = errorText ? errorText.split("\n", 1)[0].trim() : "";
-  return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(
-    import_dsh_client_ui_primitives44.DisclosureRow,
+  return /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)(
+    import_dsh_client_ui_primitives45.DisclosureRow,
     {
-      icon: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(Icon, { size: 14 }),
+      icon: /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(Icon, { size: 14 }),
       title,
       running,
       open: open && expandable,
@@ -22306,72 +23345,72 @@ function ToolActivityRow({ tool, openFile, expandedTools, toggleExecution, t }) 
       expandOnRowClick: !locations.length || Boolean(diffs || read || search || errorText),
       keepContentWhenOpen: true,
       onToggle: () => sharedDisclosure ? toggleExecution(tool.toolCallId) : setLocalOpen((value) => !value),
-      collapsedContent: /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
-        locations.length ? /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-separator", "aria-hidden": "true", "data-shimmer-decoration": true, children: "\xB7" }),
-          /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(FileLocation, { location: locations[0], openFile, t }),
-          diffStat && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-diff-stat", children: diffStat })
-        ] }) : firstErrorLine ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-summary dchat-flow-error-summary", title: firstErrorLine, children: firstErrorLine }) : summary && summary !== title && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-summary", title: summary, children: summary }),
-        locations.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("small", { className: "dchat-flow-count", children: [
+      collapsedContent: /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)(import_jsx_runtime52.Fragment, { children: [
+        locations.length ? /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)(import_jsx_runtime52.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-flow-separator", "aria-hidden": "true", "data-shimmer-decoration": true, children: "\xB7" }),
+          /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(FileLocation, { location: locations[0], openFile, t }),
+          diffStat && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-flow-diff-stat", children: diffStat })
+        ] }) : firstErrorLine ? /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-flow-summary dchat-flow-error-summary", title: firstErrorLine, children: firstErrorLine }) : summary && summary !== title && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-flow-summary", title: summary, children: summary }),
+        locations.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("small", { className: "dchat-flow-count", children: [
           "+",
           locations.length - 1
         ] }),
-        exitCode !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_dsh_client_ui_primitives44.Tag, { tone: "neutral", className: "dchat-flow-exit", children: [
-          failed && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-exit-dot", "aria-hidden": "true" }),
+        exitCode !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)(import_dsh_client_ui_primitives45.Tag, { tone: "neutral", className: "dchat-flow-exit", children: [
+          failed && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-flow-exit-dot", "aria-hidden": "true" }),
           t("activity.exitCode", { code: exitCode })
-        ] }) : status && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("small", { className: "dchat-flow-status", "data-failed": failed || void 0, children: t(status) })
+        ] }) : status && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("small", { className: "dchat-flow-status", "data-failed": failed || void 0, children: t(status) })
       ] }),
       children: [
-        open && (execution ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(CommandDetails, { execution, exitCode, running, failed, stopped, t }) : errorText ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("pre", { className: "dchat-flow-error", children: errorText }) : diffs ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.DiffBlock, { diffs, maxLines: 9, labels: diffLabels, className: "dchat-flow-diff" }) : read ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
-          import_dsh_client_ui_primitives44.ReadBlock,
+        open && (execution ? /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(CommandDetails, { execution, exitCode, running, failed, stopped, t }) : errorText ? /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("pre", { className: "dchat-flow-error", children: errorText }) : diffs ? /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(import_dsh_client_ui_primitives45.DiffBlock, { diffs, maxLines: 9, labels: diffLabels, className: "dchat-flow-diff" }) : read ? /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(
+          import_dsh_client_ui_primitives45.ReadBlock,
           {
             label: read.label,
             lines: read.lines,
             totalLines: read.totalLines,
-            lang: read.lang ?? (read.label ? (0, import_dsh_client_ui_primitives44.languageForPath)(read.label) : void 0),
+            lang: read.lang ?? (read.label ? (0, import_dsh_client_ui_primitives45.languageForPath)(read.label) : void 0),
             maxLines: 8,
             labels: readLabels,
             className: "dchat-flow-read"
           }
-        ) : search ? /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.SearchBlock, { ...search, maxLines: 8, labels: searchLabels, className: "dchat-flow-search" }) : detailedCommand && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("pre", { className: "dchat-flow-command", children: command })),
-        locations.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("ul", { className: "dchat-flow-files", children: locations.slice(1).map((location, index2) => /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(FileLocation, { location, openFile, t }) }, index2)) })
+        ) : search ? /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(import_dsh_client_ui_primitives45.SearchBlock, { ...search, maxLines: 8, labels: searchLabels, className: "dchat-flow-search" }) : detailedCommand && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("pre", { className: "dchat-flow-command", children: command })),
+        locations.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("ul", { className: "dchat-flow-files", children: locations.slice(1).map((location, index2) => /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(FileLocation, { location, openFile, t }) }, index2)) })
       ]
     }
   );
 }
 function ReasoningRow({ text, streaming, markdown, t }) {
-  const [open, setOpen] = (0, import_react46.useState)(false);
+  const [open, setOpen] = (0, import_react47.useState)(false);
   const summary = text.trim().split("\n", 1)[0].replaceAll("**", "");
-  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
-    import_dsh_client_ui_primitives44.DisclosureRow,
+  return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(
+    import_dsh_client_ui_primitives45.DisclosureRow,
     {
-      icon: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconThinkOutlineRegular, { size: 14 }),
+      icon: /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(import_dsh_client_ui_primitives45.IconThinkOutlineRegular, { size: 14 }),
       title: t("thought"),
       running: streaming,
       open,
       expandable: true,
       expandOnRowClick: true,
       onToggle: () => setOpen((value) => !value),
-      collapsedContent: summary && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-summary", children: summary }),
-      children: open && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-body", children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.MarkdownText, { ...markdown, text: normalizeMarkdownFileUrls(text), streaming, variant: "compact" }) })
+      collapsedContent: summary && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-flow-summary", children: summary }),
+      children: open && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("div", { className: "dchat-flow-body", children: /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(import_dsh_client_ui_primitives45.MarkdownText, { ...markdown, text: normalizeMarkdownFileUrls(text), streaming, variant: "compact" }) })
     }
   );
 }
 function PlanRow({ plan, t }) {
-  const [open, setOpen] = (0, import_react46.useState)(false);
-  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
-    import_dsh_client_ui_primitives44.DisclosureRow,
+  const [open, setOpen] = (0, import_react47.useState)(false);
+  return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(
+    import_dsh_client_ui_primitives45.DisclosureRow,
     {
-      icon: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconChecklistOutlineRegular, { size: 14 }),
+      icon: /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(import_dsh_client_ui_primitives45.IconChecklistOutlineRegular, { size: 14 }),
       title: t("plan"),
       open,
       expandable: true,
       expandOnRowClick: true,
       onToggle: () => setOpen((value) => !value),
-      children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("ul", { className: "dchat-flow-files", children: plan.map((entry, index2) => /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("li", { children: [
+      children: /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("ul", { className: "dchat-flow-files", children: plan.map((entry, index2) => /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("li", { children: [
         entry.content,
         " ",
-        /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("small", { children: ["pending", "in_progress", "completed", "failed"].includes(entry.status) ? t(entry.status) : entry.status })
+        /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("small", { children: ["pending", "in_progress", "completed", "failed"].includes(entry.status) ? t(entry.status) : entry.status })
       ] }, index2)) })
     }
   );
@@ -22398,48 +23437,48 @@ function questionAnswerText(q, answer) {
 function QuestionStepRow({ question, t }) {
   const stopped = question.status === "interrupted" || question.status === "cancelled";
   const shouldAutoExpand = stopped || question.status === "declined";
-  const [open, setOpen] = (0, import_react46.useState)(shouldAutoExpand);
-  (0, import_react46.useEffect)(() => {
+  const [open, setOpen] = (0, import_react47.useState)(shouldAutoExpand);
+  (0, import_react47.useEffect)(() => {
     if (shouldAutoExpand) setOpen(true);
   }, [shouldAutoExpand]);
   const questions = elicitationQuestions(question.requestedSchema);
   const running = question.status === "pending";
   const statusKey = question.status === "answered" ? "question.answered" : question.status === "declined" ? "question.declined" : question.status === "cancelled" ? "question.cancelled" : question.status === "interrupted" ? "activity.stopped" : "pending";
   const summary = questions[0]?.title || question.message || "";
-  return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
-    import_dsh_client_ui_primitives44.DisclosureRow,
+  return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(
+    import_dsh_client_ui_primitives45.DisclosureRow,
     {
-      icon: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(import_dsh_client_ui_primitives44.IconChecklistOutlineRegular, { size: 14 }),
+      icon: /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(import_dsh_client_ui_primitives45.IconChecklistOutlineRegular, { size: 14 }),
       title: t("question.stepTitle"),
       running,
       open,
       expandable: true,
       expandOnRowClick: true,
       onToggle: () => setOpen((value) => !value),
-      collapsedContent: /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
-        summary && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-summary", title: summary, children: summary }),
-        /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("small", { className: "dchat-flow-status", "data-failed": stopped || void 0, children: t(statusKey) })
+      collapsedContent: /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)(import_jsx_runtime52.Fragment, { children: [
+        summary && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-flow-summary", title: summary, children: summary }),
+        /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("small", { className: "dchat-flow-status", "data-failed": stopped || void 0, children: t(statusKey) })
       ] }),
-      children: /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-body dchat-flow-questions", children: questions.length > 0 ? questions.map((q, index2) => {
+      children: /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("div", { className: "dchat-flow-body dchat-flow-questions", children: questions.length > 0 ? questions.map((q, index2) => {
         const answered = questionAnswerText(q, question.answer);
         const selectedSet = new Set(q.kind === "multi" ? Array.isArray(question.answer?.[q.key]) ? question.answer[q.key] : [] : question.answer?.[q.key] !== void 0 ? [question.answer[q.key]] : []);
-        return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: "dchat-flow-question", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: "dchat-flow-question-title", children: [
+        return /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("div", { className: "dchat-flow-question", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("div", { className: "dchat-flow-question-title", children: [
             questions.length > 1 ? `${index2 + 1}. ` : "",
             q.title
           ] }),
-          q.description && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-question-desc", children: q.description }),
-          q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("ul", { className: "dchat-flow-question-options", children: q.choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("li", { "data-selected": selectedSet.has(choice.value) || void 0, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("span", { className: "dchat-flow-question-option-label", children: choice.label }),
-            choice.description && /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("span", { className: "dchat-flow-question-option-desc", children: [
+          q.description && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("div", { className: "dchat-flow-question-desc", children: q.description }),
+          q.choices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("ul", { className: "dchat-flow-question-options", children: q.choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("li", { "data-selected": selectedSet.has(choice.value) || void 0, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("span", { className: "dchat-flow-question-option-label", children: choice.label }),
+            choice.description && /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("span", { className: "dchat-flow-question-option-desc", children: [
               " \u2014 ",
               choice.description
             ] }),
-            choice.preview && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("pre", { className: "dchat-flow-command", children: choice.preview })
+            choice.preview && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("pre", { className: "dchat-flow-command", children: choice.preview })
           ] }, choice.value)) }),
-          answered && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-question-answer", children: t("question.yourAnswer", { answer: answered }) })
+          answered && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("div", { className: "dchat-flow-question-answer", children: t("question.yourAnswer", { answer: answered }) })
         ] }, q.key);
-      }) : question.message && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)("div", { className: "dchat-flow-question-desc", children: question.message }) })
+      }) : question.message && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)("div", { className: "dchat-flow-question-desc", children: question.message }) })
     }
   );
 }
@@ -22447,14 +23486,14 @@ function TranscriptActivity({ activity, openFile, streaming, markdown, expandedT
   const { thought, plan, tools, steps } = activity;
   const hasSteps = Array.isArray(steps) && steps.length > 0;
   if (!thought && !plan.length && !tools.length && !hasSteps) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)("div", { className: "dchat-flow", children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)("div", { className: "dchat-flow", children: [
     hasSteps ? steps.map((step, index2) => {
       if (step.kind === "thought") {
         const isTail = index2 === steps.length - 1;
-        return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(ReasoningRow, { text: step.text, streaming: streaming && isTail, markdown, t }, `thought-${index2}`);
+        return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(ReasoningRow, { text: step.text, streaming: streaming && isTail, markdown, t }, `thought-${index2}`);
       }
       if (step.kind === "tool" && step.tool) {
-        return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(
           ToolActivityRow,
           {
             tool: step.tool,
@@ -22467,15 +23506,15 @@ function TranscriptActivity({ activity, openFile, streaming, markdown, expandedT
         );
       }
       if (step.kind === "plan" && step.entries?.length) {
-        return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(PlanRow, { plan: step.entries, t }, `plan-${index2}`);
+        return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(PlanRow, { plan: step.entries, t }, `plan-${index2}`);
       }
       if (step.kind === "question" && step.question) {
-        return /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(QuestionStepRow, { question: step.question, t }, step.question.id ?? `question-${index2}`);
+        return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(QuestionStepRow, { question: step.question, t }, step.question.id ?? `question-${index2}`);
       }
       return null;
-    }) : /* @__PURE__ */ (0, import_jsx_runtime51.jsxs)(import_jsx_runtime51.Fragment, { children: [
-      thought && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(ReasoningRow, { text: thought, streaming, markdown, t }),
-      tools.map((tool, index2) => /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(
+    }) : /* @__PURE__ */ (0, import_jsx_runtime52.jsxs)(import_jsx_runtime52.Fragment, { children: [
+      thought && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(ReasoningRow, { text: thought, streaming, markdown, t }),
+      tools.map((tool, index2) => /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(
         ToolActivityRow,
         {
           tool,
@@ -22487,12 +23526,12 @@ function TranscriptActivity({ activity, openFile, streaming, markdown, expandedT
         tool.toolCallId ?? index2
       ))
     ] }),
-    plan.length > 0 && !steps?.some((step) => step.kind === "plan") && /* @__PURE__ */ (0, import_jsx_runtime51.jsx)(PlanRow, { plan, t })
+    plan.length > 0 && !steps?.some((step) => step.kind === "plan") && /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(PlanRow, { plan, t })
   ] });
 }
 
 // RunningJobs.jsx
-var import_jsx_runtime52 = require("react/jsx-runtime");
+var import_jsx_runtime53 = require("react/jsx-runtime");
 var noTools = [];
 function withOutputTail2(head, tail, omission) {
   if (tail === void 0) return head;
@@ -22536,11 +23575,11 @@ function createJobTranslator(t) {
 }
 function RunningJobsAction({ sessionId, summary, t }) {
   const tools = summary?.tools ?? noTools;
-  const timestampsRef = (0, import_react47.useRef)(/* @__PURE__ */ new Map());
-  const stopRef = (0, import_react47.useRef)(summary?.stop);
+  const timestampsRef = (0, import_react48.useRef)(/* @__PURE__ */ new Map());
+  const stopRef = (0, import_react48.useRef)(summary?.stop);
   stopRef.current = summary?.stop;
-  const jobT = (0, import_react47.useMemo)(() => createJobTranslator(t), [t]);
-  const snapshot = (0, import_react47.useMemo)(() => {
+  const jobT = (0, import_react48.useMemo)(() => createJobTranslator(t), [t]);
+  const snapshot = (0, import_react48.useMemo)(() => {
     const now = Date.now();
     const timestamps = timestampsRef.current;
     const rows = [];
@@ -22578,15 +23617,15 @@ function RunningJobsAction({ sessionId, summary, t }) {
       observed
     };
   }, [sessionId, tools, t]);
-  const storeRef = (0, import_react47.useRef)({
+  const storeRef = (0, import_react48.useRef)({
     snapshot,
     listeners: /* @__PURE__ */ new Set()
   });
-  (0, import_react47.useEffect)(() => {
+  (0, import_react48.useEffect)(() => {
     storeRef.current.snapshot = snapshot;
     for (const listener of storeRef.current.listeners) listener();
   }, [snapshot]);
-  const useJobs = (0, import_react47.useCallback)((selector) => (0, import_react47.useSyncExternalStore)(
+  const useJobs = (0, import_react48.useCallback)((selector) => (0, import_react48.useSyncExternalStore)(
     (listener) => {
       storeRef.current.listeners.add(listener);
       return () => {
@@ -22595,17 +23634,17 @@ function RunningJobsAction({ sessionId, summary, t }) {
     },
     () => selector(storeRef.current.snapshot)
   ), []);
-  const watchRows = (0, import_react47.useCallback)(() => () => {
+  const watchRows = (0, import_react48.useCallback)(() => () => {
   }, []);
-  const observe = (0, import_react47.useCallback)(() => () => {
+  const observe = (0, import_react48.useCallback)(() => () => {
   }, []);
-  const killJob = (0, import_react47.useCallback)(async () => {
+  const killJob = (0, import_react48.useCallback)(async () => {
     if (!stopRef.current) return false;
     stopRef.current();
     return true;
   }, []);
   if (!sessionId) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime52.jsx)(JobListAction, { sessionId, useJobs, watchRows, observe, killJob, t: jobT });
+  return /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(JobListAction, { sessionId, useJobs, watchRows, observe, killJob, t: jobT });
 }
 
 // codex-transcript.mjs
@@ -22631,19 +23670,19 @@ function questionReply(text) {
 }
 
 // WorkspacePicker.jsx
-var import_react48 = require("react");
-var import_dsh_client_ui_primitives45 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_jsx_runtime53 = require("react/jsx-runtime");
+var import_react49 = require("react");
+var import_dsh_client_ui_primitives46 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_jsx_runtime54 = require("react/jsx-runtime");
 function WorkspacePicker({ value, onChange, disabled, t, renderFactorySlot, workspaceSource }) {
-  const [open, setOpen] = (0, import_react48.useState)(false);
-  const anchorRef = (0, import_react48.useRef)(null);
-  const valueId = (0, import_react48.useId)();
-  const { items } = (0, import_react48.useSyncExternalStore)(workspaceSource.subscribe, workspaceSource.getSnapshot, workspaceSource.getSnapshot);
+  const [open, setOpen] = (0, import_react49.useState)(false);
+  const anchorRef = (0, import_react49.useRef)(null);
+  const valueId = (0, import_react49.useId)();
+  const { items } = (0, import_react49.useSyncExternalStore)(workspaceSource.subscribe, workspaceSource.getSnapshot, workspaceSource.getSnapshot);
   const selected = items.find((workspace) => sameCwd(workspace.path, value));
   const folderName = value?.split(/[/\\]/).filter(Boolean).at(-1) || value;
-  const Folder = value ? import_dsh_client_ui_primitives45.IconFolderOpenRegular : import_dsh_client_ui_primitives45.IconFolderCloseRegular;
-  return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-workspace-picker", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)(
+  const Folder = value ? import_dsh_client_ui_primitives46.IconFolderOpenRegular : import_dsh_client_ui_primitives46.IconFolderCloseRegular;
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-workspace-picker", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
       "button",
       {
         ref: anchorRef,
@@ -22662,9 +23701,9 @@ function WorkspacePicker({ value, onChange, disabled, t, renderFactorySlot, work
           setOpen(true);
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(Folder, { size: 16 }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)("span", { className: "dchat-workspace-selection", id: valueId, children: selected?.title || folderName || t("cwd.default") }),
-          /* @__PURE__ */ (0, import_jsx_runtime53.jsx)(import_dsh_client_ui_primitives45.IconChevronDownOutlineRegular, { className: "dchat-workspace-chevron", size: 12 })
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(Folder, { size: 16 }),
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-workspace-selection", id: valueId, children: selected?.title || folderName || t("cwd.default") }),
+          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { className: "dchat-workspace-chevron", size: 12 })
         ]
       }
     ),
@@ -22802,7 +23841,7 @@ function stepInputHistory({
 }
 
 // DirectChat.jsx
-var import_jsx_runtime54 = require("react/jsx-runtime");
+var import_jsx_runtime55 = require("react/jsx-runtime");
 var noAgents = [];
 var noTools2 = [];
 var nativeSyncEngines = /* @__PURE__ */ new Set(["codex", "agy", "claude"]);
@@ -22821,13 +23860,13 @@ var defaultSubmissionSettings = { getSnapshot: () => void 0, subscribe: () => ()
 var INITIAL_VISIBLE_MESSAGES = 24;
 var LOAD_MORE_MESSAGES_STEP = 32;
 var commandIcons = /* @__PURE__ */ new Map([
-  ["compact", import_dsh_client_ui_primitives46.IconCompactOutlineRegular],
-  ["permission", import_dsh_client_ui_primitives46.PermissionIconFullAccessRegular],
-  ["model", import_dsh_client_ui_primitives46.IconDataOutlineRegular],
-  ["goal", import_dsh_client_ui_primitives46.IconGoalOutlineRegular],
-  ["plan", import_dsh_client_ui_primitives46.IconPlanOutlineRegular],
-  ["feedback", import_dsh_client_ui_primitives46.IconPaperPlaneOutlineRegular],
-  ["export", import_dsh_client_ui_primitives46.IconDownloadOutlineRegular]
+  ["compact", import_dsh_client_ui_primitives47.IconCompactOutlineRegular],
+  ["permission", import_dsh_client_ui_primitives47.PermissionIconFullAccessRegular],
+  ["model", import_dsh_client_ui_primitives47.IconDataOutlineRegular],
+  ["goal", import_dsh_client_ui_primitives47.IconGoalOutlineRegular],
+  ["plan", import_dsh_client_ui_primitives47.IconPlanOutlineRegular],
+  ["feedback", import_dsh_client_ui_primitives47.IconPaperPlaneOutlineRegular],
+  ["export", import_dsh_client_ui_primitives47.IconDownloadOutlineRegular]
 ]);
 var RIGHTBAR_MIN = 300;
 var RIGHTBAR_DEFAULT_RATIO = 0.45;
@@ -22835,7 +23874,7 @@ var RIGHTBAR_MAX_RATIO = 0.7;
 var RIGHTBAR_CENTER_MIN = 360;
 var RIGHTBAR_WIDTH_KEY = "dsh-direct-chat.rightbar-width";
 function MessageBubble({ children }) {
-  return import_dsh_client_ui_primitives46.UserMessageBubble ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.UserMessageBubble, { "data-message-bubble": "", children }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: user_message_default.bubble, "data-message-bubble": "", children });
+  return import_dsh_client_ui_primitives47.UserMessageBubble ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.UserMessageBubble, { "data-message-bubble": "", children }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: user_message_default.bubble, "data-message-bubble": "", children });
 }
 function clampRightbarWidth(width, maxWidth = 1200) {
   return Math.min(maxWidth, Math.max(RIGHTBAR_MIN, Math.round(width)));
@@ -22851,26 +23890,26 @@ function readSavedRightbarWidth() {
 var noopRightbarLayout = { openRightbar() {
 }, closeRightbar() {
 } };
-function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
-  const BloomSwitcher = (0, import_react49.useSyncExternalStore)(bloomSwitcher.subscribe, bloomSwitcher.getSnapshot);
-  const target = (0, import_react49.useSyncExternalStore)(navigation.subscribe, navigation.getSnapshot);
-  const { engines, status: engineStatus } = (0, import_react49.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
-  const diffState = (0, import_react49.useSyncExternalStore)(
+function DirectChat({ bloomSwitcher, navigation, startNative, instantHandoff, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
+  const BloomSwitcher = (0, import_react50.useSyncExternalStore)(bloomSwitcher.subscribe, bloomSwitcher.getSnapshot);
+  const target = (0, import_react50.useSyncExternalStore)(navigation.subscribe, navigation.getSnapshot);
+  const { engines, status: engineStatus } = (0, import_react50.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
+  const diffState = (0, import_react50.useSyncExternalStore)(
     diffController?.subscribe ?? defaultSubmissionSettings.subscribe,
     diffController?.getSnapshot ?? (() => ({ open: false }))
   );
-  const [column, setColumn] = (0, import_react49.useState)(null);
-  const [metadata, setMetadata] = (0, import_react49.useState)(null);
-  const parent = (0, import_react49.useRef)(null);
-  const [agentSummary, setAgentSummary] = (0, import_react49.useState)(null);
-  const [runtimeSummary, setRuntimeSummary] = (0, import_react49.useState)(null);
-  const shellRef = (0, import_react49.useRef)(null);
-  const [shellWidth, setShellWidth] = (0, import_react49.useState)(() => typeof window !== "undefined" ? window.innerWidth : 1200);
-  const [rightbarWidth, setRightbarWidth] = (0, import_react49.useState)(readSavedRightbarWidth);
-  const [draggingSplit, setDraggingSplit] = (0, import_react49.useState)(false);
-  const dragOriginRef = (0, import_react49.useRef)(null);
-  const latestRightbarWidthRef = (0, import_react49.useRef)(rightbarWidth);
-  (0, import_react49.useLayoutEffect)(() => {
+  const [column, setColumn] = (0, import_react50.useState)(null);
+  const [metadata, setMetadata] = (0, import_react50.useState)(null);
+  const parent = (0, import_react50.useRef)(null);
+  const [agentSummary, setAgentSummary] = (0, import_react50.useState)(null);
+  const [runtimeSummary, setRuntimeSummary] = (0, import_react50.useState)(null);
+  const shellRef = (0, import_react50.useRef)(null);
+  const [shellWidth, setShellWidth] = (0, import_react50.useState)(() => typeof window !== "undefined" ? window.innerWidth : 1200);
+  const [rightbarWidth, setRightbarWidth] = (0, import_react50.useState)(readSavedRightbarWidth);
+  const [draggingSplit, setDraggingSplit] = (0, import_react50.useState)(false);
+  const dragOriginRef = (0, import_react50.useRef)(null);
+  const latestRightbarWidthRef = (0, import_react50.useRef)(rightbarWidth);
+  (0, import_react50.useLayoutEffect)(() => {
     const node2 = shellRef.current;
     if (!node2 || typeof ResizeObserver === "undefined") return;
     const update = () => {
@@ -22891,7 +23930,7 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
   const preferredRightbarWidth = rightbarWidth ?? Math.round(viewportWidth * RIGHTBAR_DEFAULT_RATIO);
   const resolvedRightbarWidth = clampRightbarWidth(preferredRightbarWidth, maxSplitWidth);
   latestRightbarWidthRef.current = resolvedRightbarWidth;
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useLayoutEffect)(() => {
     if (!diffController) return;
     diffController.useLayoutSeat(canShowSplit);
     return () => diffController.useLayoutSeat(false);
@@ -22924,10 +23963,10 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
   const engine = engineStatus === "ready" && !engines.some((item) => item.id === target.engine && item.status?.installed !== false) ? void 0 : target.engine;
   const engineMeta = engines.find((item) => item.id === engine)?.meta;
   const showSplitPane = canShowSplit && Boolean(diffState?.open);
-  const [animatingSplit, setAnimatingSplit] = (0, import_react49.useState)(0);
-  const prevShowSplitRef = (0, import_react49.useRef)(showSplitPane);
-  const prevShellWidthRef = (0, import_react49.useRef)(shellWidth);
-  (0, import_react49.useLayoutEffect)(() => {
+  const [animatingSplit, setAnimatingSplit] = (0, import_react50.useState)(0);
+  const prevShowSplitRef = (0, import_react50.useRef)(showSplitPane);
+  const prevShellWidthRef = (0, import_react50.useRef)(shellWidth);
+  (0, import_react50.useLayoutEffect)(() => {
     const widthChanged = prevShellWidthRef.current !== shellWidth;
     prevShellWidthRef.current = shellWidth;
     if (prevShowSplitRef.current === showSplitPane) return;
@@ -22935,7 +23974,7 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
     if (widthChanged) return;
     setAnimatingSplit((token) => token + 1);
   }, [showSplitPane, shellWidth]);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (animatingSplit === 0) return;
     const node2 = shellRef.current;
     if (!node2) return;
@@ -22950,9 +23989,9 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
       clearTimeout(timer);
     };
   }, [animatingSplit]);
-  const headerTitle = /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-title", children: target.id && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-    current?.parentId && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
-      import_dsh_client_ui_primitives46.Button,
+  const headerTitle = /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-title", children: target.id && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+    current?.parentId && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
+      import_dsh_client_ui_primitives47.Button,
       {
         size: "sm",
         className: "dchat-parent",
@@ -22960,33 +23999,36 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
         title: t("parallel.parent"),
         onClick: () => navigation.open(current.parentId),
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronLeftOutlineRegular, { size: 16 }),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: parent.current?.id === current.parentId ? parent.current.title : t("agents.parent") })
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronLeftOutlineRegular, { size: 16 }),
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: parent.current?.id === current.parentId ? parent.current.title : t("agents.parent") })
         ]
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-title-text", title: current?.title, children: current?.title || t("panel") }),
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-title-text", title: current?.title, children: current?.title || t("panel") }),
     current && (() => {
-      const engInfo = engines.find((item) => item.id === current.engine);
-      const engStatus = engInfo?.status;
-      return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-engine-label", title: current.cwd, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(EngineLogo, { engine: current.engine, size: 14 }),
-        engineLabel(engines, current.engine),
-        engStatus?.version && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-engine-version", children: [
-          "v",
-          engStatus.version
-        ] }),
-        engStatus?.updateAvailable && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-engine-pill", "data-tone": "update", children: t("engine.updateAvailable", { version: engStatus.latestVersion }) })
-      ] });
+      const engStatus = engines.find((item) => item.id === current.engine)?.status;
+      if (!engStatus?.updateAvailable) return null;
+      return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-engine-pill", "data-tone": "update", children: t("engine.updateAvailable", { version: engStatus.latestVersion }) });
     })(),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(SubagentCatalog, { summary: currentAgents, openChild: (id) => {
+    current?.handoffFrom && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      HandoffOriginBadge,
+      {
+        handoffFrom: current.handoffFrom,
+        handoffContext: current.handoffContext,
+        engines,
+        openDirect,
+        openNative,
+        t
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(SubagentCatalog, { summary: currentAgents, openChild: (id) => {
       parent.current = current;
       navigation.open(id);
     }, t }, target.id)
   ] }) });
-  const headerActions = /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-header-actions", children: [
-    BloomSwitcher && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(BloomSwitcher, {}),
-    target.id && nativeSyncEngines.has(current?.engine ?? target.engine) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+  const headerActions = /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-header-actions", children: [
+    BloomSwitcher && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(BloomSwitcher, {}),
+    target.id && nativeSyncEngines.has(current?.engine ?? target.engine) && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       NativeSyncAction,
       {
         id: target.id,
@@ -22996,9 +24038,9 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
       },
       `native-sync-${target.id}`
     ),
-    target.id && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(RunningJobsAction, { sessionId: target.id, summary: currentRuntime, t }, target.id),
-    diffController && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(WorkspaceDiff, { controller: diffController, t }),
-    statusStore && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+    target.id && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(RunningJobsAction, { sessionId: target.id, summary: currentRuntime, t }, target.id),
+    diffController && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(WorkspaceDiff, { controller: diffController, t }),
+    statusStore && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       SessionPet,
       {
         variant: "header",
@@ -23016,7 +24058,7 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
       }
     )
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
     "div",
     {
       ref: shellRef,
@@ -23025,7 +24067,7 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
       "data-animating-split": animatingSplit > 0 || void 0,
       "data-dragging-split": draggingSplit || void 0,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
           "section",
           {
             className: ConversationRoot_default.root + " dchat",
@@ -23034,7 +24076,7 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
             style: !target.id && engineMeta?.accentColor ? { "--dchat-hero-accent": engineMeta.accentColor } : void 0,
             "aria-label": t("panel"),
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                 ConversationHeader,
                 {
                   sessionId: target.id || void 0,
@@ -23047,13 +24089,16 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
                   }
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: setColumn, className: ConversationRoot_default.body, "data-conversation-region": "chat", "data-conversation-content": "", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: ConversationRoot_default.scrollBody + " dchat-scroll-body", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { ref: setColumn, className: ConversationRoot_default.body, "data-conversation-region": "chat", "data-conversation-content": "", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: ConversationRoot_default.scrollBody + " dchat-scroll-body", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                   SessionPane,
                   {
                     target,
                     navigation,
                     startNative,
+                    instantHandoff,
+                    openDirect,
+                    openNative,
                     performanceSettings,
                     submissionSettings,
                     engine,
@@ -23074,13 +24119,13 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
                   },
                   target.key ?? target.id ?? target.engine
                 ) }),
-                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(ConversationWidthControls, { container: column, phase: target.id ? "active" : "hero" })
+                /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(ConversationWidthControls, { container: column, phase: target.id ? "active" : "hero" })
               ] })
             ]
           }
         ),
-        canShowSplit && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-split-rightbar", "data-open": showSplitPane || void 0, children: renderRightbar({ useContextMenu, width: resolvedRightbarWidth, viewportWidth, canShow: true, layout: noopRightbarLayout }) }),
-        showSplitPane && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+        canShowSplit && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-split-rightbar", "data-open": showSplitPane || void 0, children: renderRightbar({ useContextMenu, width: resolvedRightbarWidth, viewportWidth, canShow: true, layout: noopRightbarLayout }) }),
+        showSplitPane && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
           "div",
           {
             className: "dchat-split-handle",
@@ -23098,11 +24143,11 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
   );
 }
 function NativeSyncAction({ id, summary, refreshHistory, t }) {
-  const [syncing, setSyncing] = (0, import_react49.useState)(false);
-  const [notice, setNotice] = (0, import_react49.useState)(null);
-  const [previewOpen, setPreviewOpen] = (0, import_react49.useState)(false);
-  const request3 = (0, import_react49.useRef)(false);
-  const noticeSequence = (0, import_react49.useRef)(0);
+  const [syncing, setSyncing] = (0, import_react50.useState)(false);
+  const [notice, setNotice] = (0, import_react50.useState)(null);
+  const [previewOpen, setPreviewOpen] = (0, import_react50.useState)(false);
+  const request3 = (0, import_react50.useRef)(false);
+  const noticeSequence = (0, import_react50.useRef)(0);
   const conflict = summary?.nativeConflict || notice?.status === "conflict";
   const busy = summary?.busy || summary?.pending;
   const disabled = syncing || !conflict && (!summary?.ready || busy);
@@ -23127,9 +24172,9 @@ function NativeSyncAction({ id, summary, refreshHistory, t }) {
     setNotice({ status, sequence: ++noticeSequence.current });
     if (status === "synced") void refreshHistory?.();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tooltip, { label, side: "bottom", align: "end", portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-      import_dsh_client_ui_primitives46.Button,
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Tooltip, { label, side: "bottom", align: "end", portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      import_dsh_client_ui_primitives47.Button,
       {
         className: "dchat-native-sync",
         size: "sm",
@@ -23138,11 +24183,11 @@ function NativeSyncAction({ id, summary, refreshHistory, t }) {
         "aria-haspopup": conflict ? "dialog" : void 0,
         "aria-busy": syncing || void 0,
         onClick: activate,
-        children: syncing ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : conflict ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconBranchOutlineRegular, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconRefreshOutlineRegular, { size: 16 })
+        children: syncing ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.StateDot, { state: "ongoing" }) : conflict ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconBranchOutlineRegular, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconRefreshOutlineRegular, { size: 16 })
       }
     ) }),
-    notice && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-      import_dsh_client_ui_primitives46.Toast,
+    notice && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      import_dsh_client_ui_primitives47.Toast,
       {
         text: t(`nativeSync.${notice.status}`),
         tone: ["synced", "current"].includes(notice.status) ? "success" : void 0,
@@ -23150,13 +24195,13 @@ function NativeSyncAction({ id, summary, refreshHistory, t }) {
       },
       notice.sequence
     ),
-    previewOpen && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(NativeHistoryPreview, { id, close: () => setPreviewOpen(false), t })
+    previewOpen && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(NativeHistoryPreview, { id, close: () => setPreviewOpen(false), t })
   ] });
 }
 function NativeHistoryPreview({ id, close, t }) {
-  const [messages, setMessages] = (0, import_react49.useState)(null);
-  const [failed, setFailed] = (0, import_react49.useState)(false);
-  (0, import_react49.useEffect)(() => {
+  const [messages, setMessages] = (0, import_react50.useState)(null);
+  const [failed, setFailed] = (0, import_react50.useState)(false);
+  (0, import_react50.useEffect)(() => {
     let active = true;
     sessionAction(id, "native-preview", {}).then((result) => {
       if (!active) return;
@@ -23172,8 +24217,8 @@ function NativeHistoryPreview({ id, close, t }) {
       active = false;
     };
   }, [id]);
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-    import_dsh_client_ui_primitives46.Modal,
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+    import_dsh_client_ui_primitives47.Modal,
     {
       open: true,
       title: t("nativeSync.previewTitle"),
@@ -23181,8 +24226,8 @@ function NativeHistoryPreview({ id, close, t }) {
       closeLabel: t("close"),
       onClose: close,
       className: "dchat-native-preview",
-      footer: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "outline", "data-modal-autofocus": true, onClick: close, children: t("close") }),
-      children: failed ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-error", role: "alert", children: t("nativeSync.previewFailed") }) : messages === null ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-status", role: "status", children: t("nativeSync.previewLoading") }) : !messages.length ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-status", role: "status", children: t("nativeSync.previewEmpty") }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-native-preview-transcript", tabIndex: 0, "aria-label": t("transcript"), children: messages.map((message, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(NativePreviewMessage, { message, t }, index2)) })
+      footer: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { variant: "outline", "data-modal-autofocus": true, onClick: close, children: t("close") }),
+      children: failed ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-error", role: "alert", children: t("nativeSync.previewFailed") }) : messages === null ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-status", role: "status", children: t("nativeSync.previewLoading") }) : !messages.length ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-status", role: "status", children: t("nativeSync.previewEmpty") }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-native-preview-transcript", tabIndex: 0, "aria-label": t("transcript"), children: messages.map((message, index2) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(NativePreviewMessage, { message, t }, index2)) })
     }
   );
 }
@@ -23194,27 +24239,32 @@ function localizeError(t, value, code) {
 }
 function NativePreviewMessage({ message, t }) {
   const { text, role, thought, tools } = message;
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("article", { className: "dchat-native-preview-message", "aria-label": t(role === "user" ? "you" : "nativeSync.assistant"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h3", { children: t(role === "user" ? "you" : "nativeSync.assistant") }),
-    typeof thought === "string" && thought && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("details", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("summary", { children: t("thought") }),
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { children: thought })
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("article", { className: "dchat-native-preview-message", "aria-label": t(role === "user" ? "you" : "nativeSync.assistant"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("h3", { children: t(role === "user" ? "you" : "nativeSync.assistant") }),
+    typeof thought === "string" && thought && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("details", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("summary", { children: t("thought") }),
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { children: thought })
     ] }),
-    Array.isArray(tools) && tools.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("details", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("summary", { children: t("nativeSync.tools", { count: tools.length }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("ul", { children: tools.map((tool, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("li", { children: [
+    Array.isArray(tools) && tools.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("details", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("summary", { children: t("nativeSync.tools", { count: tools.length }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("ul", { children: tools.map((tool, index2) => /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("li", { children: [
         t(Object.hasOwn(toolIcons, tool?.kind) ? `activity.${tool.kind}` : "permission.tool"),
         ["pending", "in_progress", "completed", "failed"].includes(tool?.status) && ` \xB7 ${t(tool.status)}`
       ] }, index2)) })
     ] }),
-    typeof text === "string" && text && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { children: text })
+    typeof text === "string" && text && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { children: text })
   ] });
 }
-function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSummary, target, navigation, startNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, canAutoOpenPlan = false, t }) {
+function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSummary, target, navigation, startNative, instantHandoff, openDirect, openNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, canAutoOpenPlan = false, t }) {
   const blank = !target.id;
-  const [accountSettingsOpen, setAccountSettingsOpen] = (0, import_react49.useState)(false);
+  const instantState = (0, import_react50.useSyncExternalStore)(
+    instantHandoff?.subscribe ?? defaultSubmissionSettings.subscribe,
+    instantHandoff?.getSnapshot ?? (() => ({ busy: false, sourceKey: "", summarizing: false })),
+    instantHandoff?.getSnapshot ?? (() => ({ busy: false, sourceKey: "", summarizing: false }))
+  );
+  const [accountSettingsOpen, setAccountSettingsOpen] = (0, import_react50.useState)(false);
   const cwd = target.cwd ?? "";
-  const [draftProfiles, setDraftProfiles] = (0, import_react49.useState)(() => {
+  const [draftProfiles, setDraftProfiles] = (0, import_react50.useState)(() => {
     try {
       const saved3 = JSON.parse(sessionStorage.getItem("dsh-direct-chat.draft-profiles") ?? "null");
       return saved3 && typeof saved3 === "object" ? saved3 : {};
@@ -23241,68 +24291,74 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const { model: draftModel, legacyModelId } = draftSelection;
   const profileId = draftSelection.profileId ?? draftEngineInfo?.defaultProfileId;
   const waitingForDraftProfile = !draftEngineInfo && (engineStatus === "idle" || engineStatus === "loading");
-  const [prepared, setPrepared] = (0, import_react49.useState)(null);
-  const [prepareAttempt, setPrepareAttempt] = (0, import_react49.useState)(0);
-  const [gitBranches, setGitBranches] = (0, import_react49.useState)(null);
-  const [worktreeDraft, setWorktreeDraft] = (0, import_react49.useState)({ cwd: "", enabled: false, from: void 0 });
+  const [prepared, setPrepared] = (0, import_react50.useState)(null);
+  const [prepareAttempt, setPrepareAttempt] = (0, import_react50.useState)(0);
+  const [gitBranches, setGitBranches] = (0, import_react50.useState)(null);
+  const [worktreeDraft, setWorktreeDraft] = (0, import_react50.useState)({ cwd: "", enabled: false, from: void 0 });
   const gitInfo = gitBranches?.cwd === cwd ? gitBranches.info : null;
   const worktreeEnabled = worktreeDraft.cwd === cwd && worktreeDraft.enabled;
   const worktreeFrom = worktreeDraft.cwd === cwd ? worktreeDraft.from : void 0;
   const worktreeBase = worktreeFrom === void 0 ? gitInfo?.current : worktreeFrom;
-  const sendWorktree = (0, import_react49.useMemo)(() => createWorktreePrompt(cwd, worktreeBase), [cwd, worktreeBase]);
+  const sendWorktree = (0, import_react50.useMemo)(() => createWorktreePrompt(cwd, worktreeBase), [cwd, worktreeBase]);
   const preparation = prepared?.engine === engine && prepared?.cwd === cwd && prepared.profileId === profileId && prepared.legacyModelId === legacyModelId && prepared.attempt === prepareAttempt ? prepared : null;
   const id = target.id ?? preparation?.session?.id;
-  const [feed, setFeed] = (0, import_react49.useState)(null);
+  const [feed, setFeed] = (0, import_react50.useState)(null);
   const session = feed?.id === id ? feed : preparation?.session ?? null;
-  const [stream, setStream] = (0, import_react49.useState)(null);
+  const [stream, setStream] = (0, import_react50.useState)(null);
   const connection = stream && stream.id === id ? stream.phase : "connecting";
-  const [connectAttempt, setConnectAttempt] = (0, import_react49.useState)(0);
+  const [connectAttempt, setConnectAttempt] = (0, import_react50.useState)(0);
   const composer = navigation.draftFor(target, engine);
-  const { text: draft, command: stagedCommand, attachments, sending, error: sendError } = (0, import_react49.useSyncExternalStore)(composer.subscribe, composer.getSnapshot);
+  const { text: draft, command: stagedCommand, attachments, sending, error: sendError } = (0, import_react50.useSyncExternalStore)(composer.subscribe, composer.getSnapshot);
   const { setText: setDraft, setCommand: setStagedCommand, setAttachments } = composer;
-  const [draggingFiles, setDraggingFiles] = (0, import_react49.useState)(false);
-  const fileDragDepth = (0, import_react49.useRef)(0);
-  const [error, setError] = (0, import_react49.useState)("");
-  const [invalidEvent, setInvalidEvent] = (0, import_react49.useState)(false);
-  const modelSave = (0, import_react49.useRef)(null);
-  (0, import_react49.useLayoutEffect)(() => () => {
+  const [draggingFiles, setDraggingFiles] = (0, import_react50.useState)(false);
+  const fileDragDepth = (0, import_react50.useRef)(0);
+  const [error, setError] = (0, import_react50.useState)("");
+  const [invalidEvent, setInvalidEvent] = (0, import_react50.useState)(false);
+  const modelSave = (0, import_react50.useRef)(null);
+  (0, import_react50.useLayoutEffect)(() => () => {
     modelSave.current = null;
   }, [id]);
-  const [pendingAction, setPending] = (0, import_react49.useState)(null);
+  const [pendingAction, setPending] = (0, import_react50.useState)(null);
   const pending = sending ? "prompt" : pendingAction;
-  const [steerEcho, setSteerEcho] = (0, import_react49.useState)(null);
-  const [queueEcho, setQueueEcho] = (0, import_react49.useState)(null);
-  const [deliveryMenuOpen, setDeliveryMenuOpen] = (0, import_react49.useState)(false);
-  const subscribeSubmission = (0, import_react49.useCallback)((listener) => submissionSettings.subscribe(listener), [submissionSettings]);
-  const readSubmission = (0, import_react49.useCallback)(() => submissionSettings.getSnapshot()?.value?.busyEnter, [submissionSettings]);
-  const nativeComposerHooks = !(0, import_react49.useSyncExternalStore)(subscribeClaudeStyle, hasClaudeStyle, () => false);
-  const busyEnter = (0, import_react49.useSyncExternalStore)(subscribeSubmission, readSubmission, readSubmission);
-  const [mobileOptionsOpen, setMobileOptionsOpen] = (0, import_react49.useState)(false);
-  const optionsRowId = (0, import_react49.useId)();
-  const [modeMenuOpen, setModeMenuOpen] = (0, import_react49.useState)(false);
-  const [parallelOpen, setParallelOpen] = (0, import_react49.useState)(false);
-  const [visibleWindow, setVisibleWindow] = (0, import_react49.useState)({ id: null, count: INITIAL_VISIBLE_MESSAGES });
-  const [followingTail, setFollowingTail] = (0, import_react49.useState)(true);
-  const [follow] = (0, import_react49.useState)(() => createTranscriptFollow(setFollowingTail));
-  const [activeTurn, setActiveTurn] = (0, import_react49.useState)(null);
-  const [expandedTools, setExpandedTools] = (0, import_react49.useState)({ id: null, tools: /* @__PURE__ */ new Set() });
-  const pendingTurnJumpRef = (0, import_react49.useRef)(null);
-  const scrollAnchorRef = (0, import_react49.useRef)(null);
-  const lastScrollTopRef = (0, import_react49.useRef)(0);
-  const scrollRafRef = (0, import_react49.useRef)(0);
-  const modelTriggerRef = (0, import_react49.useRef)(null);
-  const [commandDialog, setCommandDialog] = (0, import_react49.useState)(null);
-  const transcript = (0, import_react49.useRef)(null);
-  const transcriptContent = (0, import_react49.useRef)(null);
-  const inputRegion = (0, import_react49.useRef)(null);
-  (0, import_react49.useLayoutEffect)(() => avoidComposerOverlap(inputRegion.current), []);
-  const input = (0, import_react49.useRef)(null);
-  const fileInput = (0, import_react49.useRef)(null);
-  const reviewInput = (0, import_react49.useRef)(null);
-  const focusReviewInput = (0, import_react49.useRef)(false);
-  const agyReviewRef = (0, import_react49.useRef)({ approve: async () => false, sendFeedback: async () => false });
-  const [dismissedReviews, setDismissedReviews] = (0, import_react49.useState)({});
-  const nextAttachment = (0, import_react49.useRef)(Math.max(-1, ...attachments.map((item) => item.id)) + 1);
+  const [steerEcho, setSteerEcho] = (0, import_react50.useState)(null);
+  const [queueEcho, setQueueEcho] = (0, import_react50.useState)(null);
+  const [deliveryMenuOpen, setDeliveryMenuOpen] = (0, import_react50.useState)(false);
+  const subscribeSubmission = (0, import_react50.useCallback)((listener) => submissionSettings.subscribe(listener), [submissionSettings]);
+  const readSubmission = (0, import_react50.useCallback)(() => submissionSettings.getSnapshot()?.value?.busyEnter, [submissionSettings]);
+  const nativeComposerHooks = !(0, import_react50.useSyncExternalStore)(subscribeClaudeStyle, hasClaudeStyle, () => false);
+  const busyEnter = (0, import_react50.useSyncExternalStore)(subscribeSubmission, readSubmission, readSubmission);
+  const [mobileOptionsOpen, setMobileOptionsOpen] = (0, import_react50.useState)(false);
+  const optionsRowId = (0, import_react50.useId)();
+  const [modeMenuOpen, setModeMenuOpen] = (0, import_react50.useState)(false);
+  const [parallelOpen, setParallelOpen] = (0, import_react50.useState)(false);
+  const [visibleWindow, setVisibleWindow] = (0, import_react50.useState)({ id: null, count: INITIAL_VISIBLE_MESSAGES });
+  const [followingTail, setFollowingTail] = (0, import_react50.useState)(true);
+  const [follow] = (0, import_react50.useState)(() => createTranscriptFollow(setFollowingTail));
+  const [activeTurn, setActiveTurn] = (0, import_react50.useState)(null);
+  const [expandedTools, setExpandedTools] = (0, import_react50.useState)({ id: null, tools: /* @__PURE__ */ new Set() });
+  const pendingTurnJumpRef = (0, import_react50.useRef)(null);
+  const scrollAnchorRef = (0, import_react50.useRef)(null);
+  const lastScrollTopRef = (0, import_react50.useRef)(0);
+  const scrollRafRef = (0, import_react50.useRef)(0);
+  const modelTriggerRef = (0, import_react50.useRef)(null);
+  const [commandDialog, setCommandDialog] = (0, import_react50.useState)(null);
+  const transcript = (0, import_react50.useRef)(null);
+  const transcriptContent = (0, import_react50.useRef)(null);
+  const inputRegion = (0, import_react50.useRef)(null);
+  (0, import_react50.useLayoutEffect)(() => avoidComposerOverlap(inputRegion.current), []);
+  const input = (0, import_react50.useRef)(null);
+  (0, import_react50.useLayoutEffect)(() => {
+    const el = input.current;
+    if (!el || globalThis.CSS?.supports?.("field-sizing", "content")) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft, blank]);
+  const fileInput = (0, import_react50.useRef)(null);
+  const reviewInput = (0, import_react50.useRef)(null);
+  const focusReviewInput = (0, import_react50.useRef)(false);
+  const agyReviewRef = (0, import_react50.useRef)({ approve: async () => false, sendFeedback: async () => false });
+  const [dismissedReviews, setDismissedReviews] = (0, import_react50.useState)({});
+  const nextAttachment = (0, import_react50.useRef)(Math.max(-1, ...attachments.map((item) => item.id)) + 1);
   const diffId = blank && !cwd ? void 0 : id;
   const diffCwd = diffId ? session?.cwd || (blank ? cwd : diffController?.knownCwd(diffId)) : void 0;
   reviewInput.current = (format) => {
@@ -23311,13 +24367,13 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     setDraft((current) => appendReviewQuote(current, format));
     return true;
   };
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useLayoutEffect)(() => {
     if (!focusReviewInput.current) return;
     focusReviewInput.current = false;
     input.current?.focus({ preventScroll: true });
     input.current?.setSelectionRange(draft.length, draft.length);
   }, [draft]);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!blank || !cwd) {
       setGitBranches(null);
       return;
@@ -23330,7 +24386,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     });
     return () => controller.abort();
   }, [blank, cwd]);
-  const refreshGitBranches = (0, import_react49.useCallback)(async () => {
+  const refreshGitBranches = (0, import_react50.useCallback)(async () => {
     if (!cwd) return;
     try {
       const info = await getGitBranches(cwd);
@@ -23338,7 +24394,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     } catch {
     }
   }, [cwd]);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!blank || !engine || waitingForDraftProfile) return;
     let current = true;
     createSession(engine, cwd, profileId, legacyModelId).then((session2) => {
@@ -23350,7 +24406,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       current = false;
     };
   }, [blank, engine, cwd, profileId, legacyModelId, prepareAttempt, waitingForDraftProfile]);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!id) return;
     setStream({ id, phase: "connecting" });
     const source2 = openEvents(id);
@@ -23359,8 +24415,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       try {
         const event2 = JSON.parse(data);
         if (event2.type === "snapshot") {
-          const { engine: engine2, cwd: cwd2, title, parentId } = event2.data;
-          onSession({ id, engine: engine2, cwd: cwd2, title, parentId });
+          const { engine: engine2, cwd: cwd2, title, parentId, handoffFrom, handoffContext } = event2.data;
+          onSession({ id, engine: engine2, cwd: cwd2, title, parentId, handoffFrom, handoffContext });
           setStream({ id, phase: "ready" });
           setInvalidEvent(false);
         }
@@ -23372,7 +24428,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     };
     return () => source2.close();
   }, [id, connectAttempt, onSession, navigation]);
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useLayoutEffect)(() => {
     follow.setFollowing(true);
     lastScrollTopRef.current = 0;
     scrollAnchorRef.current = null;
@@ -23384,7 +24440,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       scrollRafRef.current = 0;
     };
   }, [follow, id]);
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useLayoutEffect)(() => {
     const node2 = transcript.current;
     if (!node2 || blank) return;
     const settle = () => follow.settle(node2);
@@ -23399,7 +24455,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       node2.removeEventListener("scrollend", settle);
     };
   }, [blank, follow, id]);
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useLayoutEffect)(() => {
     const node2 = transcript.current;
     if (!node2 || blank) return;
     if (pendingTurnJumpRef.current !== null) {
@@ -23463,8 +24519,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   };
   const busy = Boolean(session?.busy);
   const promptBusy = busy && pendingAction !== "configure";
-  const [fallbackStartedAt, setFallbackStartedAt] = (0, import_react49.useState)(void 0);
-  (0, import_react49.useEffect)(() => {
+  const [fallbackStartedAt, setFallbackStartedAt] = (0, import_react50.useState)(void 0);
+  (0, import_react50.useEffect)(() => {
     setFallbackStartedAt(busy && !session?.runStartedAt ? Date.now() : void 0);
   }, [busy, session?.runStartedAt, id]);
   const runStartedAt = busy ? session?.runStartedAt ?? fallbackStartedAt : void 0;
@@ -23501,14 +24557,14 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     });
   };
   agyReviewRef.current = { approve: approveAgyArtifact, sendFeedback: feedbackAgyArtifact };
-  const agyReviewControl = (0, import_react49.useMemo)(() => ({
+  const agyReviewControl = (0, import_react50.useMemo)(() => ({
     canAct: canActAgyReview,
     busy,
     readOnly,
     approve: (artifact) => agyReviewRef.current.approve(artifact),
     sendFeedback: (artifact, note) => agyReviewRef.current.sendFeedback(artifact, note)
   }), [canActAgyReview, busy, readOnly]);
-  (0, import_react49.useLayoutEffect)(
+  (0, import_react50.useLayoutEffect)(
     () => diffController?.bindTarget(diffId && diffCwd ? {
       id: diffId,
       cwd: diffCwd,
@@ -23530,7 +24586,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const deliveryFor = (alternate) => promptDelivery(busy, canSteerDraft, busyEnter, alternate, queue.length > 0);
   const primaryDelivery = deliveryFor(false);
   const sendLabel = t(primaryDelivery ? `send.${primaryDelivery}` : "send");
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!canSteerDraft || !hasDraft) setDeliveryMenuOpen(false);
   }, [canSteerDraft, hasDraft]);
   const imageIssue = (files, media) => {
@@ -23567,8 +24623,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         await sendWorktree({ engine, profileId: boundProfileId, dshModel, options, payload, navigation, target });
         settle(true, "");
         const editor = input.current;
-        if (editor?.form && editor.ownerDocument.activeElement === editor && (0, import_dsh_client_ui_primitives46.isMobileDevice)()) {
-          (0, import_dsh_client_ui_primitives46.focusWithoutRing)(editor.form, { preventScroll: true });
+        if (editor?.form && editor.ownerDocument.activeElement === editor && (0, import_dsh_client_ui_primitives47.isMobileDevice)()) {
+          (0, import_dsh_client_ui_primitives47.focusWithoutRing)(editor.form, { preventScroll: true });
         }
         setWorktreeDraft({ cwd: "", enabled: false, from: void 0 });
         return;
@@ -23588,8 +24644,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     settle(sent, failure);
     if (sent) {
       const editor = input.current;
-      if (editor?.form && editor.ownerDocument.activeElement === editor && (0, import_dsh_client_ui_primitives46.isMobileDevice)()) {
-        (0, import_dsh_client_ui_primitives46.focusWithoutRing)(editor.form, { preventScroll: true });
+      if (editor?.form && editor.ownerDocument.activeElement === editor && (0, import_dsh_client_ui_primitives47.isMobileDevice)()) {
+        (0, import_dsh_client_ui_primitives47.focusWithoutRing)(editor.form, { preventScroll: true });
       }
       if (blank) navigation.open(id, target);
       else navigation.refreshHistory?.();
@@ -23635,9 +24691,9 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       for (const file of echo.attachments) if (file.type === "image") URL.revokeObjectURL(file.value.previewUrl);
     }
   };
-  const activity = (0, import_react49.useMemo)(() => projectActivity(session?.updates ?? []), [session?.updates]);
+  const activity = (0, import_react50.useMemo)(() => projectActivity(session?.updates ?? []), [session?.updates]);
   const hasLiveActivity = activity.steps.length > 0;
-  const toggleExecution = (0, import_react49.useCallback)((toolId) => setExpandedTools((previous) => {
+  const toggleExecution = (0, import_react50.useCallback)((toolId) => setExpandedTools((previous) => {
     const tools = new Set(previous.id === id ? previous.tools : void 0);
     if (tools.has(toolId)) tools.delete(toolId);
     else tools.add(toolId);
@@ -23647,15 +24703,15 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const footnotes = t("footnotes");
   const copyLabel = t("copy");
   const copiedLabel = t("copied");
-  const markdownLabels = (0, import_react49.useMemo)(() => ({ footnotes, code: { copyLabel, copiedLabel } }), [footnotes, copyLabel, copiedLabel]);
-  const openFile = (0, import_react49.useCallback)((path, { line: line2 } = {}) => {
+  const markdownLabels = (0, import_react50.useMemo)(() => ({ footnotes, code: { copyLabel, copiedLabel } }), [footnotes, copyLabel, copiedLabel]);
+  const openFile = (0, import_react50.useCallback)((path, { line: line2 } = {}) => {
     if (id && typeof path === "string" && path) diffController.openFile(id, { path, line: line2 });
   }, [diffController, id]);
-  const openMarkdownFile = (0, import_react49.useCallback)((path, { line: line2 } = {}) => {
+  const openMarkdownFile = (0, import_react50.useCallback)((path, { line: line2 } = {}) => {
     const location = markdownFileReference(path, line2);
     openFile(location.path, location);
   }, [openFile]);
-  const openMarkdownExternalLink = (0, import_react49.useCallback)((href) => {
+  const openMarkdownExternalLink = (0, import_react50.useCallback)((href) => {
     const file = fileUriReference(href);
     if (file) {
       openFile(file.path, { line: file.line });
@@ -23663,19 +24719,19 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     }
     window.open(href, "_blank", "noopener,noreferrer");
   }, [openFile]);
-  const fileMentions = (0, import_react49.useMemo)(() => ({
+  const fileMentions = (0, import_react50.useMemo)(() => ({
     resolve(value) {
       const file = inlineFileReference(value);
       if (!file) return;
       return { open: () => openFile(file.path, { line: file.line }), label: t("file.open", { path: value }), title: value };
     }
   }), [openFile, t]);
-  const reasoningMarkdown = (0, import_react49.useMemo)(() => ({ labels: markdownLabels, fileMentions }), [markdownLabels, fileMentions]);
+  const reasoningMarkdown = (0, import_react50.useMemo)(() => ({ labels: markdownLabels, fileMentions }), [markdownLabels, fileMentions]);
   const planPreview = { ...reasoningMarkdown, openFile: openMarkdownFile, openExternalLink: openMarkdownExternalLink };
   const connectionError = preparation?.error || (connection === "disconnected" ? t("disconnected") : "");
   const sessionError = localizeError(t, session?.error, session?.errorCode);
   const openFailure = session?.errorCode ? sessionError : "";
-  const configOptions = (0, import_react49.useMemo)(
+  const configOptions = (0, import_react50.useMemo)(
     () => Array.isArray(session?.options) ? session.options.filter((item) => item?.type === "select" && configGroups(item).length > 0) : [],
     [session?.options]
   );
@@ -23721,14 +24777,14 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       id: "ui:attachment",
       name: "file",
       title: t("plus.file"),
-      icon: import_dsh_client_ui_primitives46.IconPaperclipOutlineRegular,
+      icon: import_dsh_client_ui_primitives47.IconPaperclipOutlineRegular,
       onSelect: () => fileInput.current?.click()
     }] : [],
     ...canStartParallel ? [{
       id: "ui:parallel",
       name: "parallel",
       title: t("parallel.title"),
-      icon: import_dsh_client_ui_primitives46.IconBranchOutlineRegular,
+      icon: import_dsh_client_ui_primitives47.IconBranchOutlineRegular,
       onSelect: () => setParallelOpen(true)
     }] : []
   ];
@@ -23743,7 +24799,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       name: "permission",
       label: "/permission",
       title: t("cmd.permission"),
-      icon: import_dsh_client_ui_primitives46.PermissionIconFullAccessRegular,
+      icon: import_dsh_client_ui_primitives47.PermissionIconFullAccessRegular,
       description: modeOption.name,
       onSelect: () => {
         setMobileOptionsOpen(true);
@@ -23755,7 +24811,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       name: "model",
       label: "/model",
       title: t("cmd.model"),
-      icon: import_dsh_client_ui_primitives46.IconDataOutlineRegular,
+      icon: import_dsh_client_ui_primitives47.IconDataOutlineRegular,
       description: t("plus.model"),
       onSelect: () => modelTriggerRef.current?.click()
     }] : [],
@@ -23804,16 +24860,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const allMessages = session?.messages ?? noAgents;
   const activeSteerEcho = steerEcho ?? (session?.steering ? { id, ...session.steering } : null);
   const waitingText = pendingSteerText(activeSteerEcho, session);
-  const inputHistory = (0, import_react49.useMemo)(() => sessionInputHistory(allMessages), [allMessages]);
-  const historyIndexRef = (0, import_react49.useRef)(null);
-  (0, import_react49.useEffect)(() => {
+  const inputHistory = (0, import_react50.useMemo)(() => sessionInputHistory(allMessages), [allMessages]);
+  const historyIndexRef = (0, import_react50.useRef)(null);
+  (0, import_react50.useEffect)(() => {
     historyIndexRef.current = null;
   }, [id, target.key]);
   const visibleCount = visibleWindow.id === id ? visibleWindow.count : INITIAL_VISIBLE_MESSAGES;
   const hiddenMessageCount = Math.max(0, allMessages.length - visibleCount);
   const visibleMessages = hiddenMessageCount > 0 ? allMessages.slice(hiddenMessageCount) : allMessages;
-  const agyPlacement = (0, import_react49.useMemo)(() => placeAgyReviewArtifacts(allMessages, agyArtifacts), [allMessages, agyArtifacts]);
-  const agyFallbackArtifacts = (0, import_react49.useMemo)(() => {
+  const agyPlacement = (0, import_react50.useMemo)(() => placeAgyReviewArtifacts(allMessages, agyArtifacts), [allMessages, agyArtifacts]);
+  const agyFallbackArtifacts = (0, import_react50.useMemo)(() => {
     const hidden = [];
     for (const [messageIndex, items] of agyPlacement.byMessage.entries()) {
       if (messageIndex < hiddenMessageCount) hidden.push(...items);
@@ -23821,14 +24877,14 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     return [...hidden, ...agyPlacement.unplaced];
   }, [agyPlacement, hiddenMessageCount]);
   const hasElicitations = !readOnly && (session?.elicitations?.length ?? 0) > 0;
-  const agyPendingArtifacts = (0, import_react49.useMemo)(() => pendingAgyReviewArtifacts(agyArtifacts, {
+  const agyPendingArtifacts = (0, import_react50.useMemo)(() => pendingAgyReviewArtifacts(agyArtifacts, {
     busy,
     readOnly,
     hasElicitations,
     dismissed: id ? dismissedReviews[id] : void 0
   }), [agyArtifacts, busy, readOnly, hasElicitations, id, dismissedReviews]);
-  const turnItems = (0, import_react49.useMemo)(() => transcriptTurnItems(allMessages, hiddenMessageCount), [allMessages, hiddenMessageCount]);
-  const jumpToTurn = (0, import_react49.useCallback)((item) => {
+  const turnItems = (0, import_react50.useMemo)(() => transcriptTurnItems(allMessages, hiddenMessageCount), [allMessages, hiddenMessageCount]);
+  const jumpToTurn = (0, import_react50.useCallback)((item) => {
     const node2 = transcript.current;
     if (!node2) return;
     const messageIndex = item.anchor.kind === "loaded" ? Number(item.anchor.key) : item.anchor.seq;
@@ -23846,7 +24902,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     const neededCount = allMessages.length - messageIndex + 4;
     setVisibleWindow({ id, count: Math.min(allMessages.length, Math.max(visibleCount, neededCount)) });
   }, [allMessages.length, follow, id, visibleCount]);
-  const returnToBottom = (0, import_react49.useCallback)(() => {
+  const returnToBottom = (0, import_react50.useCallback)(() => {
     const node2 = transcript.current;
     if (!node2) return;
     pendingTurnJumpRef.current = null;
@@ -23854,7 +24910,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     lastScrollTopRef.current = follow.toBottom(node2);
     if (turnItems.length) setActiveTurn(turnItems.at(-1).turn);
   }, [follow, turnItems]);
-  const loadEarlierMessages = (0, import_react49.useCallback)(() => {
+  const loadEarlierMessages = (0, import_react50.useCallback)(() => {
     if (hiddenMessageCount <= 0 || scrollAnchorRef.current || pendingTurnJumpRef.current !== null) return;
     const node2 = transcript.current;
     if (node2) {
@@ -23865,8 +24921,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       return { id, count: Math.min(allMessages.length, base + LOAD_MORE_MESSAGES_STEP) };
     });
   }, [hiddenMessageCount, id, allMessages.length]);
-  const seenLiveToolsRef = (0, import_react49.useRef)(/* @__PURE__ */ new Set());
-  const runtimeTools = (0, import_react49.useMemo)(() => {
+  const seenLiveToolsRef = (0, import_react50.useRef)(/* @__PURE__ */ new Set());
+  const runtimeTools = (0, import_react50.useMemo)(() => {
     const byId = /* @__PURE__ */ new Map();
     for (const tool of activity.tools) {
       const idKey = tool.toolCallId ?? `live-${byId.size}`;
@@ -23887,16 +24943,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     }
     return byId.size ? [...byId.values()] : noTools2;
   }, [session?.messages, activity.tools]);
-  const performRef = (0, import_react49.useRef)(perform);
+  const performRef = (0, import_react50.useRef)(perform);
   performRef.current = perform;
-  const stopCurrentTurn = (0, import_react49.useCallback)(() => {
+  const stopCurrentTurn = (0, import_react50.useCallback)(() => {
     void performRef.current("cancel");
   }, []);
   const nativeConflict = session?.nativeConflict === true;
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!blank && id) onAgentSummary({ id, agents, ready, error: connectionError });
   }, [blank, id, agents, ready, connectionError, onAgentSummary]);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!blank && id && onRuntimeSummary) {
       onRuntimeSummary({
         id,
@@ -23910,15 +24966,15 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     }
   }, [blank, id, runtimeTools, busy, ready, pending, nativeConflict, stopCurrentTurn, onRuntimeSummary]);
   const resolvedActiveTurn = activeTurn ?? turnItems.at(-1)?.turn ?? null;
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
       "div",
       {
         className: "dchat-transcript-area",
         hidden: blank,
-        "data-has-content": !blank && Boolean(allMessages.length || waitingText || hasLiveActivity || busy) || void 0,
+        "data-has-content": !blank && Boolean(allMessages.length || session?.handoffContext || session?.handoffFrom || waitingText || hasLiveActivity || busy) || void 0,
         children: [
-          !blank && turnItems.length >= 2 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          !blank && turnItems.length >= 2 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
             TurnNavigator,
             {
               items: turnItems,
@@ -23928,7 +24984,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               t
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-transcript", "data-conversation-scroll": "", ref: transcript, tabIndex: 0, "aria-label": t("transcript"), onScroll: (event2) => {
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-transcript", "data-conversation-scroll": "", ref: transcript, tabIndex: 0, "aria-label": t("transcript"), onScroll: (event2) => {
             const node2 = event2.currentTarget;
             const currentTop = node2.scrollTop;
             const previousTop = lastScrollTopRef.current;
@@ -23957,8 +25013,24 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 }
               });
             }
-          }, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MarkdownDelegateProvider, { openFile: openMarkdownFile, openExternalLink: openMarkdownExternalLink, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: transcriptContent, className: "dchat-transcript-content", children: [
-            session?.historyNotice && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-history-notice", role: "status", children: session.historyNotice }),
+          }, children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.MarkdownDelegateProvider, { openFile: openMarkdownFile, openExternalLink: openMarkdownExternalLink, children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { ref: transcriptContent, className: "dchat-transcript-content", children: [
+            session?.historyNotice && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-history-notice", role: "status", children: session.historyNotice }),
+            !blank && (session?.handoffContext || session?.handoffFrom) && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+              HandoffHistorySection,
+              {
+                handoffId: session.handoffFrom?.id || session.handoffContext?.id,
+                handoffContext: session.handoffContext,
+                handoffFrom: session.handoffFrom,
+                pendingPrompt: session.pendingHandoff?.prompt,
+                pending: Boolean(session.pendingHandoff),
+                onClearPending: session.pendingHandoff ? () => clearDirectHandoff(id) : void 0,
+                targetEngine: session.engine || currentEngine,
+                engines,
+                openDirect,
+                openNative,
+                t
+              }
+            ),
             visibleMessages.map((message, index2) => {
               const i = hiddenMessageCount + index2;
               const isLastAssistant = message.role === "assistant" && i === allMessages.length - 1;
@@ -23976,7 +25048,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 tools: (message.tools || []).map(settleTool),
                 steps: message.steps?.map(settleStep)
               } : null;
-              return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+              return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
                 "article",
                 {
                   className: "dchat-message",
@@ -23984,8 +25056,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   "data-message-index": i,
                   "aria-label": message.role === "user" ? t("you") : engineLabel(engines, session.engine),
                   children: [
-                    message.role === "assistant" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-                      savedActivity && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                    message.role === "assistant" ? /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+                      savedActivity && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                         TranscriptActivity,
                         {
                           activity: savedActivity,
@@ -23996,7 +25068,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                           t
                         }
                       ),
-                      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                         AssistantMessage,
                         {
                           message,
@@ -24005,10 +25077,10 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                           streaming: busy && isLastAssistant && !hasLiveActivity
                         }
                       ),
-                      diffController && agyPlacement.byMessage.get(i)?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(AgyArtifactCards, { artifacts: agyPlacement.byMessage.get(i), onOpen: (file) => openFile(file.path), t })
-                    ] }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(MessageBubble, { children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(UserMessage, { text: message.text, structuredReply: Boolean(currentCapabilities?.structuredUserReply) }),
-                      message.attachments?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                      diffController && agyPlacement.byMessage.get(i)?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(AgyArtifactCards, { artifacts: agyPlacement.byMessage.get(i), onOpen: (file) => openFile(file.path), t })
+                    ] }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(MessageBubble, { children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(UserMessage, { text: stripClientHandoffEnvelope(message.text), structuredReply: Boolean(currentCapabilities?.structuredUserReply) }),
+                      message.attachments?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                         Attachments,
                         {
                           items: message.attachments,
@@ -24017,20 +25089,20 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                         }
                       )
                     ] }),
-                    message.dshRoutes?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(MessageRouteDetails, { routes: message.dshRoutes, t })
+                    message.dshRoutes?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(MessageRouteDetails, { routes: message.dshRoutes, t })
                   ]
                 },
                 i
               );
             }),
-            waitingText && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("article", { className: "dchat-message", "data-role": "user", "aria-label": t("you"), children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(MessageBubble, { children: [
-              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(UserMessage, { text: waitingText }),
-              /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-status", role: "status", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
+            waitingText && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("article", { className: "dchat-message", "data-role": "user", "aria-label": t("you"), children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(MessageBubble, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(UserMessage, { text: waitingText }),
+              /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-status", role: "status", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.StateDot, { state: "ongoing" }),
                 t("send.awaitingAgy")
               ] })
             ] }) }),
-            hasLiveActivity && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            hasLiveActivity && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
               TranscriptActivity,
               {
                 activity,
@@ -24042,30 +25114,30 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 t
               }
             ),
-            busy && (import_dsh_client_ui_primitives46.TextShimmer ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(RunningStatus, { startTime: runStartedAt, paused: false, t }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-status", role: "status", children: t("chat.deepDiving") })),
-            !busy && diffController && agyFallbackArtifacts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(AgyArtifactCards, { artifacts: agyFallbackArtifacts, onOpen: (file) => openFile(file.path), t }),
-            session?.stopReason === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-status", role: "status", children: t("cancelled") })
+            busy && (import_dsh_client_ui_primitives47.TextShimmer ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(RunningStatus, { startTime: runStartedAt, paused: false, t }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-status", role: "status", children: t("chat.deepDiving") })),
+            !busy && diffController && agyFallbackArtifacts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(AgyArtifactCards, { artifacts: agyFallbackArtifacts, onOpen: (file) => openFile(file.path), t }),
+            session?.stopReason === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-status", role: "status", children: t("cancelled") })
           ] }) }) })
         ]
       }
     ),
-    !blank && !followingTail && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-to-bottom-slot", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("button", { type: "button", className: "dchat-to-bottom", "aria-label": t("transcript.toBottom"), onClick: returnToBottom, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, {}) }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+    !blank && !followingTail && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-to-bottom-slot", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("button", { type: "button", className: "dchat-to-bottom", "aria-label": t("transcript.toBottom"), onClick: returnToBottom, children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronDownOutlineRegular, {}) }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
       "div",
       {
         ref: inputRegion,
-        className: [ConversationRoot_default.composerStack, !blank && ConversationRoot_default.composerSeat, "dchat-input-region"].filter(Boolean).join(" "),
+        className: [ConversationRoot_default.composerStack, !blank && ConversationRoot_default.composerSeat, blank && InputBar_default.hero, "dchat-input-region"].filter(Boolean).join(" "),
         "data-conversation-region": "composer",
         "data-composer-seat": blank ? void 0 : "",
         "data-centered": blank || void 0,
         children: [
-          blank && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-engine-hero", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h1", { className: "dchat-engine-headline", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-engine-headline-button", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(EngineLogo, { engine, label: engineLabel(engines, engine), icon: engines.find((item) => item.id === engine)?.meta?.icon, size: 38 }),
-              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: engineLabel(engines, engine) })
+          blank && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-engine-hero", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("h1", { className: "dchat-engine-headline", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-engine-headline-button", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(EngineLogo, { engine, label: engineLabel(engines, engine), icon: engines.find((item) => item.id === engine)?.meta?.icon, size: 38 }),
+              /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: engineLabel(engines, engine) })
             ] }) }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-workspace-row", children: [
-              engine && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-workspace-row", children: [
+              engine && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                 WorkspacePicker,
                 {
                   value: cwd,
@@ -24087,7 +25159,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   workspaceSource
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              !engine && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                 EngineDropdown,
                 {
                   selected: engine,
@@ -24134,7 +25206,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   t
                 }
               ),
-              engine && gitInfo?.isGit && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-worktree-slot", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              engine && gitInfo?.isGit && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-worktree-slot", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                 WorktreeToggle,
                 {
                   gitInfo,
@@ -24153,12 +25225,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               ) })
             ] })
           ] }),
-          needsEngine && engines.some((item) => item.id === target.engine && item.status?.installed === false) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "alert", className: "dchat-error", children: t("engine.cliMissing", { engine: target.engine }) }),
-          needsEngine && (engineStatus !== "ready" || !engines.some((item) => item.status?.installed !== false)) && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-connection", role: "status", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t(engineStatus === "ready" ? "engine.empty" : engineStatus === "error" ? "engine.failed" : "engine.loading") }),
-            engineStatus === "error" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: () => void reloadEngines(), children: t("engine.retry") })
+          needsEngine && engines.some((item) => item.id === target.engine && item.status?.installed === false) && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { role: "alert", className: "dchat-error", children: t("engine.cliMissing", { engine: target.engine }) }),
+          needsEngine && (engineStatus !== "ready" || !engines.some((item) => item.status?.installed !== false)) && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-connection", role: "status", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: t(engineStatus === "ready" ? "engine.empty" : engineStatus === "error" ? "engine.failed" : "engine.loading") }),
+            engineStatus === "error" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { size: "sm", onClick: () => void reloadEngines(), children: t("engine.retry") })
           ] }),
-          !readOnly && (session?.permissions?.length ?? 0) > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-approvals", children: (session?.permissions ?? []).map((permission) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          !readOnly && (session?.permissions?.length ?? 0) > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-approvals", children: (session?.permissions ?? []).map((permission) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
             PermissionCard,
             {
               request: permission,
@@ -24176,7 +25248,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               ...content !== void 0 ? { content } : {}
             });
             const plan = elicitationPlanReview(elicitation);
-            if (plan) return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            if (plan) return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
               DirectPlanReview,
               {
                 source: questionComposer,
@@ -24196,7 +25268,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               },
               elicitation.id
             );
-            const renderFallback = () => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-approvals", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            const renderFallback = () => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-approvals", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
               ElicitationCard,
               {
                 request: elicitation,
@@ -24208,8 +25280,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 })
               }
             ) });
-            if (!questionComposer) return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { children: renderFallback() }, elicitation.id);
-            return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            if (!questionComposer) return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { children: renderFallback() }, elicitation.id);
+            return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
               NativeQuestion,
               {
                 source: questionComposer,
@@ -24224,7 +25296,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               elicitation.id
             );
           }),
-          agyPendingArtifacts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          agyPendingArtifacts.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
             AgyPendingReviewCard,
             {
               artifacts: agyPendingArtifacts,
@@ -24238,26 +25310,26 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               t
             }
           ),
-          session?.busy && session?.retry?.detail && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "status", className: "dchat-retry", children: session.retry.attempt && session.retry.maxAttempts ? t("session.retryingCount", { attempt: session.retry.attempt, max: session.retry.maxAttempts, detail: session.retry.detail }) : t("session.retrying", { detail: session.retry.detail }) }),
-          (error || sendError || sessionError && !openFailure || invalidEvent) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "alert", className: "dchat-error", children: error || sendError || sessionError || t("stream.invalid") }),
-          (connectionError || openFailure) && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-connection dchat-error", role: "alert", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: connectionError || openFailure }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: () => {
+          session?.busy && session?.retry?.detail && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { role: "status", className: "dchat-retry", children: session.retry.attempt && session.retry.maxAttempts ? t("session.retryingCount", { attempt: session.retry.attempt, max: session.retry.maxAttempts, detail: session.retry.detail }) : t("session.retrying", { detail: session.retry.detail }) }),
+          (error || sendError || sessionError && !openFailure || invalidEvent) && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { role: "alert", className: "dchat-error", children: error || sendError || sessionError || t("stream.invalid") }),
+          (connectionError || openFailure) && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-connection dchat-error", role: "alert", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: connectionError || openFailure }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { size: "sm", onClick: () => {
               if (id) setConnectAttempt((value) => value + 1);
               else setPrepareAttempt((value) => value + 1);
             }, children: t("reconnect") })
           ] }),
-          readOnly && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-history-notice", role: "status", children: t(session?.archived ? "session.archived" : "session.readOnly") }),
+          readOnly && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-history-notice", role: "status", children: t(session?.archived ? "session.archived" : "session.readOnly") }),
           !needsEngine && !readOnly && (() => {
             const planItems = activity.plan.length ? activity.plan : session?.messages?.at(-1)?.plan ?? [];
             const todos = planItems.map((item) => ({
               content: String(item.content ?? ""),
               status: ["completed", "in_progress", "pending"].includes(item.status) ? item.status : "pending"
             })).filter((item) => item.content);
-            return todos.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(TodoPanel, { todos, t: queueDock?.t ?? t }) : null;
+            return todos.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(TodoPanel, { todos, t: queueDock?.t ?? t }) : null;
           })(),
-          session?.queuePaused && queue.length > 0 && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", disabled: !ready || busy || Boolean(pending), onClick: () => void perform("queue", { action: "resume" }), children: t("queue.resume") }),
-          !needsEngine && !readOnly && (queue.length > 0 || queueEcho) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          session?.queuePaused && queue.length > 0 && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { size: "sm", disabled: !ready || busy || Boolean(pending), onClick: () => void perform("queue", { action: "resume" }), children: t("queue.resume") }),
+          !needsEngine && !readOnly && (queue.length > 0 || queueEcho) && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
             MessageQueue,
             {
               source: queueDock,
@@ -24271,7 +25343,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 const ok = await perform("queue", { action, id: queuedId, text });
                 if (!ok) throw new Error("Queue action was not applied");
               },
-              fallback: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              fallback: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                 QueuedMessages,
                 {
                   queue,
@@ -24286,7 +25358,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
           ),
           !needsEngine && !readOnly && (() => {
             const hasElicitations2 = (session?.elicitations?.length ?? 0) > 0;
-            return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
               "form",
               {
                 tabIndex: -1,
@@ -24296,7 +25368,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   event2.preventDefault();
                   void send();
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+                children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
                   "div",
                   {
                     className: InputBar_default.card + " dchat-composer",
@@ -24332,7 +25404,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                     },
                     children: [
                       commandPicker.dropdown,
-                      attachments.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                      attachments.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                         Attachments,
                         {
                           items: attachments.map(({ id: id2, file }) => ({ id: id2, name: file.name })),
@@ -24344,16 +25416,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                           t
                         }
                       ),
-                      stagedCommand && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-staged-commands", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-staged-command", children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-staged-command-label", children: [
+                      stagedCommand && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-staged-commands", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-staged-command", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-staged-command-label", children: [
                           "/",
                           stagedTitle || stagedCommand,
-                          stagedTitle && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("code", { children: [
+                          stagedTitle && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("code", { children: [
                             "/",
                             stagedCommand
                           ] })
                         ] }),
-                        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                           "button",
                           {
                             type: "button",
@@ -24364,12 +25436,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                               setStagedCommand(null);
                               input.current?.focus({ preventScroll: true });
                             },
-                            children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
+                            children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconCloseOutlineRegular, { size: 12 })
                           }
                         )
                       ] }) }),
-                      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-composer-input-wrap", children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: InputBar_default.scroll + " dchat-composer-scroll", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: InputBar_default.grow + " dchat-composer-input-wrap", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                           "textarea",
                           {
                             "data-composer-input": true,
@@ -24424,16 +25496,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                             }
                           }
                         ),
-                        !draft && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: InputBar_default.placeholder + " dchat-composer-placeholder", "aria-hidden": "true", children: canSteerQueue ? queueDock.t("placeholder.steerQueue") : t(blank ? "message.hero" : "message") })
-                      ] }),
-                      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: InputBar_default.row + " dchat-composer-bar", children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-composer-tools", children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("input", { type: "file", hidden: true, multiple: true, ref: fileInput, onChange: (event2) => {
+                        !draft && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: InputBar_default.placeholder + " dchat-composer-placeholder", "aria-hidden": "true", children: canSteerQueue ? queueDock.t("placeholder.steerQueue") : t(blank ? "message.hero" : "message") })
+                      ] }) }),
+                      /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: InputBar_default.row + " dchat-composer-bar", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: InputBar_default.tools + " dchat-composer-tools", children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("input", { type: "file", hidden: true, multiple: true, ref: fileInput, onChange: (event2) => {
                             stage(Array.from(event2.target.files));
                             event2.target.value = "";
                           } }),
                           commandPicker.plus,
-                          (otherOptions.length > 0 || displayedAccount) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                          (otherOptions.length > 0 || displayedAccount) && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                             "button",
                             {
                               type: "button",
@@ -24442,12 +25514,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                               "aria-controls": optionsRowId,
                               "aria-expanded": mobileOptionsOpen,
                               onClick: () => setMobileOptionsOpen((value) => !value),
-                              children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconSlidersTwoOutlineRegular, { size: 18 })
+                              children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconSlidersTwoOutlineRegular, { size: 18 })
                             }
                           )
                         ] }),
-                        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { id: optionsRowId, className: "dchat-composer-options", "data-expanded": mobileOptionsOpen || void 0, children: [
-                          otherOptions.map((option) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                        /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { id: optionsRowId, className: InputBar_default.modes + " dchat-composer-options", "data-expanded": mobileOptionsOpen || void 0, children: [
+                          otherOptions.map((option) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                             ConfigMenu,
                             {
                               nativeComposerHooks,
@@ -24460,7 +25532,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                             },
                             option.id
                           )),
-                          displayedAccount && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                          displayedAccount && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                             SessionAccount,
                             {
                               engine: currentEngine,
@@ -24472,8 +25544,50 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                             }
                           )
                         ] }),
-                        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: InputBar_default.trailing + " dchat-composer-trailing", children: [
-                          model || effort ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                        /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: InputBar_default.trailing + " dchat-composer-trailing", children: [
+                          currentEngine && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+                            AgentSwitchControl,
+                            {
+                              currentEngine,
+                              engines,
+                              hasMessages: !blank && Boolean((session?.messages?.length ?? 0) > 0 || session?.pendingHandoff || session?.handoffContext),
+                              disabled: Boolean(pending) || busy,
+                              switching: Boolean(instantState.busy && instantState.sourceKey === `${currentEngine}:${id}`),
+                              summarizing: Boolean(instantState.summarizing),
+                              onSelectTarget: async (next, opts) => {
+                                const hasHandoffSource = !blank && Boolean((session?.messages?.length ?? 0) > 0 || session?.pendingHandoff || session?.handoffContext);
+                                if (hasHandoffSource && instantHandoff) {
+                                  void instantHandoff.run({
+                                    sourceEngine: currentEngine,
+                                    sourceSessionId: id,
+                                    sourceTitle: session?.title,
+                                    cwd: session?.cwd || cwd,
+                                    targetEngine: next,
+                                    summarize: Boolean(opts?.summarize)
+                                  });
+                                  return;
+                                }
+                                if (next === "native") {
+                                  const targetCwd = session?.cwd || cwd;
+                                  const workspace = workspaceSource.getSnapshot().items.find((item) => sameCwd(item.path, targetCwd));
+                                  const effectiveDraft = stagedCommand ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ""}` : draft;
+                                  navigation.selectNative();
+                                  try {
+                                    if (await startNative(workspace?.workspaceId, targetCwd, effectiveDraft)) {
+                                      composer.clearText();
+                                      setStagedCommand(null);
+                                    }
+                                  } catch (err) {
+                                    setError(err?.message || t("request.failed"));
+                                  }
+                                  return;
+                                }
+                                navigation.switchEngine(next, session?.cwd || cwd);
+                              },
+                              t
+                            }
+                          ),
+                          model || effort ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                             ModelConfigMenu,
                             {
                               titleModel,
@@ -24489,8 +25603,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                               disabled: configDisabled,
                               t
                             }
-                          ) : !connectionError && (ready ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
-                            import_dsh_client_ui_primitives46.Button,
+                          ) : !connectionError && (ready ? /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
+                            import_dsh_client_ui_primitives47.Button,
                             {
                               size: "sm",
                               className: "dchat-option-trigger",
@@ -24499,15 +25613,15 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                               disabled: configDisabled,
                               onClick: () => setConnectAttempt((value) => value + 1),
                               children: [
-                                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconDataOutlineRegular, { size: 16 }),
-                                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model.pending") })
+                                /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconDataOutlineRegular, { size: 16 }),
+                                /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: t("model.pending") })
                               ]
                             }
-                          ) : /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-status", role: "status", children: [
-                            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
+                          ) : /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-status", role: "status", children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.StateDot, { state: "ongoing" }),
                             t("connecting")
                           ] })),
-                          promptBusy && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                          promptBusy && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
                             "button",
                             {
                               type: "button",
@@ -24517,12 +25631,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                               "aria-label": t("stop.current"),
                               disabled: !ready || Boolean(pending),
                               onClick: () => perform("cancel"),
-                              children: import_dsh_client_ui_primitives46.IconStopFillRegular ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconStopFillRegular, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { "aria-hidden": "true", children: "\u25A0" })
+                              children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("svg", { viewBox: "0 0 16 16", width: "16", height: "16", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("rect", { x: "3", y: "3", width: "10", height: "10", rx: "3", fill: "currentColor" }) })
                             }
                           ),
-                          (!promptBusy || hasDraft) && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-                            canSteerDraft && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-                              import_dsh_client_ui_primitives46.Menu,
+                          (!promptBusy || hasDraft) && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+                            canSteerDraft && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+                              import_dsh_client_ui_primitives47.Menu,
                               {
                                 open: deliveryMenuOpen && canSendPrompt,
                                 portal: true,
@@ -24535,20 +25649,35 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                                   setDeliveryMenuOpen(false);
                                   void send(delivery);
                                 },
-                                anchor: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-                                  import_dsh_client_ui_primitives46.Button,
+                                anchor: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+                                  import_dsh_client_ui_primitives47.Button,
                                   {
                                     size: "sm",
                                     "aria-label": t("send.options"),
                                     title: t("send.options"),
                                     disabled: !canSendPrompt,
                                     onClick: () => setDeliveryMenuOpen((open) => !open),
-                                    children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 14 })
+                                    children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronDownOutlineRegular, { size: 14 })
                                   }
                                 )
                               }
                             ),
-                            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("button", { type: "submit", className: InputBar_default.primary + " dchat-send", title: sendLabel, "aria-label": sendLabel, disabled: !canSendPrompt, children: pending === "prompt" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconSendOutlineRegular, { size: 18 }) })
+                            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+                              "button",
+                              {
+                                type: "submit",
+                                className: InputBar_default.primary + " dchat-send",
+                                title: sendLabel,
+                                "aria-label": sendLabel,
+                                "aria-busy": pending === "prompt",
+                                "data-sending": pending === "prompt" ? "" : void 0,
+                                disabled: !canSendPrompt,
+                                children: pending === "prompt" ? /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("svg", { className: InputBar_default.sendingSpinner, viewBox: "0 0 16 16", width: "16", height: "16", "aria-hidden": "true", children: [
+                                  /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("circle", { cx: "8", cy: "8", r: "6", fill: "none", stroke: "currentColor", strokeOpacity: "0.35", strokeWidth: "2" }),
+                                  /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("path", { d: "M8 2a6 6 0 0 1 6 6", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round" })
+                                ] }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("svg", { viewBox: "0 0 16 16", width: "16", height: "16", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("path", { d: "M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z", fill: "currentColor" }) })
+                              }
+                            )
                           ] })
                         ] })
                       ] })
@@ -24559,8 +25688,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               String(nativeComposerHooks)
             );
           })(),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-session-footer", children: [
-            (needsEngine || readOnly) && displayedAccount && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-session-footer", children: [
+            (needsEngine || readOnly) && displayedAccount && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
               SessionAccount,
               {
                 engine: currentEngine,
@@ -24571,7 +25700,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 t
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
               SessionStatus,
               {
                 sessionId: id,
@@ -24595,7 +25724,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         ]
       }
     ),
-    commandDialog === "review" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+    commandDialog === "review" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       ReviewCommand,
       {
         t,
@@ -24608,25 +25737,25 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         }
       }
     ),
-    commandDialog === "compact" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-      import_dsh_client_ui_primitives46.Modal,
+    commandDialog === "compact" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      import_dsh_client_ui_primitives47.Modal,
       {
         open: true,
         title: t("composer.compactTitle"),
         description: t("composer.compactDescription"),
         closeLabel: t("close"),
         onClose: () => setCommandDialog(null),
-        footer: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "outline", "data-modal-autofocus": true, onClick: () => setCommandDialog(null), children: t("cancel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "primary", onClick: () => {
+        footer: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { variant: "outline", "data-modal-autofocus": true, onClick: () => setCommandDialog(null), children: t("cancel") }),
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { variant: "primary", onClick: () => {
             setCommandDialog(null);
             void executeImmediateCommand("/compact");
           }, children: t("composer.stageCommand") })
         ] })
       }
     ),
-    commandDialog === "mcp" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(McpStatusDialog, { id, close: () => setCommandDialog(null), t }),
-    !readOnly && parallelOpen && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+    commandDialog === "mcp" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(McpStatusDialog, { id, close: () => setCommandDialog(null), t }),
+    !readOnly && parallelOpen && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       ParallelTasks,
       {
         id,
@@ -24636,8 +25765,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         t
       }
     ),
-    accountSettingsOpen && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-      import_dsh_client_ui_primitives46.Modal,
+    accountSettingsOpen && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      import_dsh_client_ui_primitives47.Modal,
       {
         open: true,
         title: t("engine.manageAccountsTitle"),
@@ -24645,14 +25774,14 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         className: "dchat-account-modal",
         contentClassName: "dchat-account-modal-body",
         onClose: () => setAccountSettingsOpen(false),
-        children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(EngineSettings, { engineSource, focusedEngine: currentEngine, t })
+        children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(EngineSettings, { engineSource, focusedEngine: currentEngine, t })
       }
     )
   ] });
 }
 function McpStatusDialog({ id, close, t }) {
-  const [state, setState] = (0, import_react49.useState)({ loading: true });
-  (0, import_react49.useEffect)(() => {
+  const [state, setState] = (0, import_react50.useState)({ loading: true });
+  (0, import_react50.useEffect)(() => {
     if (!id) return;
     const controller = new AbortController();
     fetch(`/api/direct-chat/sessions/${encodeURIComponent(id)}/mcp`, { signal: controller.signal, credentials: "same-origin" }).then(async (response) => {
@@ -24669,54 +25798,54 @@ function McpStatusDialog({ id, close, t }) {
     );
     return () => controller.abort();
   }, [id]);
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-    import_dsh_client_ui_primitives46.Modal,
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+    import_dsh_client_ui_primitives47.Modal,
     {
       open: true,
       title: t("composer.mcpTitle"),
       closeLabel: t("close"),
       onClose: close,
-      footer: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { variant: "primary", "data-modal-autofocus": true, onClick: close, children: t("close") }),
-      children: state.loading ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("p", { className: "dchat-status", role: "status", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
+      footer: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { variant: "primary", "data-modal-autofocus": true, onClick: close, children: t("close") }),
+      children: state.loading ? /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("p", { className: "dchat-status", role: "status", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.StateDot, { state: "ongoing" }),
         t("composer.mcpLoading")
-      ] }) : state.error ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-error", role: "alert", children: state.error }) : state.status !== "available" || !state.text ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-status", children: t("composer.mcpUnavailable") }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-mcp-body", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MarkdownText, { text: state.text }) })
+      ] }) : state.error ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-error", role: "alert", children: state.error }) : state.status !== "available" || !state.text ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-status", children: t("composer.mcpUnavailable") }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-mcp-body", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.MarkdownText, { text: state.text }) })
     }
   );
 }
 function QueuedMessages({ queue, paused, busy, canSteer, disabled, activeSteerIds, change, t }) {
   const lockedIds = activeSteerIds?.length ? new Set(activeSteerIds) : null;
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("section", { className: "dchat-queue", "aria-label": t("queue.title"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-queue-heading", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("queue.count", { count: queue.length }) }),
-      paused && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", disabled: disabled || busy, onClick: () => void change("resume"), children: t("queue.resume") })
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("section", { className: "dchat-queue", "aria-label": t("queue.title"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-queue-heading", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: t("queue.count", { count: queue.length }) }),
+      paused && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { size: "sm", disabled: disabled || busy, onClick: () => void change("resume"), children: t("queue.resume") })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("ol", { className: "dchat-queue-list", children: queue.map((item) => {
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("ol", { className: "dchat-queue-list", children: queue.map((item) => {
       const text = [item.text, ...(item.attachments ?? []).map((file) => file.name)].filter(Boolean).join(" \xB7 ");
       const steerable = canSteer && !item.attachments?.length && item.text?.trim() && !item.text.trimStart().startsWith("/");
       const sending = lockedIds?.has(item.id);
-      return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("li", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-queue-text", title: text, children: text }),
-        steerable && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-          import_dsh_client_ui_primitives46.Button,
+      return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("li", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-queue-text", title: text, children: text }),
+        steerable && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+          import_dsh_client_ui_primitives47.Button,
           {
             size: "sm",
             disabled,
             title: t("send.steer"),
             "aria-label": t("send.steer"),
             onClick: () => void change("steer", item.id),
-            children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconSendOutlineRegular, { size: 14 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconSendOutlineRegular, { size: 14 })
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-          import_dsh_client_ui_primitives46.Button,
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+          import_dsh_client_ui_primitives47.Button,
           {
             size: "sm",
             disabled: disabled || sending,
             title: t("queue.remove"),
             "aria-label": t("queue.remove"),
             onClick: () => void change("remove", item.id),
-            children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 14 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconCloseOutlineRegular, { size: 14 })
           }
         )
       ] }, item.id);
@@ -24724,14 +25853,14 @@ function QueuedMessages({ queue, paused, busy, canSteer, disabled, activeSteerId
   ] });
 }
 function Attachments({ items, open, remove, disabled, t }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-attachments", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-attachments", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
     AttachmentRail,
     {
       items: items.map((item, index2) => ({ id: String(remove ? item.id : index2), item })),
       labels: { group: t("attachments"), scrollLeft: t("attachment.scrollLeft"), scrollRight: t("attachment.scrollRight") },
-      renderItem: ({ item }) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-attachment", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconPaperclipOutlineRegular, { size: 14 }),
-        open && item.previewId ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+      renderItem: ({ item }) => /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-attachment", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconPaperclipOutlineRegular, { size: 14 }),
+        open && item.previewId ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
           "button",
           {
             type: "button",
@@ -24741,16 +25870,16 @@ function Attachments({ items, open, remove, disabled, t }) {
             onClick: () => open(item),
             children: item.name
           }
-        ) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { title: item.name, children: item.name }),
-        remove && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-          import_dsh_client_ui_primitives46.Button,
+        ) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { title: item.name, children: item.name }),
+        remove && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+          import_dsh_client_ui_primitives47.Button,
           {
             type: "button",
             size: "sm",
             "aria-label": t("attachment.remove", { name: item.name }),
             disabled,
             onClick: () => remove(item.id),
-            children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconCloseOutlineRegular, { size: 12 })
           }
         )
       ] })
@@ -24761,12 +25890,12 @@ function MessageRouteDetails({ routes, t }) {
   const error = routes.findLast((route) => route.lastHttpError)?.lastHttpError;
   const converted = routes.some((route) => route.routeMode === "converted");
   if (!error && !converted) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("details", { className: "dchat-message-route", "data-tone": error ? "danger" : "neutral", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("summary", { title: t("model.route.used"), children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_dsh_client_ui_primitives46.Tag, { tone: error ? "danger" : "neutral", className: "dchat-message-route-tag", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: error ? t("model.route.httpError", { status: error }) : t("model.route.converted") }),
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 11, className: "dchat-message-route-chevron" })
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("details", { className: "dchat-message-route", "data-tone": error ? "danger" : "neutral", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("summary", { title: t("model.route.used"), children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_dsh_client_ui_primitives47.Tag, { tone: error ? "danger" : "neutral", className: "dchat-message-route-tag", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: error ? t("model.route.httpError", { status: error }) : t("model.route.converted") }),
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronRightOutlineRegular, { size: 11, className: "dchat-message-route-chevron" })
     ] }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-message-route-list", children: routes.map((route, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-message-route-item", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-message-route-list", children: routes.map((route, index2) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-message-route-item", children: [
       route.provider,
       route.model,
       t("model.route." + route.routeMode),
@@ -24775,12 +25904,12 @@ function MessageRouteDetails({ routes, t }) {
   ] });
 }
 function SessionAccount({ engine, account, disabled, change, manage, t }) {
-  const [open, setOpen] = (0, import_react49.useState)(false);
+  const [open, setOpen] = (0, import_react50.useState)(false);
   const canSwitch = account.canSwitch && !disabled && account.choices?.some((choice) => choice.id !== account.id);
   const blocked = account.switchBlockedReason;
   const canManage = Boolean(manage) && !disabled && !blocked;
   const selectable = canSwitch || canManage;
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!selectable) setOpen(false);
   }, [selectable]);
   const baseLabel = (item) => accountChoiceLabel(item, t("engine.defaultAccount"));
@@ -24795,16 +25924,16 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
   const reason = ["busy", "history", "readOnly", "unavailable"].includes(blocked) ? t("engine.switch." + blocked) : "";
   const title = [t("engine.profileLabel") + " \xB7 " + label, reason].filter(Boolean).join(" \u2014 ");
   const choices = account.choices?.length ? account.choices : [account];
-  const order = (0, import_react49.useRef)(null);
+  const order = (0, import_react50.useRef)(null);
   const items = [];
   for (const group of ["dsh", "native", "isolated", "env"]) {
     const rows = orderedChoices(choices.filter((choice) => connectionGroup(choice) === group), order.current);
     if (!rows.length) continue;
     items.push({ type: "label", id: "group-" + group, text: t("engine.sources." + group) }, ...rows.map((choice) => ({
       id: choice.id,
-      label: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-menu-item-row", title: choice.routeMode === "converted" ? t("model.route.note." + engine) : void 0, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-menu-item-name", children: profileLabel(choice) }),
-        choice.routeMode === "converted" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tag, { tone: "neutral", className: "dchat-route-tag", children: t("model.route.converted") })
+      label: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-menu-item-row", title: choice.routeMode === "converted" ? t("model.route.note." + engine) : void 0, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-menu-item-name", children: profileLabel(choice) }),
+        choice.routeMode === "converted" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Tag, { tone: "neutral", className: "dchat-route-tag", children: t("model.route.converted") })
       ] }),
       disabled: !canSwitch && choice.id !== account.id
     })));
@@ -24812,11 +25941,11 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
   if (canManage) {
     items.push(
       { type: "separator", id: "manage-sep" },
-      { id: "__manage__", label: t("engine.manageAccounts"), icon: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconPlusOutlineRegular, { size: 14 }) }
+      { id: "__manage__", label: t("engine.manageAccounts"), icon: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconPlusOutlineRegular, { size: 14 }) }
     );
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-    import_dsh_client_ui_primitives46.Menu,
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+    import_dsh_client_ui_primitives47.Menu,
     {
       open: selectable && open,
       portal: true,
@@ -24834,8 +25963,8 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
         }
         if (canSwitch && id !== account.id) void change(id);
       },
-      anchor: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
-        import_dsh_client_ui_primitives46.Button,
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
+        import_dsh_client_ui_primitives47.Button,
         {
           type: "button",
           size: "sm",
@@ -24850,9 +25979,9 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
             setOpen(!open);
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconLinkOutlineRegular, { size: 14 }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: label }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 12 })
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconLinkOutlineRegular, { size: 14 }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: label }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronDownOutlineRegular, { size: 12 })
           ]
         }
       )
@@ -24868,7 +25997,7 @@ function subscribeClaudeStyle(listener) {
   return () => observer.disconnect();
 }
 function ConfigMenu({ nativeComposerHooks, option, change, open: controlledOpen, onOpenChange, disabled, t }) {
-  const [uncontrolledOpen, setUncontrolledOpen] = (0, import_react49.useState)(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = (0, import_react50.useState)(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const setOpen = onOpenChange ?? setUncontrolledOpen;
   const label = ["model", "thought_level", "mode"].includes(option.category) ? t(option.category) : option.name;
@@ -24876,10 +26005,10 @@ function ConfigMenu({ nativeComposerHooks, option, change, open: controlledOpen,
   const selected = groups.flatMap((group) => group.choices).find((choice) => choice.value === option.currentValue);
   const rows = groups.flatMap(({ name, choices }, index2) => [
     ...name ? [{ type: "label", id: `group:${index2}`, text: name }] : [],
-    ...choices.map((choice) => ({ id: choice.value, label: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { title: choice.description, children: choice.name }) }))
+    ...choices.map((choice) => ({ id: choice.value, label: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { title: choice.description, children: choice.name }) }))
   ]);
-  const menu = /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-    import_dsh_client_ui_primitives46.Menu,
+  const menu = /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+    import_dsh_client_ui_primitives47.Menu,
     {
       open,
       portal: true,
@@ -24896,8 +26025,8 @@ function ConfigMenu({ nativeComposerHooks, option, change, open: controlledOpen,
         setOpen(false);
         if (value !== option.currentValue) change(option.id, value);
       },
-      anchor: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
-        import_dsh_client_ui_primitives46.Button,
+      anchor: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
+        import_dsh_client_ui_primitives47.Button,
         {
           size: "sm",
           className: "dchat-option-trigger",
@@ -24908,37 +26037,37 @@ function ConfigMenu({ nativeComposerHooks, option, change, open: controlledOpen,
           "aria-expanded": open,
           onClick: () => setOpen(!open),
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-option-selection", children: selected?.name ?? label }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 12 })
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-option-selection", children: selected?.name ?? label }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronDownOutlineRegular, { size: 12 })
           ]
         }
       )
     }
   );
-  return option.category === "mode" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { "data-slot": nativeComposerHooks ? "conversation.input.permission" : void 0, children: menu }) : menu;
+  return option.category === "mode" ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { "data-slot": nativeComposerHooks ? "conversation.input.permission" : void 0, children: menu }) : menu;
 }
 function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks, model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
-  const [pane, setPane] = (0, import_react49.useState)(null);
-  const [query, setQuery] = (0, import_react49.useState)("");
-  const [highlight, setHighlight] = (0, import_react49.useState)(null);
-  const [selection2, setSelection] = (0, import_react49.useState)(null);
+  const [pane, setPane] = (0, import_react50.useState)(null);
+  const [query, setQuery] = (0, import_react50.useState)("");
+  const [highlight, setHighlight] = (0, import_react50.useState)(null);
+  const [selection2, setSelection] = (0, import_react50.useState)(null);
   const selecting = selection2 !== null;
-  const root = (0, import_react49.useRef)(null);
-  const trigger = (0, import_react49.useRef)(null);
+  const root = (0, import_react50.useRef)(null);
+  const trigger = (0, import_react50.useRef)(null);
   const setTriggerRef = (node2) => {
     trigger.current = node2;
     if (triggerRef) triggerRef.current = node2;
   };
-  const menu = (0, import_react49.useRef)(null);
-  const search = (0, import_react49.useRef)(null);
-  const scroll = (0, import_react49.useRef)(null);
-  const returnTo = (0, import_react49.useRef)(null);
-  const id = (0, import_react49.useId)().replace(/[^a-z\d-]/gi, "");
+  const menu = (0, import_react50.useRef)(null);
+  const search = (0, import_react50.useRef)(null);
+  const scroll = (0, import_react50.useRef)(null);
+  const returnTo = (0, import_react50.useRef)(null);
+  const id = (0, import_react50.useId)().replace(/[^a-z\d-]/gi, "");
   const anchor = { "--dchat-model-anchor": `--dchat-model-${id}` };
-  const modelGroups = (0, import_react49.useMemo)(() => configGroups(model), [model]);
-  const effortGroups = (0, import_react49.useMemo)(() => configGroups(effort), [effort]);
-  const models = (0, import_react49.useMemo)(() => modelGroups.flatMap((group) => group.choices), [modelGroups]);
-  const titleGroups = (0, import_react49.useMemo)(() => configGroups(titleModel).map((group) => ({
+  const modelGroups = (0, import_react50.useMemo)(() => configGroups(model), [model]);
+  const effortGroups = (0, import_react50.useMemo)(() => configGroups(effort), [effort]);
+  const models = (0, import_react50.useMemo)(() => modelGroups.flatMap((group) => group.choices), [modelGroups]);
+  const titleGroups = (0, import_react50.useMemo)(() => configGroups(titleModel).map((group) => ({
     ...group,
     choices: group.choices.map((choice) => choice.value === "session" ? { ...choice, name: t("model.titleDefault") } : choice)
   })), [titleModel, t]);
@@ -24953,8 +26082,8 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
   const label = currentModel && currentEffort ? t("model.currentEffort", { model: currentModel, effort: currentEffort }) : currentModel ? t("model.current", { model: currentModel }) : modelLabel ?? effortLabel;
   const titleChoice = titleGroups.flatMap((group) => group.choices).find((choice) => choice.value === selectedValue(titleModel));
   const showSearch = (pane === "model" || pane === "title") && models.length > 4;
-  const menuOrder = (0, import_react49.useRef)(null);
-  const groups = (0, import_react49.useMemo)(() => {
+  const menuOrder = (0, import_react50.useRef)(null);
+  const groups = (0, import_react50.useMemo)(() => {
     if (pane === "effort") return effortGroups;
     if (pane !== "model" && pane !== "title") return [];
     const source2 = (pane === "title" ? titleGroups : modelGroups).map((group) => ({
@@ -24962,16 +26091,16 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
       choices: orderedChoices(group.choices, menuOrder.current?.[pane], "value")
     }));
     if (!showSearch || !query.trim()) return source2;
-    return source2.map((group) => ({ ...group, choices: (0, import_dsh_client_ui_primitives46.rankByName)(group.choices, query.trim()) })).filter((group) => group.choices.length > 0);
+    return source2.map((group) => ({ ...group, choices: (0, import_dsh_client_ui_primitives47.rankByName)(group.choices, query.trim()) })).filter((group) => group.choices.length > 0);
   }, [pane, effortGroups, modelGroups, titleGroups, showSearch, query]);
-  const choices = (0, import_react49.useMemo)(() => groups.flatMap((group) => group.choices), [groups]);
+  const choices = (0, import_react50.useMemo)(() => groups.flatMap((group) => group.choices), [groups]);
   const activeOption = pane === "effort" ? effort : pane === "title" ? titleModel : model;
   const selectedIndex = choices.findIndex((choice) => choice.value === activeOption?.currentValue);
   const activeIndex = Math.min(highlight ?? Math.max(0, selectedIndex), choices.length - 1);
   const open = pane !== null;
   const hasRoot = Boolean(currentModel) || commands.length > 0;
   const close = (restoreFocus) => {
-    if (restoreFocus && trigger.current) (0, import_dsh_client_ui_primitives46.focusWithoutRing)(trigger.current, { preventScroll: true });
+    if (restoreFocus && trigger.current) (0, import_dsh_client_ui_primitives47.focusWithoutRing)(trigger.current, { preventScroll: true });
     setPane(null);
   };
   const show = (next) => {
@@ -24993,7 +26122,7 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
     }
   };
   const openPane = hasRoot ? "root" : model ? "model" : "effort";
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!open) return;
     const onPointerDown = (event2) => {
       if (!root.current?.contains(event2.target) && !menu.current?.contains(event2.target)) setPane(null);
@@ -25001,15 +26130,15 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (disabled && !selecting) setPane(null);
   }, [disabled, selecting]);
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useLayoutEffect)(() => {
     if (!pane) return;
     if (pane === "root") {
       if (returnTo.current) menu.current?.querySelector(`[data-pane="${returnTo.current}"]`)?.focus({ preventScroll: true });
       returnTo.current = null;
-    } else if (showSearch && !(0, import_dsh_client_ui_primitives46.isMobileDevice)()) {
+    } else if (showSearch && !(0, import_dsh_client_ui_primitives47.isMobileDevice)()) {
       search.current?.focus({ preventScroll: true });
     } else {
       const checked = menu.current?.querySelector('[aria-checked="true"]');
@@ -25018,10 +26147,10 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
       initial?.focus({ preventScroll: true });
     }
   }, [pane, showSearch]);
-  (0, import_react49.useEffect)(() => {
-    if (scroll.current && groups.some((group) => group.name)) return (0, import_dsh_client_ui_primitives46.observeStickyMenuGroups)(scroll.current);
+  (0, import_react50.useEffect)(() => {
+    if (scroll.current && groups.some((group) => group.name)) return (0, import_dsh_client_ui_primitives47.observeStickyMenuGroups)(scroll.current);
   }, [groups]);
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useLayoutEffect)(() => {
     if (showSearch && activeIndex >= 0) {
       scroll.current?.querySelector(`[data-choice="${activeIndex}"]`)?.scrollIntoView({ block: "nearest" });
     }
@@ -25032,7 +26161,7 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
       close(true);
       return;
     }
-    (0, import_dsh_client_ui_primitives46.focusWithoutRing)(trigger.current, { preventScroll: true });
+    (0, import_dsh_client_ui_primitives47.focusWithoutRing)(trigger.current, { preventScroll: true });
     setSelection({ id: activeOption.id, value: choice.value });
     if (dshProvider) close(true);
     try {
@@ -25088,12 +26217,12 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
   };
   const menuLabel = model && effort ? t("model.menu") : t(model ? "model" : "thought_level");
   let choiceIndex = 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: root, "data-slot": nativeComposerHooks ? "conversation.input.model" : void 0, className: "dchat-model", onKeyDown, onBlur: (event2) => {
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { ref: root, "data-slot": nativeComposerHooks ? "conversation.input.model" : void 0, className: "dchat-model", onKeyDown, onBlur: (event2) => {
     if (event2.relatedTarget && !root.current?.contains(event2.relatedTarget) && !menu.current?.contains(event2.relatedTarget)) close();
   }, onMouseDown: (event2) => {
     if (event2.target.closest("button")) event2.preventDefault();
   }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
       "button",
       {
         ref: setTriggerRef,
@@ -25115,16 +26244,16 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
           else show(openPane);
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconDataOutlineRegular, { className: "dchat-model-icon", size: 16 }),
-          modelLabel && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-model-name", children: modelLabel }),
-          routeLabel && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tag, { tone: "neutral", className: "dchat-route-mode", children: routeLabel }),
-          effortLabel && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-model-effort", children: effortLabel }),
-          selecting && !dshProvider ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { className: "dchat-model-chevron", size: 12 })
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconDataOutlineRegular, { className: "dchat-model-icon", size: 16 }),
+          modelLabel && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-model-name", children: modelLabel }),
+          routeLabel && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Tag, { tone: "neutral", className: "dchat-route-mode", children: routeLabel }),
+          effortLabel && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-model-effort", children: effortLabel }),
+          selecting && !dshProvider ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronDownOutlineRegular, { className: "dchat-model-chevron", size: 12 })
         ]
       }
     ),
-    open && (0, import_react_dom7.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-      import_dsh_client_ui_primitives46.MenuSurface,
+    open && (0, import_react_dom7.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      import_dsh_client_ui_primitives47.MenuSurface,
       {
         ref: menu,
         className: "dchat-model-menu",
@@ -25133,24 +26262,24 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
         role: showSearch ? "group" : "menu",
         "aria-label": menuLabel,
         "aria-busy": selecting,
-        children: pane === "root" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-          model && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "model", onClick: () => show("model"), children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model") }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: [modelLabel, routeLabel].filter(Boolean).join(" \xB7 ") }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
+        children: pane === "root" ? /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+          model && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "model", onClick: () => show("model"), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: t("model") }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: [modelLabel, routeLabel].filter(Boolean).join(" \xB7 ") }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronRightOutlineRegular, { size: 12 })
           ] }),
-          effort && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "effort", onClick: () => show("effort"), children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model.effort") }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: effortLabel }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
+          effort && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "effort", onClick: () => show("effort"), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: t("model.effort") }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: effortLabel }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronRightOutlineRegular, { size: 12 })
           ] }),
-          titleModel && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "title", onClick: () => show("title"), children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model.titleModel") }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: titleChoice?.name }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
+          titleModel && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "title", onClick: () => show("title"), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: t("model.titleModel") }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: titleChoice?.name }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronRightOutlineRegular, { size: 12 })
           ] }),
-          currentChoice?.routeMode === "converted" && ["claude", "codex", "agy"].includes(engine) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-route-note", children: t("model.route.note." + engine) }),
-          commands.map((command) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+          currentChoice?.routeMode === "converted" && ["claude", "codex", "agy"].includes(engine) && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-route-note", children: t("model.route.note." + engine) }),
+          commands.map((command) => /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
             "button",
             {
               className: "dchat-model-cell dchat-model-command",
@@ -25162,10 +26291,10 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
                 chooseCommand(command.name);
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t(`model.${command.name}`) }),
-                /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { children: [
-                  command.name === "swarm" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("small", { children: t("model.swarmUsage") }),
-                  /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("code", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: t(`model.${command.name}`) }),
+                /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { children: [
+                  command.name === "swarm" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("small", { children: t("model.swarmUsage") }),
+                  /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("code", { children: [
                     "/",
                     command.name
                   ] })
@@ -25174,10 +26303,10 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
             },
             command.name
           ))
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-          showSearch && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-model-search", "data-query": Boolean(query) || void 0, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-              import_dsh_client_ui_primitives46.Input,
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+          showSearch && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-model-search", "data-query": Boolean(query) || void 0, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+              import_dsh_client_ui_primitives47.Input,
               {
                 ref: search,
                 type: "text",
@@ -25192,12 +26321,12 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
                 onChange: (event2) => changeQuery(event2.target.value)
               }
             ),
-            query && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("button", { type: "button", "aria-label": t("model.clearSearch"), disabled, onClick: () => {
+            query && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("button", { type: "button", "aria-label": t("model.clearSearch"), disabled, onClick: () => {
               changeQuery("");
               search.current?.focus();
-            }, children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseFillRegular, { size: 16 }) })
+            }, children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconCloseFillRegular, { size: 16 }) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
             "div",
             {
               ref: scroll,
@@ -25210,7 +26339,7 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
                 const rows = groupChoices.map((choice) => {
                   const index2 = choiceIndex++;
                   const selected = index2 === selectedIndex;
-                  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+                  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
                     "button",
                     {
                       type: "button",
@@ -25225,35 +26354,35 @@ function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks,
                       onMouseMove: showSearch ? () => setHighlight(index2) : void 0,
                       onClick: () => choose(choice),
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { title: [choice.description || choice.name, choice.routeMode && t("model.route." + choice.routeMode)].filter(Boolean).join(" \xB7 "), children: choice.name }),
-                        pane !== "effort" && choice.routeMode === "converted" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tag, { tone: "neutral", className: "dchat-route-mode", children: t("model.route." + choice.routeMode) }),
-                        selection2?.value === choice.value ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : selected && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCheckOutlineRegular, { size: 14 })
+                        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { title: [choice.description || choice.name, choice.routeMode && t("model.route." + choice.routeMode)].filter(Boolean).join(" \xB7 "), children: choice.name }),
+                        pane !== "effort" && choice.routeMode === "converted" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Tag, { tone: "neutral", className: "dchat-route-mode", children: t("model.route." + choice.routeMode) }),
+                        selection2?.value === choice.value ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.StateDot, { state: "ongoing" }) : selected && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconCheckOutlineRegular, { size: 14 })
                       ]
                     },
                     choice.value
                   );
                 });
-                return name ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MenuGroup, { label: name, children: rows }, groupIndex) : rows;
+                return name ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.MenuGroup, { label: name, children: rows }, groupIndex) : rows;
               })
             }
           ),
-          showSearch && choices.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-model-empty", role: "status", children: t("model.noMatches") })
+          showSearch && choices.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-model-empty", role: "status", children: t("model.noMatches") })
         ] })
       }
     ), document.body)
   ] });
 }
 function ParallelTasks({ id, ready, launched, close, t }) {
-  const formId = (0, import_react49.useId)();
-  const form = (0, import_react49.useRef)(null);
-  const nextId = (0, import_react49.useRef)(2);
-  const focusTask = (0, import_react49.useRef)(null);
-  const lastRequest = (0, import_react49.useRef)(null);
-  const [items, setItems] = (0, import_react49.useState)([{ id: 0, text: "" }, { id: 1, text: "" }]);
-  const [pending, setPending] = (0, import_react49.useState)(false);
-  const [error, setError] = (0, import_react49.useState)("");
+  const formId = (0, import_react50.useId)();
+  const form = (0, import_react50.useRef)(null);
+  const nextId = (0, import_react50.useRef)(2);
+  const focusTask = (0, import_react50.useRef)(null);
+  const lastRequest = (0, import_react50.useRef)(null);
+  const [items, setItems] = (0, import_react50.useState)([{ id: 0, text: "" }, { id: 1, text: "" }]);
+  const [pending, setPending] = (0, import_react50.useState)(false);
+  const [error, setError] = (0, import_react50.useState)("");
   const tasks = items.map((item) => item.text.trim()).filter(Boolean);
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useLayoutEffect)(() => {
     if (focusTask.current === null) return;
     form.current?.querySelector(`[data-task-id="${focusTask.current}"]`)?.focus();
     focusTask.current = null;
@@ -25281,8 +26410,8 @@ function ParallelTasks({ id, ready, launched, close, t }) {
   const dismiss = () => {
     if (!pending) close();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-    import_dsh_client_ui_primitives46.Modal,
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+    import_dsh_client_ui_primitives47.Modal,
     {
       open: true,
       onClose: dismiss,
@@ -25291,17 +26420,17 @@ function ParallelTasks({ id, ready, launched, close, t }) {
       description: t("parallel.description"),
       className: "dchat-parallel-dialog",
       contentClassName: "dchat-parallel-content",
-      footer: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", onClick: dismiss, disabled: pending, children: t("cancel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { size: "sm", variant: "primary", type: "submit", form: formId, disabled: pending || !ready || tasks.length === 0, children: t(pending ? "parallel.starting" : "parallel.start") })
+      footer: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { size: "sm", onClick: dismiss, disabled: pending, children: t("cancel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Button, { size: "sm", variant: "primary", type: "submit", form: formId, disabled: pending || !ready || tasks.length === 0, children: t(pending ? "parallel.starting" : "parallel.start") })
       ] }),
-      children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("form", { id: formId, ref: form, className: "dchat-parallel-form", onSubmit: submit, children: [
-        items.map((item, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-parallel-task", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-parallel-task-header", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("label", { htmlFor: `${formId}-task-${item.id}`, className: "dchat-parallel-badge", children: index2 + 1 }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-parallel-task-title", children: t("parallel.task", { index: index2 + 1 }) }),
-            items.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-              import_dsh_client_ui_primitives46.Button,
+      children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("form", { id: formId, ref: form, className: "dchat-parallel-form", onSubmit: submit, children: [
+        items.map((item, index2) => /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-parallel-task", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-parallel-task-header", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("label", { htmlFor: `${formId}-task-${item.id}`, className: "dchat-parallel-badge", children: index2 + 1 }),
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-parallel-task-title", children: t("parallel.task", { index: index2 + 1 }) }),
+            items.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+              import_dsh_client_ui_primitives47.Button,
               {
                 size: "sm",
                 className: "dchat-parallel-remove",
@@ -25311,11 +26440,11 @@ function ParallelTasks({ id, ready, launched, close, t }) {
                   focusTask.current = items[index2 + 1]?.id ?? items[index2 - 1]?.id;
                   setItems(items.filter((task) => task.id !== item.id));
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCloseOutlineRegular, { size: 12 })
+                children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconCloseOutlineRegular, { size: 12 })
               }
             )
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
             "textarea",
             {
               id: `${formId}-task-${item.id}`,
@@ -25335,12 +26464,12 @@ function ParallelTasks({ id, ready, launched, close, t }) {
             }
           )
         ] }, item.id)),
-        items.length < 4 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-          import_dsh_client_ui_primitives46.Button,
+        items.length < 4 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+          import_dsh_client_ui_primitives47.Button,
           {
             size: "sm",
             className: "dchat-parallel-add",
-            icon: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconPlusOutlineRegular, { size: 14 }),
+            icon: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconPlusOutlineRegular, { size: 14 }),
             disabled: pending,
             onClick: () => {
               const task = { id: nextId.current++, text: "" };
@@ -25350,35 +26479,35 @@ function ParallelTasks({ id, ready, launched, close, t }) {
             children: t("parallel.add")
           }
         ),
-        error && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "alert", className: "dchat-error", children: error }),
-        !ready && !error && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { role: "status", className: "dchat-status", children: t("disconnected") })
+        error && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { role: "alert", className: "dchat-error", children: error }),
+        !ready && !error && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { role: "status", className: "dchat-status", children: t("disconnected") })
       ] })
     }
   );
 }
 function SubagentCatalog({ summary, openChild, t }) {
-  const [open, setOpen] = (0, import_react49.useState)(false);
-  const root = (0, import_react49.useRef)(null);
-  const trigger = (0, import_react49.useRef)(null);
-  const count = (0, import_react49.useRef)(null);
-  const panel = (0, import_react49.useRef)(null);
-  const hover = (0, import_react49.useRef)(null);
-  const pinned = (0, import_react49.useRef)(false);
-  const nextFocus = (0, import_react49.useRef)(null);
-  const id = (0, import_react49.useId)();
+  const [open, setOpen] = (0, import_react50.useState)(false);
+  const root = (0, import_react50.useRef)(null);
+  const trigger = (0, import_react50.useRef)(null);
+  const count = (0, import_react50.useRef)(null);
+  const panel = (0, import_react50.useRef)(null);
+  const hover = (0, import_react50.useRef)(null);
+  const pinned = (0, import_react50.useRef)(false);
+  const nextFocus = (0, import_react50.useRef)(null);
+  const id = (0, import_react50.useId)();
   const anchorName = `--dchat-subagents-${id.replace(/[^a-z\d-]/gi, "")}`;
   const agents = summary?.agents ?? noAgents;
   const running = agents.filter((agent) => agent.status === "running" || agent.status === "in_progress").length;
   const label = summary?.ready || agents.length ? t(agents.length === 1 ? "agents.count.one" : "agents.count.other", { count: agents.length }) : t("agents.title");
   const rows = () => Array.from(panel.current?.querySelectorAll('[role="treeitem"]:not([aria-disabled="true"])') ?? []);
-  const close = (0, import_react49.useCallback)((restoreFocus = false) => {
+  const close = (0, import_react50.useCallback)((restoreFocus = false) => {
     clearTimeout(hover.current);
     pinned.current = false;
     nextFocus.current = null;
     setOpen(false);
-    if (restoreFocus && trigger.current) (0, import_dsh_client_ui_primitives46.focusWithoutRing)(trigger.current);
+    if (restoreFocus && trigger.current) (0, import_dsh_client_ui_primitives47.focusWithoutRing)(trigger.current);
   }, []);
-  (0, import_react49.useEffect)(() => {
+  (0, import_react50.useEffect)(() => {
     if (!open) return;
     const inside = (node2) => root.current?.contains(node2) || panel.current?.contains(node2);
     const pointerDown = (event2) => {
@@ -25397,8 +26526,8 @@ function SubagentCatalog({ summary, openChild, t }) {
       document.removeEventListener("keydown", onEscape);
     };
   }, [open, close]);
-  (0, import_react49.useEffect)(() => () => clearTimeout(hover.current), []);
-  (0, import_react49.useLayoutEffect)(() => {
+  (0, import_react50.useEffect)(() => () => clearTimeout(hover.current), []);
+  (0, import_react50.useLayoutEffect)(() => {
     if (!open || !nextFocus.current) return;
     const destination = nextFocus.current === "first" ? rows()[0] ?? panel.current : panel.current;
     nextFocus.current = null;
@@ -25438,8 +26567,8 @@ function SubagentCatalog({ summary, openChild, t }) {
     const next = event2.key === "Home" ? 0 : event2.key === "End" ? items.length - 1 : event2.key === "ArrowDown" ? current + 1 : current < 0 ? items.length - 1 : current - 1;
     items[(next + items.length) % items.length].focus();
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-agent-catalog", ref: root, onKeyDown: navigate, onPointerLeave: hoverClose, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tooltip, { label, disabled: open, delayMs: 500, portal: true, side: "bottom", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-agent-catalog", ref: root, onKeyDown: navigate, onPointerLeave: hoverClose, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.Tooltip, { label, disabled: open, delayMs: 500, portal: true, side: "bottom", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
       "button",
       {
         type: "button",
@@ -25457,17 +26586,17 @@ function SubagentCatalog({ summary, openChild, t }) {
           else show("panel");
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-agent-glyph", "aria-hidden": true, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconUsersOutlineRegular, { size: 14, className: running ? "dchat-agent-compact-icon" : void 0 }),
-            running > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing", className: "dchat-agent-trigger-spinner" })
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-agent-glyph", "aria-hidden": true, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconUsersOutlineRegular, { size: 14, className: running ? "dchat-agent-compact-icon" : void 0 }),
+            running > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.StateDot, { state: "ongoing", className: "dchat-agent-trigger-spinner" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-agent-count", ref: count, children: label })
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-agent-count", ref: count, children: label })
         ]
       }
     ) }),
-    running > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { id: `${id}-running`, hidden: true, children: t("agents.activity", { count: running }) }),
-    open && (0, import_react_dom7.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-      import_dsh_client_ui_primitives46.MenuSurface,
+    running > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { id: `${id}-running`, hidden: true, children: t("agents.activity", { count: running }) }),
+    open && (0, import_react_dom7.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      import_dsh_client_ui_primitives47.MenuSurface,
       {
         ref: panel,
         id: `${id}-catalog`,
@@ -25478,12 +26607,12 @@ function SubagentCatalog({ summary, openChild, t }) {
         style: { positionAnchor: anchorName },
         onPointerEnter: () => clearTimeout(hover.current),
         onPointerLeave: hoverClose,
-        children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-agent-panel-body", children: [
-          summary?.error && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-agent-notice", role: "alert", children: summary.error }),
-          agents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { role: "tree", "aria-label": t("agents.catalog"), children: agents.map((agent) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(SubagentRow, { agent, openChild: (id2) => {
+        children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-agent-panel-body", children: [
+          summary?.error && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-agent-notice", role: "alert", children: summary.error }),
+          agents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { role: "tree", "aria-label": t("agents.catalog"), children: agents.map((agent) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(SubagentRow, { agent, openChild: (id2) => {
             close();
             openChild(id2);
-          }, t }, agent.id)) }) : !summary?.error && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-agent-notice", role: "status", children: t(summary?.ready ? "agents.empty" : "agents.loading") })
+          }, t }, agent.id)) }) : !summary?.error && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-agent-notice", role: "status", children: t(summary?.ready ? "agents.empty" : "agents.loading") })
         ] })
       }
     ), document.body)
@@ -25515,7 +26644,7 @@ function SubagentRow({ agent, openChild, t }) {
   const caption = [parallel ? t("agents.parallel") : null, agent.detail].filter(Boolean).join(" \xB7 ");
   const status = Object.hasOwn(labels, agent.status) ? t(labels[agent.status]) : agent.status;
   const launch = agent.sessionId ? () => openChild(agent.sessionId) : void 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
     "div",
     {
       className: "dchat-agent-row",
@@ -25531,13 +26660,13 @@ function SubagentRow({ agent, openChild, t }) {
         launch();
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-agent-glyph", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: Object.hasOwn(states, agent.status) ? states[agent.status] : "idle" }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-agent-name", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: name }),
-          caption && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("small", { children: caption })
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-agent-glyph", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.StateDot, { state: Object.hasOwn(states, agent.status) ? states[agent.status] : "idle" }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-agent-name", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { children: name }),
+          caption && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("small", { children: caption })
         ] }),
-        status && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("small", { className: "dchat-agent-status", children: status }),
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-agent-open", "aria-hidden": true, children: launch && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 14 }) })
+        status && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("small", { className: "dchat-agent-status", children: status }),
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-agent-open", "aria-hidden": true, children: launch && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronRightOutlineRegular, { size: 14 }) })
       ]
     }
   );
@@ -25567,9 +26696,9 @@ function ToolLocations({ tool, openFile, t }) {
     tool.rawInput?.uri
   ]) add(candidate);
   if (locations.size === 0) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("ul", { className: "dchat-tool-paths", children: [...locations].map(([path, line2]) => {
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("ul", { className: "dchat-tool-paths", children: [...locations].map(([path, line2]) => {
     const label = line2 === void 0 ? path : `${path}:${line2}`;
-    return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       "button",
       {
         className: "dchat-tool-path",
@@ -25584,7 +26713,7 @@ function ToolLocations({ tool, openFile, t }) {
 }
 function PermissionCard({ request: request3, select, disabled, openFile, t }) {
   const { toolCall, options } = request3;
-  const diffLabels = (0, import_react49.useMemo)(() => diffBlockLabels(t), [t]);
+  const diffLabels = (0, import_react50.useMemo)(() => diffBlockLabels(t), [t]);
   const diffs = Array.isArray(toolCall.diffs) && toolCall.diffs.length ? toolCall.diffs : null;
   const text = toolCall.content?.flatMap((item) => {
     if (item.type === "content" && item.content.type === "text") return [item.content.text];
@@ -25592,15 +26721,15 @@ function PermissionCard({ request: request3, select, disabled, openFile, t }) {
   }).join("\n");
   const reason = typeof toolCall.rawInput?.reason === "string" && toolCall.rawInput.reason.trim() ? toolCall.rawInput.reason.trim() : "";
   const detail = !diffs ? text || (toolCall.rawInput != null ? JSON.stringify(toolCall.rawInput, null, 2) : "") : "";
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("section", { className: "dchat-approval", "aria-label": t("permission.title"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h3", { children: t("permission.title") }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { children: toolCall.title || t("permission.tool") }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(ToolLocations, { tool: toolCall, openFile, t }),
-    reason && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-approval-reason", children: reason }),
-    diffs && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.DiffBlock, { diffs, maxLines: 12, labels: diffLabels, className: "dchat-flow-diff" }),
-    detail && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("pre", { children: detail }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-approval-actions", children: options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-      import_dsh_client_ui_primitives46.Button,
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("section", { className: "dchat-approval", "aria-label": t("permission.title"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("h3", { children: t("permission.title") }),
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { children: toolCall.title || t("permission.tool") }),
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(ToolLocations, { tool: toolCall, openFile, t }),
+    reason && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-approval-reason", children: reason }),
+    diffs && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.DiffBlock, { diffs, maxLines: 12, labels: diffLabels, className: "dchat-flow-diff" }),
+    detail && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("pre", { children: detail }),
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-approval-actions", children: options.map((option) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      import_dsh_client_ui_primitives47.Button,
       {
         size: "sm",
         variant: "outline",
@@ -25629,13 +26758,13 @@ function ElicitationQuestionField({
   t
 }) {
   const hasChoices = q.kind === "single" || q.kind === "multi";
-  const previews = (0, import_react49.useMemo)(() => q.choices.filter((choice) => choice.preview), [q.choices]);
+  const previews = (0, import_react50.useMemo)(() => q.choices.filter((choice) => choice.preview), [q.choices]);
   const hasPreview = previews.length > 0;
   const hasRichOptions = hasPreview || q.choices.some((choice) => choice.description);
   const previewChoice = hasPreview ? previews.find((choice) => choice.value === activePreviewValue) || previews[0] : null;
   const showLegendNumber = !stepped2 && total > 1;
-  const controls = /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-    hasChoices && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+  const controls = /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+    hasChoices && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       "div",
       {
         className: "dchat-elicitation-choices",
@@ -25654,7 +26783,7 @@ function ElicitationQuestionField({
             if (q.kind === "single") toggleSingle(q.key, choice.value);
             else toggleMulti(q.key, choice.value);
           };
-          return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
             "button",
             {
               type: "button",
@@ -25671,11 +26800,11 @@ function ElicitationQuestionField({
                 if (event2.currentTarget.matches?.(":focus-visible")) setFocusPreview(q.key, choice.value);
               } : void 0,
               onClick: selectChoice,
-              children: hasRichOptions ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-badge", "data-multi": q.kind === "multi" || void 0, "aria-hidden": "true", children: q.kind === "multi" ? selected ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCheckOutlineRegular, {}) : null : choiceIndex + 1 }),
-                /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-elicitation-choice-copy", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-choice-label", children: choice.label }),
-                  choice.description && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-choice-desc", children: choice.description })
+              children: hasRichOptions ? /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(import_jsx_runtime55.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-elicitation-badge", "data-multi": q.kind === "multi" || void 0, "aria-hidden": "true", children: q.kind === "multi" ? selected ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconCheckOutlineRegular, {}) : null : choiceIndex + 1 }),
+                /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-elicitation-choice-copy", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-elicitation-choice-label", children: choice.label }),
+                  choice.description && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-elicitation-choice-desc", children: choice.description })
                 ] })
               ] }) : choice.label
             },
@@ -25684,8 +26813,8 @@ function ElicitationQuestionField({
         })
       }
     ),
-    q.kind === "boolean" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-      import_dsh_client_ui_primitives46.Checkbox,
+    q.kind === "boolean" && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+      import_dsh_client_ui_primitives47.Checkbox,
       {
         label: q.title,
         checked: Boolean(values[q.key]),
@@ -25693,7 +26822,7 @@ function ElicitationQuestionField({
         onChange: (checked) => setField(q.key, checked)
       }
     ),
-    (q.kind === "text" || q.kind === "number") && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+    (q.kind === "text" || q.kind === "number") && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       "input",
       {
         className: "dchat-elicitation-input",
@@ -25706,7 +26835,7 @@ function ElicitationQuestionField({
         onChange: (event2) => setField(q.key, event2.target.value)
       }
     ),
-    q.otherKey && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+    q.otherKey && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       "input",
       {
         className: "dchat-elicitation-input",
@@ -25720,45 +26849,45 @@ function ElicitationQuestionField({
       }
     )
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("fieldset", { className: "dchat-elicitation-question", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("legend", { children: [
-      q.header && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-chip", children: q.header }),
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("fieldset", { className: "dchat-elicitation-question", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("legend", { children: [
+      q.header && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-elicitation-chip", children: q.header }),
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { children: [
         showLegendNumber ? `${index2 + 1}. ` : "",
         q.title
       ] }),
-      q.kind === "multi" && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-elicitation-hint", children: [
+      q.kind === "multi" && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { className: "dchat-elicitation-hint", children: [
         " \xB7 ",
         t("question.multiHint")
       ] })
     ] }),
-    q.description && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-elicitation-desc", children: q.description }),
-    previewChoice ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-split", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-elicitation-controls", children: controls }),
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-preview-pane", "aria-live": "polite", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-preview-head", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-elicitation-preview-tag", children: t("question.preview") }),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("strong", { className: "dchat-elicitation-preview-title", children: previewChoice.label })
+    q.description && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-elicitation-desc", children: q.description }),
+    previewChoice ? /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-elicitation-split", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-elicitation-controls", children: controls }),
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-elicitation-preview-pane", "aria-live": "polite", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-elicitation-preview-head", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-elicitation-preview-tag", children: t("question.preview") }),
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("strong", { className: "dchat-elicitation-preview-title", children: previewChoice.label })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("pre", { className: "dchat-elicitation-preview-body", children: previewChoice.preview })
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("pre", { className: "dchat-elicitation-preview-body", children: previewChoice.preview })
       ] })
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-elicitation-controls", children: controls })
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-elicitation-controls", children: controls })
   ] });
 }
 function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
-  const questions = (0, import_react49.useMemo)(() => elicitationQuestions(request3.requestedSchema), [request3.requestedSchema]);
-  const hasPreviews = (0, import_react49.useMemo)(() => questions.some((q) => q.choices.some((choice) => choice.preview)), [questions]);
-  const [step, setStep] = (0, import_react49.useState)(0);
-  const [hoveredByKey, setHoveredByKey] = (0, import_react49.useState)({});
-  const [focusedByKey, setFocusedByKey] = (0, import_react49.useState)({});
-  const [values, setValues] = (0, import_react49.useState)(() => {
+  const questions = (0, import_react50.useMemo)(() => elicitationQuestions(request3.requestedSchema), [request3.requestedSchema]);
+  const hasPreviews = (0, import_react50.useMemo)(() => questions.some((q) => q.choices.some((choice) => choice.preview)), [questions]);
+  const [step, setStep] = (0, import_react50.useState)(0);
+  const [hoveredByKey, setHoveredByKey] = (0, import_react50.useState)({});
+  const [focusedByKey, setFocusedByKey] = (0, import_react50.useState)({});
+  const [values, setValues] = (0, import_react50.useState)(() => {
     const initial = {};
     for (const q of questions) {
       if (Object.hasOwn(q, "defaultValue")) initial[q.key] = q.defaultValue;
     }
     return initial;
   });
-  const { content, valid } = (0, import_react49.useMemo)(() => buildElicitationContent(questions, values), [questions, values]);
+  const { content, valid } = (0, import_react50.useMemo)(() => buildElicitationContent(questions, values), [questions, values]);
   const stepped2 = hasPreviews && questions.length > 1;
   const currentStep = stepped2 ? Math.min(step, questions.length - 1) : 0;
   const visibleQuestions = stepped2 ? [questions[currentStep]] : questions;
@@ -25777,7 +26906,7 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
       submit(content);
     }
   };
-  const urlTarget = (0, import_react49.useMemo)(() => {
+  const urlTarget = (0, import_react50.useMemo)(() => {
     if (request3.mode !== "url" || typeof request3.url !== "string" || !request3.url) return null;
     try {
       const parsed = new URL(request3.url);
@@ -25787,13 +26916,13 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
     }
   }, [request3.mode, request3.url]);
   const showSummary = Boolean(request3.message && !(questions.length === 1 && request3.message === questions[0].title));
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("section", { className: "dchat-approval dchat-elicitation", "data-has-previews": hasPreviews || void 0, "aria-label": t("question.title"), children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-head", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-head-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h3", { children: t("question.title") }),
-        stepped2 && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-elicitation-pager", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-            import_dsh_client_ui_primitives46.Button,
+  return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("section", { className: "dchat-approval dchat-elicitation", "data-has-previews": hasPreviews || void 0, "aria-label": t("question.title"), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-elicitation-head", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-elicitation-head-row", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("h3", { children: t("question.title") }),
+        stepped2 && /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-elicitation-pager", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+            import_dsh_client_ui_primitives47.Button,
             {
               size: "xs",
               variant: "ghost",
@@ -25801,16 +26930,16 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
               disabled: disabled || currentStep === 0,
               "aria-label": t("pet.questionPrev"),
               onClick: () => setStep(Math.max(0, currentStep - 1)),
-              children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronLeftOutlineRegular, {})
+              children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronLeftOutlineRegular, {})
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("span", { children: [
             currentStep + 1,
             " / ",
             questions.length
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-            import_dsh_client_ui_primitives46.Button,
+          /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+            import_dsh_client_ui_primitives47.Button,
             {
               size: "xs",
               variant: "ghost",
@@ -25818,15 +26947,15 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
               disabled: disabled || currentStep >= questions.length - 1,
               "aria-label": t("pet.questionNext"),
               onClick: () => setStep(Math.min(questions.length - 1, currentStep + 1)),
-              children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, {})
+              children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.IconChevronRightOutlineRegular, {})
             }
           )
         ] })
       ] }),
-      showSummary && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-elicitation-summary", children: request3.message }),
-      urlTarget && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-elicitation-desc", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("a", { href: urlTarget, target: "_blank", rel: "noreferrer", children: urlTarget }) })
+      showSummary && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-elicitation-summary", children: request3.message }),
+      urlTarget && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-elicitation-desc", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("a", { href: urlTarget, target: "_blank", rel: "noreferrer", children: urlTarget }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-elicitation-questions", children: visibleQuestions.map((q, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-elicitation-questions", children: visibleQuestions.map((q, index2) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
       ElicitationQuestionField,
       {
         q,
@@ -25846,9 +26975,9 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
       },
       q.key
     )) }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-elicitation-footer", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { className: "dchat-approval-actions", children: [
-      stepped2 && currentStep > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-        import_dsh_client_ui_primitives46.Button,
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-elicitation-footer", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-approval-actions", children: [
+      stepped2 && currentStep > 0 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+        import_dsh_client_ui_primitives47.Button,
         {
           size: "sm",
           variant: "outline",
@@ -25857,8 +26986,8 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
           children: t("pet.questionPrev")
         }
       ),
-      stepped2 && currentStep < questions.length - 1 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-        import_dsh_client_ui_primitives46.Button,
+      stepped2 && currentStep < questions.length - 1 && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+        import_dsh_client_ui_primitives47.Button,
         {
           size: "sm",
           variant: "outline",
@@ -25867,8 +26996,8 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
           children: t("pet.questionNext")
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-        import_dsh_client_ui_primitives46.Button,
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+        import_dsh_client_ui_primitives47.Button,
         {
           size: "sm",
           variant: "primary",
@@ -25877,8 +27006,8 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
           children: t("question.submit")
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-        import_dsh_client_ui_primitives46.Button,
+      /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+        import_dsh_client_ui_primitives47.Button,
         {
           size: "sm",
           variant: "outline",
@@ -25892,15 +27021,15 @@ function ElicitationCard({ request: request3, submit, decline, disabled, t }) {
 }
 function UserMessage({ text, structuredReply }) {
   const replies = structuredReply && questionReply(text);
-  if (replies) return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("dl", { className: "dchat-question-reply", children: replies.map(({ question, answer }, i) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("dt", { children: question }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("dd", { children: answer })
+  if (replies) return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("dl", { className: "dchat-question-reply", children: replies.map(({ question, answer }, i) => /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("dt", { children: question }),
+    /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("dd", { children: answer })
   ] }, i)) });
-  return text ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { children: text }) : null;
+  return text ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { children: text }) : null;
 }
 function AssistantMessage({ message, ...props }) {
-  const normalized = (0, import_react49.useMemo)(() => normalizeMarkdownFileUrls(message.text), [message.text]);
-  return normalized ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-response", "data-chat-group-part": "response", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MarkdownText, { text: normalized, ...props }) }) : null;
+  const normalized = (0, import_react50.useMemo)(() => normalizeMarkdownFileUrls(message.text), [message.text]);
+  return normalized ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { className: "dchat-response", "data-chat-group-part": "response", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.MarkdownText, { text: normalized, ...props }) }) : null;
 }
 
 // composer-draft.mjs
@@ -26099,17 +27228,34 @@ function startDirectFromNative(ctx, navigation, engine, cwd) {
     nativeInput?.setDraft?.("");
   }
 }
-async function startNativeFromDirect(ctx, workspaceId, cwd, draft) {
+async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen) {
   if (!workspaceId && cwd) {
-    const navigationSignal = ctx.layout.beginNavigation();
-    workspaceId = (await ctx.workspaces.create({ path: cwd })).workspaceId;
-    if (navigationSignal.aborted) return false;
+    const existing = ctx.workspaces?.list?.getSnapshot?.()?.items?.find((item) => sameCwd(item.path, cwd));
+    if (existing?.workspaceId) {
+      workspaceId = existing.workspaceId;
+    } else {
+      const navigationSignal = ctx.layout.beginNavigation();
+      workspaceId = (await ctx.workspaces.create({ path: cwd })).workspaceId;
+      if (navigationSignal.aborted) return void 0;
+    }
   }
-  if (workspaceId) await ctx.uiWorkspace.openWorkspace(workspaceId);
-  else ctx.uiWorkspace.startSession();
-  if (!draft) return false;
-  const sessionId = ctx.get("uiSession")?.adapter.current.getSnapshot()?.key;
-  const scope = sessionId === void 0 ? void 0 : ctx.get("sessions")?.scope(sessionId);
+  let capturedSessionId;
+  if (workspaceId) {
+    await ctx.uiWorkspace.openWorkspace(workspaceId, (sessionId) => {
+      capturedSessionId = sessionId;
+      onBeforeOpen?.(sessionId);
+    });
+  } else {
+    ctx.uiWorkspace.startSession();
+  }
+  const resolved = capturedSessionId ?? ctx.get("uiSession")?.adapter.current.getSnapshot()?.key;
+  if (!capturedSessionId && resolved) onBeforeOpen?.(resolved);
+  return resolved;
+}
+async function startNativeFromDirect(ctx, workspaceId, cwd, draft) {
+  const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd);
+  if (!draft || !sessionId) return false;
+  const scope = ctx.get("sessions")?.scope(sessionId);
   const nativeInput = scope && ctx.get("conversation")?.input.for(scope);
   if (!nativeInput || nativeInput.state.getSnapshot().draft) return false;
   nativeInput.setDraft(draft);
@@ -27602,7 +28748,55 @@ var en4 = {
   "engineSettings.baseUrl": "Base URL",
   "engineSettings.apiKey": "API Key ({key})",
   "engineSettings.apiKeySaved": "Saved (leave blank to keep)",
-  "engineSettings.missingKey": "Missing {key}"
+  "engineSettings.missingKey": "Missing {key}",
+  "handoff.nativeAgent": "DSH Native",
+  "handoff.switchAgent": "Switch or hand off agent",
+  "handoff.menuTitle": "Hand off to another agent\u2026",
+  "handoff.modalTitle": "Hand off conversation",
+  "handoff.modalDescription": "Creates a new session in the target agent with this conversation\u2019s context. The original session stays untouched.",
+  "handoff.targetLabel": "Target agent",
+  "handoff.sourceLabel": "Source session",
+  "handoff.loading": "Preparing handoff context\u2026",
+  "handoff.statsTurns": "{count} turns",
+  "handoff.statsTokens": "~{tokens} tokens",
+  "handoff.statsGitClean": "{branch} \xB7 clean",
+  "handoff.statsGitDirty": "{branch} \xB7 {count} changed",
+  "handoff.mode.full": "Full transcript",
+  "handoff.mode.windowed": "Recent turns + full file",
+  "handoff.mode.summary": "Source summary + recent turns",
+  "handoff.summarizeLabel": "Summarize with current session\u2019s model ({engine})",
+  "handoff.summarizeHint": "Runs an isolated one-shot summary without modifying the original session. Recent verbatim turns and the full transcript file are still attached.",
+  "handoff.summarizeUnavailable": "Source-model summarization is unavailable for this session; direct handoff will be used.",
+  "handoff.previewToggle": "Preview handoff context",
+  "handoff.previewTitle": "Pending handoff context",
+  "handoff.confirm": "Create handoff session",
+  "handoff.creating": "Creating handoff\u2026",
+  "handoff.summarizing": "Summarizing with {engine}\u2026",
+  "handoff.fallbackDirect": "Use direct handoff instead",
+  "handoff.bannerPrefix": "Handed off from {engine}",
+  "handoff.bannerHint": "Will attach automatically on your next message",
+  "handoff.preview": "Preview",
+  "handoff.remove": "Remove pending handoff",
+  "handoff.originBadge": "From {engine}",
+  "handoff.originJump": "Open original {engine} session: {title}",
+  "handoff.originView": "View inherited context from {engine}: {title}",
+  "handoff.historyTitle": "Inherited from {engine}",
+  "handoff.showEarlier": "Show {count} earlier turns",
+  "handoff.collapseEarlier": "Collapse earlier turns",
+  "handoff.divider": "Handed off to {engine}",
+  "handoff.openOriginal": "Open original session",
+  "handoff.summaryHeading": "Source model summary",
+  "handoff.viewFormatted": "Conversation",
+  "handoff.viewRaw": "Raw payload",
+  "handoff.contextLoading": "Loading inherited conversation\u2026",
+  "handoff.omittedNotice": "{count} earlier turns are archived in the full transcript file.",
+  "handoff.menuSummarize": "Summarize with current model first",
+  "handoff.switching": "Handing off\u2026",
+  "handoff.pendingTag": "Attaches on next message",
+  "handoff.cancelPending": "Discard",
+  "handoff.instantFailedTitle": "Could not hand off conversation",
+  "handoff.noTarget": "No other available agent to hand off to.",
+  "handoff.attachFailed": "Created handoff, but could not bind it to the new DSH session."
 };
 var zh4 = {
   "transcript.loadEarlier": "\u52A0\u8F7D\u66F4\u65E9\u7684\u6D88\u606F\uFF08\u5269\u4F59 {count} \u6761\uFF09",
@@ -28032,7 +29226,55 @@ var zh4 = {
   "engineSettings.baseUrl": "\u63A5\u53E3\u5730\u5740 (Base URL)",
   "engineSettings.apiKey": "API Key ({key})",
   "engineSettings.apiKeySaved": "\u5DF2\u4FDD\u5B58\uFF08\u7559\u7A7A\u5219\u4FDD\u6301\u4E0D\u53D8\uFF09",
-  "engineSettings.missingKey": "\u7F3A\u5C11 {key}"
+  "engineSettings.missingKey": "\u7F3A\u5C11 {key}",
+  "handoff.nativeAgent": "DSH \u539F\u751F",
+  "handoff.switchAgent": "\u5207\u6362\u6216\u4EA4\u63A5 Agent",
+  "handoff.menuTitle": "\u4EA4\u63A5\u5230\u5176\u4ED6 Agent\u2026",
+  "handoff.modalTitle": "\u8DE8 Agent \u4EA4\u63A5\u4F1A\u8BDD",
+  "handoff.modalDescription": "\u5C06\u5728\u76EE\u6807 Agent \u4E2D\u521B\u5EFA\u4E00\u4E2A\u643A\u5E26\u5F53\u524D\u4E0A\u4E0B\u6587\u7684\u65B0\u4F1A\u8BDD\uFF0C\u539F\u4F1A\u8BDD\u4FDD\u6301\u539F\u6837\u4E0D\u4F1A\u88AB\u4FEE\u6539\u3002",
+  "handoff.targetLabel": "\u76EE\u6807 Agent",
+  "handoff.sourceLabel": "\u6E90\u4F1A\u8BDD",
+  "handoff.loading": "\u6B63\u5728\u51C6\u5907\u4EA4\u63A5\u4E0A\u4E0B\u6587\u2026",
+  "handoff.statsTurns": "{count} \u8F6E\u5BF9\u8BDD",
+  "handoff.statsTokens": "\u7EA6 {tokens} tokens",
+  "handoff.statsGitClean": "{branch} \xB7 \u5DE5\u4F5C\u533A\u5E72\u51C0",
+  "handoff.statsGitDirty": "{branch} \xB7 {count} \u5904\u53D8\u66F4",
+  "handoff.mode.full": "\u5B8C\u6574\u5BF9\u8BDD\u4E0A\u4E0B\u6587",
+  "handoff.mode.windowed": "\u8FD1\u671F\u539F\u6587 + \u5B8C\u6574\u8BB0\u5F55\u6587\u4EF6",
+  "handoff.mode.summary": "\u6E90\u6A21\u578B\u6458\u8981 + \u8FD1\u671F\u539F\u6587",
+  "handoff.summarizeLabel": "\u4F7F\u7528\u5F53\u524D\u4F1A\u8BDD\u6A21\u578B\u751F\u6210\u4EA4\u63A5\u6458\u8981\uFF08{engine}\uFF09",
+  "handoff.summarizeHint": "\u5728\u9694\u79BB\u7684\u5355\u6B21\u8C03\u7528\u4E2D\u751F\u6210\u6458\u8981\uFF0C\u4E0D\u6C61\u67D3\u539F\u4F1A\u8BDD\uFF1B\u540C\u65F6\u4ECD\u4F1A\u4FDD\u7559\u6700\u8FD1\u51E0\u8F6E\u539F\u6587\u4E0E\u5B8C\u6574\u53EA\u8BFB\u8BB0\u5F55\u6587\u4EF6\u8DEF\u5F84\u3002",
+  "handoff.summarizeUnavailable": "\u5F53\u524D\u4F1A\u8BDD\u6682\u4E0D\u652F\u6301\u6E90\u6A21\u578B\u6458\u8981\uFF0C\u5C06\u76F4\u63A5\u4F7F\u7528\u7ED3\u6784\u5316\u4E0A\u4E0B\u6587\u4EA4\u63A5\u3002",
+  "handoff.previewToggle": "\u9884\u89C8\u4EA4\u63A5\u4E0A\u4E0B\u6587",
+  "handoff.previewTitle": "\u5F85\u9644\u5E26\u7684\u4EA4\u63A5\u4E0A\u4E0B\u6587",
+  "handoff.confirm": "\u521B\u5EFA\u4EA4\u63A5\u4F1A\u8BDD",
+  "handoff.creating": "\u6B63\u5728\u521B\u5EFA\u4EA4\u63A5\u4F1A\u8BDD\u2026",
+  "handoff.summarizing": "\u6B63\u5728\u7528 {engine} \u751F\u6210\u6458\u8981\u2026",
+  "handoff.fallbackDirect": "\u6539\u7528\u76F4\u63A5\u4EA4\u63A5",
+  "handoff.bannerPrefix": "\u4EA4\u63A5\u81EA {engine}",
+  "handoff.bannerHint": "\u53D1\u9001\u4E0B\u4E00\u6761\u6D88\u606F\u65F6\u5C06\u81EA\u52A8\u9644\u5E26\u4E0A\u4E0B\u6587",
+  "handoff.preview": "\u9884\u89C8\u4E0A\u4E0B\u6587",
+  "handoff.remove": "\u79FB\u9664\u5F85\u9644\u5E26\u7684\u4EA4\u63A5\u4E0A\u4E0B\u6587",
+  "handoff.originBadge": "\u4EA4\u63A5\u81EA {engine}",
+  "handoff.originJump": "\u8DF3\u8F6C\u5230\u539F {engine} \u4F1A\u8BDD\uFF1A{title}",
+  "handoff.originView": "\u67E5\u770B\u6765\u81EA {engine} \u7684\u4EA4\u63A5\u524D\u6587\uFF1A{title}",
+  "handoff.historyTitle": "\u7EE7\u627F\u81EA {engine} \u7684\u524D\u6587\u5BF9\u8BDD",
+  "handoff.showEarlier": "\u5C55\u5F00\u66F4\u65E9 {count} \u8F6E\u5BF9\u8BDD",
+  "handoff.collapseEarlier": "\u6536\u8D77\u66F4\u65E9\u8F6E\u6B21",
+  "handoff.divider": "\u4EE5\u4E0B\u7531 {engine} \u7EE7\u7EED",
+  "handoff.openOriginal": "\u6253\u5F00\u539F\u4F1A\u8BDD",
+  "handoff.summaryHeading": "\u6E90\u6A21\u578B\u4EA4\u63A5\u6458\u8981",
+  "handoff.viewFormatted": "\u5BF9\u8BDD\u89C6\u56FE",
+  "handoff.viewRaw": "\u539F\u59CB\u4E0A\u4E0B\u6587",
+  "handoff.contextLoading": "\u6B63\u5728\u52A0\u8F7D\u4EA4\u63A5\u524D\u6587\u2026",
+  "handoff.omittedNotice": "\u66F4\u65E9\u7684 {count} \u8F6E\u5DF2\u4FDD\u5B58\u81F3\u5B8C\u6574\u8BB0\u5F55\u6587\u4EF6\u3002",
+  "handoff.menuSummarize": "\u4EA4\u63A5\u524D\u7528\u5F53\u524D\u6A21\u578B\u6458\u8981",
+  "handoff.switching": "\u6B63\u5728\u4EA4\u63A5\u2026",
+  "handoff.pendingTag": "\u4E0B\u6761\u6D88\u606F\u81EA\u52A8\u9644\u5E26",
+  "handoff.cancelPending": "\u53D6\u6D88\u9644\u5E26",
+  "handoff.instantFailedTitle": "\u4EA4\u63A5\u672A\u80FD\u5B8C\u6210",
+  "handoff.noTarget": "\u5F53\u524D\u6CA1\u6709\u53EF\u5207\u6362\u7684\u5176\u4ED6 Agent\u3002",
+  "handoff.attachFailed": "\u5DF2\u751F\u6210\u4EA4\u63A5\u5185\u5BB9\uFF0C\u4F46\u672A\u80FD\u7ED1\u5B9A\u5230\u65B0\u5EFA\u7684\u539F\u751F DSH \u4F1A\u8BDD\u3002"
 };
 
 // archive-settings.css
@@ -29353,25 +30595,10 @@ html [data-sidebar-drawer] .dchat-title {
   min-width: 0;
 }
 
-.dchat-composer:focus-within {
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
-}
-
-/* The card owns draft focus; themes may paint a second ring with outline or shadow. */
+/* Match native InputBar: no outer focus ring or inner textarea outline on draft focus. */
 .dchat-composer-input-wrap > textarea:focus-visible {
   outline: none !important;
   box-shadow: none;
-}
-
-.dchat-composer:has(.dchat-composer-input-wrap > textarea:focus-visible) {
-  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
-  outline-offset: 1px;
-}
-
-@media (forced-colors: active) {
-  .dchat-composer:has(.dchat-composer-input-wrap > textarea:focus-visible) {
-    outline-color: Highlight;
-  }
 }
 
 .dchat-staged-commands {
@@ -29487,9 +30714,12 @@ html [data-sidebar-drawer] .dchat-title {
   font-size: 12px;
 }
 
+.dchat-composer-scroll {
+  max-height: var(--dsh-composer-text-max-height, min(33dvh, 320px));
+}
+
 .dchat-composer-input-wrap {
   position: relative;
-  margin-right: 4px;
 }
 
 .dchat-composer-placeholder {
@@ -29498,9 +30728,6 @@ html [data-sidebar-drawer] .dchat-title {
   color: var(--dsw-alias-label-caption);
   font: inherit;
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   pointer-events: none;
   user-select: none;
 }
@@ -29513,7 +30740,7 @@ html [data-sidebar-drawer] .dchat-title {
   box-sizing: border-box;
   width: 100%;
   display: block;
-  max-height: min(33dvh, 320px);
+  overflow: hidden;
 
   border: 0;
   outline: none;
@@ -31181,6 +32408,661 @@ html[data-eva-magi] .dchat-model-trigger .dchat-route-mode {
   background: color-mix(in srgb, var(--eva-accent) 12%, transparent);
   color: var(--eva-accent);
 }
+
+/* Cross-agent handoff controls, composer switcher, dock banner, and modal */
+.dchat-agent-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 140px;
+}
+
+.dchat-agent-switch-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.dchat-agent-switch-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .dchat-agent-switch-label {
+    display: none;
+  }
+}
+
+.dchat-handoff-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.dchat-handoff-origin:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.dchat-handoff-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  margin-bottom: 6px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.dchat-handoff-banner-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dchat-handoff-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  flex: none;
+}
+
+.dchat-handoff-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dchat-handoff-banner-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 280px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-state-business-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dchat-handoff-source-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dchat-handoff-source-link:hover {
+  text-decoration: underline;
+}
+
+.dchat-handoff-banner-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+}
+
+.dchat-handoff-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.dchat-handoff-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.dchat-handoff-dismiss:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dchat-handoff-modal {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.dchat-handoff-preview-modal {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.dchat-handoff-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dchat-handoff-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.dchat-handoff-endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-arrow {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dchat-handoff-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dchat-handoff-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.dchat-handoff-target-pill:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-target-pill[data-selected] {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.dchat-handoff-source-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.dchat-handoff-source-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dchat-handoff-source-cwd {
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dchat-handoff-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dchat-handoff-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dchat-handoff-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  cursor: pointer;
+}
+
+.dchat-handoff-toggle[data-disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.dchat-handoff-toggle input {
+  margin-top: 2px;
+  flex: none;
+}
+
+.dchat-handoff-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dchat-handoff-toggle-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-toggle-hint {
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dchat-handoff-preview-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dchat-handoff-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.dchat-handoff-preview-toggle:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-preview-chevron {
+  transition: transform 120ms ease;
+}
+
+.dchat-handoff-preview-chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+.dchat-handoff-preview-code {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow: auto;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ds-font-family-code, monospace);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dchat-handoff-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* Inherited handoff history section (DirectChat top-of-transcript) & in-page context modal */
+.dchat-handoff-history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.dchat-handoff-history[data-compact] {
+  width: 100%;
+  max-height: min(44vh, 360px);
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.dchat-handoff-check-on {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.dchat-handoff-chip[data-pending] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.dchat-handoff-inline-btn[data-danger]:hover {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dchat-handoff-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dchat-handoff-history-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-history-name {
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 400;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dchat-handoff-history-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.dchat-handoff-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dchat-handoff-inline-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dchat-handoff-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.dchat-handoff-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-summary-text {
+  font-size: 12.5px;
+  line-height: 19px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dchat-handoff-omitted {
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-tertiary);
+  padding: 0 4px;
+}
+
+.dchat-handoff-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dchat-handoff-expand-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dchat-handoff-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dchat-handoff-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-module-platform);
+  opacity: 0.88;
+}
+
+.dchat-handoff-bubble[data-role="user"] {
+  align-self: flex-end;
+  max-width: 86%;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.dchat-handoff-bubble[data-role="assistant"] {
+  align-self: stretch;
+}
+
+.dchat-handoff-bubble-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dchat-handoff-bubble-text {
+  font-size: 12.5px;
+  line-height: 19px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dchat-handoff-actions-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dchat-handoff-chip[data-failed] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dchat-handoff-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.dchat-handoff-divider::before,
+.dchat-handoff-divider::after {
+  content: '';
+  flex: 1;
+  height: 0.5px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.dchat-handoff-divider-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.dchat-handoff-context-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dchat-handoff-context-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dchat-handoff-context-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dchat-handoff-tabs {
+  display: inline-flex;
+  padding: 2px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.dchat-handoff-tab {
+  padding: 3px 9px;
+  border: none;
+  border-radius: calc(var(--dsw-radius-sm) - 1px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dchat-handoff-tab[data-active] {
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.dchat-handoff-context-scroll {
+  max-height: min(60vh, 480px);
+  overflow: auto;
+  padding-right: 4px;
+}
 `;
 
 // workspace-picker.css
@@ -31190,14 +33072,14 @@ var workspace_picker_default = ".dchat-workspace-picker {\n  min-width: 0;\n}\n\
 var workspace_diff_default = ".dchat-diff-pane {\n  position: absolute;\n  inset: 0 0 0 auto;\n  display: flex;\n  flex-direction: column;\n  box-sizing: border-box;\n  min-width: 0;\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-diff-pane[data-fullscreen] {\n  position: fixed;\n  z-index: 40;\n  inset: var(--dsh-frame-chrome-top, 0px) 0 0;\n  width: auto;\n}\n\n.dchat-diff-pane[data-fallback] {\n  z-index: 40;\n  width: min(480px, 100%);\n\n}\n\n.dchat-diff-pane[data-fallback] [data-sidebar-right-mode] {\n  display: none;\n}\n\n.dchat-preview-markdown {\n  flex: 1;\n  min-height: 0;\n  overflow: auto;\n  padding: 16px 20px;\n  font-size: 13px;\n  line-height: 1.65;\n}\n\n.dchat .dchat-diff-icon,\n.dchat .dchat-files-icon,\n.dchat-diff-pane .dchat-diff-icon {\n  width: 28px;\n  height: 28px;\n  padding: 0;\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dchat-rightbar-toggle-icon {\n  transform: scaleX(-1);\n}\n\n.dchat :is(.dchat-diff-icon, .dchat-files-icon)[aria-pressed='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-diff-workspace {\n  flex: 1 1 120px;\n  min-width: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 12px;\n}\n\n.dchat-diff-pane .dchat-diff-select {\n  gap: 4px;\n  padding: 0 7px;\n}\n\n.dchat-diff-visually-hidden {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n}\n\n[data-dchat-forge-changes] {\n  flex: 1;\n  min-width: 0;\n}\n\n.dchat-forge-body {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-height: 0;\n  min-width: 0;\n}\n\n.dchat-preview-toolbar {\n  display: flex;\n  flex: none;\n  align-items: center;\n  gap: 4px;\n  box-sizing: border-box;\n  min-height: 38px;\n  padding: 0 6px 0 16px;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l3);\n}\n\n.dchat-preview-path { flex: 1; min-width: 0; margin-inline-end: 8px; }\n.dchat-preview-toolbar .dchat-diff-icon { flex: none; }\n\n.dchat-files-pane,\n.dchat-preview-content {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-files-pane[hidden] { display: none; }\n\n.dchat-files-content {\n  flex: 1;\n  min-height: 0;\n  padding: 8px;\n  overflow: auto;\n  overscroll-behavior: contain;\n}\n\n.dchat-files-list {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n\n.dchat-files-entry > .dchat-files-list { padding-inline-start: min(12px, 3cqw); }\n\n.dchat-files-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  width: 100%;\n  min-width: 0;\n  min-height: 29px;\n  padding: 5px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-md);\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  text-align: start;\n  cursor: pointer;\n}\n\n.dchat-files-row:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.dchat-files-row > svg { flex: none; }\n.dchat-files-row[aria-expanded] > svg { color: var(--dsw-alias-label-tertiary); }\n.dchat-files-row[aria-expanded='true'] .dchat-files-chevron svg { transform: rotate(90deg); }\n\n.dchat-files-chevron {\n  display: flex;\n  flex: none;\n  align-items: center;\n  justify-content: center;\n  width: 12px;\n  color: var(--dsw-alias-label-tertiary);\n}\n\n.dchat-files-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n\n.dchat-files-note,\n.dchat-preview-status {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  padding: 9px 12px;\n  color: var(--dsw-alias-label-secondary);\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  overflow-wrap: anywhere;\n}\n\n.dchat-files-entry > .dchat-files-note { margin-inline-start: 12px; }\n\n.dchat-preview-notice {\n  margin: 0;\n  padding: 6px 12px;\n  border-top: 0.5px solid var(--dsw-alias-border-l3);\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n}\n\n.dchat-preview-scroll {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-preview-scroll > .md-code-block {\n  --dsl-code-block-border-radius: 0px;\n  --dsl-code-block-background: transparent;\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  margin: 0;\n}\n\n.dchat-preview-scroll > .md-code-block > [data-code-block-content] {\n  position: relative;\n  display: block;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  overflow: auto;\n  overscroll-behavior: contain;\n}\n\n.dchat-preview-scroll .md-code-block pre {\n  box-sizing: border-box;\n  min-width: 100%;\n  padding: 16px;\n  overflow: visible;\n}\n\n.dchat-preview-scroll [data-line-numbers] pre code {\n  --dsl-code-block-line-number-width: var(--dchat-file-number-width);\n  counter-reset: source-line var(--dchat-file-first-line, 0);\n}\n\n.dchat-preview-scroll [data-dchat-file-line] { background: var(--dsw-alias-interactive-bg-hover); }\n\n.dchat-preview-image-scroll,\n.dchat-preview-media-scroll {\n  display: flex;\n  flex: 1;\n  align-items: center;\n  justify-content: center;\n  min-width: 0;\n  min-height: 0;\n  padding: 12px;\n  overflow: auto;\n}\n\n.dchat-preview-image-scroll > img,\n.dchat-preview-video {\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n  border-radius: var(--dsw-radius-md);\n}\n\n.dchat-preview-audio {\n  width: min(100%, 420px);\n}\n\n.dchat-browser-toolbar {\n  padding-inline: 8px;\n}\n\n.dchat-browser-url {\n  flex: 1;\n  min-width: 0;\n}\n\n.dchat-browser-frame {\n  flex: 1;\n  width: 100%;\n  height: 100%;\n  border: 0;\n  background: #fff;\n}\n\n.dchat-native-terminal-host {\n  position: relative;\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n  overflow: hidden;\n}\n\n.dchat-native-terminal-host > [data-sidebar-terminal] {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-document-html {\n  display: block;\n  flex: 1;\n  width: 100%;\n  min-height: 0;\n  border: 0;\n  background: white;\n}\n\n.dchat-document-pdf {\n  display: flex;\n  flex: 1;\n  flex-direction: column;\n  min-width: 0;\n  min-height: 0;\n}\n\n.dchat-document-zoom {\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  gap: 4px;\n  padding: 4px;\n  border-bottom: 1px solid var(--dsw-alias-border-l3);\n}\n\n.dchat-document-pdf-scroll {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  overflow: auto;\n  background: var(--dsw-alias-bg-module-platform);\n}\n\n.dchat-document-pdf-surface {\n  width: calc(var(--document-zoom-width) * var(--dchat-document-zoom));\n  --document-zoom-scale: var(--dchat-document-zoom);\n}\n\n.dchat-agy-sidebar-review {\n  flex: none;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 10px 12px 12px;\n  border-top: 1px solid var(--dsw-alias-border-l2);\n  background: var(--dsw-specific-input-major, var(--dsw-alias-bg-module-platform));\n}\n\n.dchat-agy-sidebar-review-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  font-size: 12px;\n}\n\n.dchat-agy-sidebar-review-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  color: var(--dsw-alias-label-secondary);\n  font-weight: 500;\n}\n\n.dchat-agy-sidebar-quote {\n  padding: 2px 6px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11.5px;\n  cursor: pointer;\n}\n\n.dchat-agy-sidebar-quote:hover:not(:disabled) {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-primary);\n}\n\n.dchat-agy-sidebar-quote:disabled {\n  opacity: 0.5;\n  cursor: default;\n}\n\n.dchat-agy-sidebar-input {\n  box-sizing: border-box;\n  width: 100%;\n  min-height: 52px;\n  max-height: 130px;\n  padding: 7px 10px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: var(--dsw-radius-md, 10px);\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  font-size: 12.5px;\n  line-height: 1.45;\n  resize: vertical;\n}\n\n.dchat-agy-sidebar-input:focus {\n  outline: none;\n  border-color: var(--dsw-alias-state-business-primary, var(--dsw-alias-border-l1));\n}\n\n.dchat-agy-sidebar-review-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.dchat-agy-sidebar-note {\n  flex: 1 1 120px;\n  min-width: 0;\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 11.5px;\n  line-height: 1.35;\n}\n\n.dchat-agy-sidebar-note[role='alert'] {\n  color: var(--dsw-alias-state-error-primary);\n}\n\n.dchat-agy-sidebar-actions {\n  display: flex;\n  flex-shrink: 0;\n  align-items: center;\n  gap: 6px;\n  margin-left: auto;\n}\n\n.dchat-files-row[aria-current='location'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-state-business-primary);\n}\n";
 
 // index.jsx
-var import_jsx_runtime55 = require("react/jsx-runtime");
+var import_jsx_runtime56 = require("react/jsx-runtime");
 var panelId = "direct-chat";
 var forgeLocale = "direct-chat-forge";
 var inject = ["slots", "layout", "locale", "uiWorkspace", "workspaces", "contextMenus"];
 function apply(ctx) {
   const getModules = () => ctx.get?.("modules") ?? ctx.modules;
   const forgeT = ctx.locale.bind(forgeLocale);
-  const DocumentWorkspacePane = (props) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(DocumentModulesContext.Provider, { value: getModules, children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(WorkspaceDiffPane, { ...props, forgeT }) });
+  const DocumentWorkspacePane = (props) => /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(DocumentModulesContext.Provider, { value: getModules, children: /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(WorkspaceDiffPane, { ...props, forgeT }) });
   const history = createSidebarHistory();
   const statusStore = createDirectStatusStore();
   const engineSource = createEngineCatalog();
@@ -31271,7 +33153,7 @@ function apply(ctx) {
     child.effect(() => child.contextMenus.register(workspaceEntryMenu({
       session: child.remote.session,
       fileActions: child.fileActions,
-      writeClipboard: import_dsh_client_ui_primitives48.writeClipboard,
+      writeClipboard: import_dsh_client_ui_primitives49.writeClipboard,
       pathLabel: child.locale.bind("open-in-app"),
       fileLabel: child.locale.bind("fileActions"),
       notify: (...args) => child.contextMenus.notify(...args)
@@ -31320,6 +33202,13 @@ function apply(ctx) {
     }
   };
   const startNative = (workspaceId, cwd, draft) => startNativeFromDirect(ctx, workspaceId, cwd, draft);
+  const openNativeBlank = (workspaceId, cwd, onBeforeOpen) => openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen);
+  const openNative = (id) => {
+    try {
+      ctx.uiWorkspace.openSession(id);
+    } catch {
+    }
+  };
   const startDirect = (engine, cwd) => {
     startDirectFromNative(ctx, navigation, engine, cwd);
     ctx.layout.selectPanel(panelId);
@@ -31328,6 +33217,30 @@ function apply(ctx) {
     ctx.layout.selectPanel(panelId);
     navigation.open(id);
   };
+  const handoffRequest = /* @__PURE__ */ (() => {
+    let current = null;
+    const listeners = /* @__PURE__ */ new Set();
+    return {
+      getSnapshot: () => current,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      set(next) {
+        current = next;
+        for (const listener of listeners) listener();
+      }
+    };
+  })();
+  const requestHandoff = (payload) => handoffRequest.set(payload);
+  const instantHandoff = createInstantHandoffController({
+    navigation,
+    history,
+    statusStore,
+    openDirect,
+    openNative,
+    openNativeBlank
+  });
   const nativeFailures = createNativeFailures();
   ctx.inject(["remote"], (child) => {
     child.remote.$on("llm/adapters-updated", engineSource.invalidate);
@@ -31374,12 +33287,7 @@ function apply(ctx) {
     panelInfo: ctx.layout.panelInfo,
     panelId,
     openDirect,
-    openNative: (id) => {
-      try {
-        ctx.uiWorkspace.openSession(id);
-      } catch {
-      }
-    }
+    openNative
   });
   ctx.effect(() => {
     const sync = () => {
@@ -31390,7 +33298,7 @@ function apply(ctx) {
     sync();
     return ctx.layout.panelInfo.subscribe(sync);
   }, "direct-chat: close-native-rightbar");
-  const renderRightbar = (props) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
+  const renderRightbar = (props) => /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(
     DocumentWorkspacePane,
     {
       ...props,
@@ -31411,6 +33319,7 @@ function apply(ctx) {
       ...sessionPetProps(),
       navigation,
       startNative,
+      instantHandoff,
       workspaceSource,
       diffController,
       renderRightbar,
@@ -31421,6 +33330,12 @@ function apply(ctx) {
       submissionSettings: ctx.get("configForms")?.get("ui-conversation")
     })
   }, DirectChat));
+  ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+    name: "shell.overlay",
+    id: "direct-chat-handoff-modal",
+    locale: panelId,
+    inject: () => ({ handoffRequest, instantHandoff, engineSource, navigation, history, statusStore, openDirect, openNative, openNativeBlank })
+  }, HandoffModalHost));
   ctx.slots.inject("shell.overlay", () => ctx.slots.register({
     name: "shell.overlay",
     id: "direct-chat-workspace-diff",
@@ -31441,7 +33356,7 @@ function apply(ctx) {
     locale: panelId,
     label: () => t("engineSettings.pluginLabel"),
     inject: () => ({ engineSource })
-  }, ({ view, ...props }) => view === "page" ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(EngineSettings, { ...props }) : t("engineSettings.pluginSummary")));
+  }, ({ view, ...props }) => view === "page" ? /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(EngineSettings, { ...props }) : t("engineSettings.pluginSummary")));
   ctx.slots.inject("settings.section", () => ctx.slots.register({
     name: "settings.section",
     id: "archived-sessions",
@@ -31454,8 +33369,76 @@ function apply(ctx) {
     name: "conversation.hero.agentPreset",
     priority: -10,
     locale: panelId,
-    inject: (sessionId) => ({ sessionId, engineSource, startDirect, navigation })
+    inject: (sessionId) => ({ sessionId, engineSource, statusStore, startDirect, navigation })
   }, NativeInputDockHero));
+  ctx.slots.inject("conversation.input.right", () => ctx.slots.register({
+    name: "conversation.input.right",
+    id: "direct-chat-agent-switch",
+    order: 10,
+    locale: panelId,
+    inject: (sessionId) => ({ sessionId, engineSource, statusStore, startDirect, instantHandoff })
+  }, NativeComposerAgentSwitch));
+  ctx.slots.inject("conversation.input.dock", () => ctx.slots.register({
+    name: "conversation.input.dock",
+    id: "direct-chat-pending-handoff",
+    order: 10,
+    locale: panelId,
+    inject: (sessionId) => ({ sessionId, statusStore, engineSource, openDirect, openNative })
+  }, NativePendingHandoffDock));
+  ctx.slots.inject("conversation.session.header.actions", () => ctx.slots.register({
+    name: "conversation.session.header.actions",
+    id: "direct-chat-handoff-origin",
+    order: 120,
+    locale: panelId,
+    inject: (sessionId) => ({ sessionId, statusStore, engineSource, openDirect, openNative })
+  }, NativeHandoffOrigin));
+  ctx.inject(["uiConversation"], (child) => {
+    if (typeof child.uiConversation?.events?.register !== "function") return;
+    child.effect(() => child.uiConversation.events.register({
+      kind: "direct-chat-handoff",
+      target: "chat",
+      match(event2) {
+        if (event2?.type === "user/message" && event2.data?.source?.kind === "direct-chat:handoff") {
+          return { id: String(event2.data.id), role: "start" };
+        }
+        return null;
+      },
+      start(_context, match) {
+        const src = match.event.data?.source || {};
+        return {
+          seq: match.event.seq,
+          handoffId: src.handoffId,
+          source: {
+            id: src.handoffId,
+            engine: src.sourceEngine,
+            sessionId: src.sourceSessionId,
+            title: src.sourceTitle
+          }
+        };
+      },
+      update: (context) => context.state,
+      buildViewNode(context) {
+        if (!context.state) return null;
+        return {
+          key: context.key,
+          kind: "direct-chat-handoff",
+          id: context.id,
+          target: "chat",
+          anchorSeq: context.state.seq,
+          location: { kind: "session" },
+          visibility: "visible",
+          groupTree: void 0,
+          data: context.state
+        };
+      }
+    }), "direct-chat: native handoff chat node");
+  });
+  ctx.slots.inject("conversation.chat.node", () => ctx.slots.register({
+    name: "conversation.chat.node",
+    key: "direct-chat-handoff",
+    locale: panelId,
+    inject: () => ({ engineSource, openDirect, openNative })
+  }, NativeHandoffChatNode));
   const viewHandle = createWorkspaceViewStore();
   const viewInstance = viewHandle.create();
   const viewStore = { ...viewHandle, create: () => viewInstance };
@@ -31519,6 +33502,7 @@ function apply(ctx) {
         openDirect,
         startDirect,
         startNative,
+        requestHandoff,
         panelId,
         engineSource,
         archiveRequest,
@@ -31584,12 +33568,44 @@ function apply(ctx) {
       }] : [];
     }
   }), "direct-chat: workspace archive menu");
+  ctx.effect(() => ctx.contextMenus.register({
+    id: "direct-chat.session.handoff",
+    target: "session",
+    order: 350,
+    resolve: ({ sessionId, displayTitle: displayTitle2 }) => {
+      const archived = ctx.workspaces?.list?.getSnapshot?.()?.archivedSessionIds?.includes(sessionId);
+      if (archived) return [];
+      const sessionsList = (() => {
+        try {
+          return ctx.get?.("sessions")?.list?.getSnapshot?.();
+        } catch {
+          return void 0;
+        }
+      })();
+      const session = sessionsList?.byId?.[sessionId];
+      if (session?.blank) return [];
+      const installed = engineSource.getSnapshot().engines.some((item) => item.status?.installed !== false);
+      if (!installed) return [];
+      const workspacePath = ctx.workspaces?.list?.getSnapshot?.()?.items?.find((ws) => ws.sessionIds?.includes(sessionId))?.path || session?.cwd;
+      return [{
+        id: "direct-chat.handoff-session",
+        label: t("handoff.menuTitle"),
+        icon: { key: "workspace.fork" },
+        run: () => requestHandoff({
+          sourceEngine: "native",
+          sourceSessionId: sessionId,
+          sourceTitle: displayTitle2 || session?.title,
+          cwd: workspacePath
+        })
+      }];
+    }
+  }), "direct-chat: native session handoff menu");
   ctx.slots.inject("sidebar.session.row.leading", () => ctx.slots.register({
     name: "sidebar.session.row.leading",
     id: "direct-chat-native-logo",
     order: 100,
     locale: panelId
-  }, () => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("span", { className: "dchat-sidebar-native-logo", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(import_dsh_client_ui_primitives47.FishLogo, { size: 14 }) })));
+  }, () => /* @__PURE__ */ (0, import_jsx_runtime56.jsx)("span", { className: "dchat-sidebar-native-logo", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(import_dsh_client_ui_primitives48.FishLogo, { size: 14 }) })));
   ctx.slots.inject("shell.overlay", () => ctx.slots.register({
     name: "shell.overlay",
     id: "direct-chat-session-pet",
@@ -31603,25 +33619,107 @@ function apply(ctx) {
     inject: () => ({ ...sessionPetProps(), variant: "header" })
   }, SessionPet));
 }
-function NativeInputDockHero({ sessionId, useSessions, useWorkspaces, engineSource, startDirect, navigation, t }) {
+function NativeInputDockHero({ sessionId, useSessions, useWorkspaces, engineSource, statusStore, startDirect, navigation, t }) {
   const session = useSessions((s) => sessionId ? s.byId[sessionId] : void 0);
   const workspacePath = useWorkspaces((w) => sessionId ? w.items.find((workspace) => workspace.sessionIds.includes(sessionId))?.path : void 0) ?? (session?.cwd || void 0);
-  const { engines, status } = (0, import_react50.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
-  const preferred = status === "ready" && session?.blank ? navigation.preferredEngine(engines) : void 0;
-  (0, import_react50.useEffect)(() => {
+  const { engines, status } = (0, import_react51.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
+  const statusSnapshot = (0, import_react51.useSyncExternalStore)(statusStore.subscribe, statusStore.getSnapshot, statusStore.getSnapshot);
+  const hasPendingHandoff = Boolean(sessionId && statusSnapshot.nativeHandoffs?.pending?.[sessionId]);
+  const preferred = status === "ready" && session?.blank && !hasPendingHandoff ? navigation.preferredEngine(engines) : void 0;
+  (0, import_react51.useEffect)(() => {
     if (preferred) startDirect(preferred, workspacePath);
   }, [preferred, sessionId, workspacePath, startDirect]);
-  if (!session?.blank) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(
-    EngineDropdown,
+  return null;
+}
+function NativeComposerAgentSwitch({ sessionId, useSessions, useWorkspaces, engineSource, statusStore, startDirect, instantHandoff, t }) {
+  const session = useSessions((s) => sessionId ? s.byId[sessionId] : void 0);
+  const workspacePath = useWorkspaces((w) => sessionId ? w.items.find((workspace) => workspace.sessionIds.includes(sessionId))?.path : void 0) ?? (session?.cwd || void 0);
+  const { engines } = (0, import_react51.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot);
+  const statusSnapshot = (0, import_react51.useSyncExternalStore)(statusStore.subscribe, statusStore.getSnapshot, statusStore.getSnapshot);
+  const instantState = (0, import_react51.useSyncExternalStore)(instantHandoff.subscribe, instantHandoff.getSnapshot, instantHandoff.getSnapshot);
+  if (!sessionId) return null;
+  const pendingHandoff = statusSnapshot.nativeHandoffs?.pending?.[sessionId];
+  const hasMessages = !session?.blank || Boolean(pendingHandoff);
+  return /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(
+    AgentSwitchControl,
     {
-      selected: null,
+      currentEngine: "native",
       engines,
-      status,
-      reload: engineSource.refresh,
-      onSelect: (engine) => {
-        if (engine !== null) startDirect(engine, workspacePath);
+      hasMessages,
+      switching: Boolean(instantState.busy && instantState.sourceKey === `native:${sessionId}`),
+      summarizing: Boolean(instantState.summarizing),
+      onSelectTarget: (target, opts) => {
+        if (!hasMessages) {
+          startDirect(target, workspacePath);
+          return;
+        }
+        void instantHandoff.run({
+          sourceEngine: "native",
+          sourceSessionId: sessionId,
+          sourceTitle: session?.title || pendingHandoff?.source?.title,
+          cwd: workspacePath || pendingHandoff?.source?.cwd,
+          targetEngine: target,
+          summarize: Boolean(opts?.summarize)
+        });
       },
+      t
+    }
+  );
+}
+function NativePendingHandoffDock({ sessionId, statusStore, engineSource, openDirect, openNative, t }) {
+  const statusSnapshot = (0, import_react51.useSyncExternalStore)(statusStore.subscribe, statusStore.getSnapshot, statusStore.getSnapshot);
+  const { engines } = (0, import_react51.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot);
+  const pending = sessionId ? statusSnapshot.nativeHandoffs?.pending?.[sessionId] : null;
+  if (!pending) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(
+    HandoffHistorySection,
+    {
+      handoffId: pending.id || pending.source?.id,
+      handoffFrom: pending.source,
+      pendingPrompt: pending.prompt,
+      pending: true,
+      nativePending: true,
+      targetEngine: "native",
+      engines,
+      openDirect,
+      openNative,
+      onClearPending: async () => {
+        await clearNativeHandoff(sessionId);
+        await statusStore.refreshNativeHandoffs?.();
+      },
+      t
+    }
+  );
+}
+function NativeHandoffChatNode({ node: node2, engineSource, openDirect, openNative, t }) {
+  const { engines } = (0, import_react51.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot);
+  const data = node2?.data;
+  if (!data?.handoffId && !data?.source) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(
+    HandoffHistorySection,
+    {
+      handoffId: data.handoffId,
+      handoffFrom: data.source,
+      targetEngine: "native",
+      engines,
+      openDirect,
+      openNative,
+      t
+    }
+  );
+}
+function NativeHandoffOrigin({ sessionId, statusStore, engineSource, openDirect, openNative, t }) {
+  const statusSnapshot = (0, import_react51.useSyncExternalStore)(statusStore.subscribe, statusStore.getSnapshot, statusStore.getSnapshot);
+  const { engines } = (0, import_react51.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot);
+  const link = sessionId ? statusSnapshot.nativeHandoffs?.links?.[sessionId] : null;
+  if (!link) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(
+    HandoffOriginBadge,
+    {
+      handoffFrom: link,
+      engines,
+      openDirect,
+      openNative,
       t
     }
   );

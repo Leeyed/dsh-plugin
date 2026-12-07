@@ -1,3 +1,5 @@
+import { sameCwd } from './sidebar-history.mjs'
+
 export function startDirectFromNative(ctx, navigation, engine, cwd) {
   const sessionId = ctx.get('uiSession')?.adapter.current.getSnapshot()?.key
   const scope = sessionId === undefined ? undefined : ctx.get('sessions')?.scope(sessionId)
@@ -16,18 +18,35 @@ export function startDirectFromNative(ctx, navigation, engine, cwd) {
   }
 }
 
-export async function startNativeFromDirect(ctx, workspaceId, cwd, draft) {
+export async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen) {
   if (!workspaceId && cwd) {
-    const navigationSignal = ctx.layout.beginNavigation()
-    workspaceId = (await ctx.workspaces.create({ path: cwd })).workspaceId
-    if (navigationSignal.aborted) return false
+    const existing = ctx.workspaces?.list?.getSnapshot?.()?.items?.find(item => sameCwd(item.path, cwd))
+    if (existing?.workspaceId) {
+      workspaceId = existing.workspaceId
+    } else {
+      const navigationSignal = ctx.layout.beginNavigation()
+      workspaceId = (await ctx.workspaces.create({ path: cwd })).workspaceId
+      if (navigationSignal.aborted) return undefined
+    }
   }
-  if (workspaceId) await ctx.uiWorkspace.openWorkspace(workspaceId)
-  else ctx.uiWorkspace.startSession()
+  let capturedSessionId
+  if (workspaceId) {
+    await ctx.uiWorkspace.openWorkspace(workspaceId, sessionId => {
+      capturedSessionId = sessionId
+      onBeforeOpen?.(sessionId)
+    })
+  } else {
+    ctx.uiWorkspace.startSession()
+  }
+  const resolved = capturedSessionId ?? ctx.get('uiSession')?.adapter.current.getSnapshot()?.key
+  if (!capturedSessionId && resolved) onBeforeOpen?.(resolved)
+  return resolved
+}
 
-  if (!draft) return false
-  const sessionId = ctx.get('uiSession')?.adapter.current.getSnapshot()?.key
-  const scope = sessionId === undefined ? undefined : ctx.get('sessions')?.scope(sessionId)
+export async function startNativeFromDirect(ctx, workspaceId, cwd, draft) {
+  const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd)
+  if (!draft || !sessionId) return false
+  const scope = ctx.get('sessions')?.scope(sessionId)
   const nativeInput = scope && ctx.get('conversation')?.input.for(scope)
   if (!nativeInput || nativeInput.state.getSnapshot().draft) return false
   nativeInput.setDraft(draft)

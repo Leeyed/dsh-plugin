@@ -13,7 +13,7 @@ const senseNovaOrigin = 'https://token.sensenova.cn'
 const senseNovaResponses = new Set(['sensenova-6.8-flash-lite','deepseek-flash','kimi-k3'])
 const senseNovaMessages = new Set([...senseNovaResponses,'sensenova-6.8-flash','glm-5.3'])
 const isSenseNova = route => route?.kind==='pi' && [senseNovaOrigin,senseNovaOrigin+'/v1'].includes(route.baseURL)
-const claudeBearerOrigins = new Set([senseNovaOrigin,'https://openrouter.ai','https://ai-gateway.vercel.sh'])
+const claudeBearerOrigins = new Set([senseNovaOrigin,'https://openrouter.ai','https://ai-gateway.vercel.sh','https://opencode.ai'])
 function usesClaudeBearer(route) {
   if (route?.authStyle==='bearer') return true
   if (route?.authStyle==='x-api-key') return false
@@ -22,7 +22,8 @@ function usesClaudeBearer(route) {
 }
 const vertexProtocol = 'google-vertex'
 const piKeyProtocols = new Set([...Object.values(protocols),'openai-completions',vertexProtocol])
-const piWrappedProviders = new Set(['cloudflare-ai-gateway','opencode','opencode-go'])
+const piWrappedProviders = new Set(['cloudflare-ai-gateway'])
+const piMultiProtocolGateways = new Set(['opencode','opencode-go'])
 const adapterNames = {
   official:'@deepseek-ai/dsh-llm-deepseek-api-key',
   account:'@deepseek-ai/dsh-llm-deepseek-account',
@@ -151,7 +152,27 @@ function configuredPiRoute(ctx, entry, item, profile, rows, catalogs) {
     if (configuredModels.get(id)?.reasoningEfforts===undefined && model?.thinkingLevelMap) efforts.set(id,{...model.thinkingLevelMap})
     modelRoutes.set(id,{...base,baseURL,protocol,headers:modelHeaders})
   }
-  return {...base,modelRoutes}
+  const isMultiProtocolGateway = !profile.api && !profile.baseURL && piMultiProtocolGateways.has(item.provider)
+  const protocolEndpoints = isMultiProtocolGateway ? new Map() : undefined
+  if (protocolEndpoints) {
+    let openAiCompletionsBase
+    for (const model of defaults.values()) {
+      const endpoint = typeof model?.baseUrl==='string' && !/[{}]/u.test(model.baseUrl)
+        ? nativeDshEndpoint(model.baseUrl) : undefined
+      if (!endpoint) continue
+      if (Object.values(protocols).includes(model.api) && !protocolEndpoints.has(model.api)) {
+        protocolEndpoints.set(model.api, endpoint)
+      } else if (model.api==='openai-completions' && !openAiCompletionsBase) {
+        openAiCompletionsBase = endpoint
+      }
+    }
+    if (!protocolEndpoints.has(protocols.codex) && openAiCompletionsBase) {
+      protocolEndpoints.set(protocols.codex, openAiCompletionsBase)
+    }
+  }
+  const gatewayMeta = piMultiProtocolGateways.has(item.provider)
+    ? {sessionHeader:'x-opencode-session',fallbackOnForbidden:true} : undefined
+  return {...base,modelRoutes,...(protocolEndpoints?.size ? {protocolEndpoints} : {}),...gatewayMeta}
 }
 
 export function configuredDshNativeRoutes(ctx, onlyProvider, rows) {
@@ -226,7 +247,13 @@ export function nativeDshRoute(routes, engine, provider, model) {
     return {...modelRoute,protocol:protocols[engine],baseURL:engine==='claude' ? senseNovaOrigin : senseNovaOrigin+'/v1'}
   }
   if (requiresVertexApiKey) return engine==='agy' && vertexModelId(model) ? {...modelRoute,requiresVertexApiKey} : undefined
-  if (modelRoute.protocol===protocols[engine]) return modelRoute
+  const gatewayMeta = {
+    ...(route.sessionHeader ? {sessionHeader:route.sessionHeader} : {}),
+    ...(route.fallbackOnForbidden ? {fallbackOnForbidden:true,lazyFallback:true} : {}),
+  }
+  if (modelRoute.protocol===protocols[engine]) return Object.keys(gatewayMeta).length ? {...modelRoute,...gatewayMeta} : modelRoute
+  const gatewayBaseURL = route.protocolEndpoints?.get(protocols[engine])
+  if (gatewayBaseURL) return {...modelRoute,baseURL:gatewayBaseURL,protocol:protocols[engine],lazyFallback:true,...gatewayMeta}
 }
 
 export function nativeDshDirectOverride(routes, engine, provider, model, baseURL) {
@@ -409,7 +436,7 @@ function upstreamRequest(body, route, engine, model, effort, off, clientURL, thi
   return new URL(`${base}/messages`)
 }
 
-export async function forwardNativeDshRequest(ctx,req,res,{route,engine,model,auxiliaryPath,reasoningEffort,defaultEffort,
+export async function forwardNativeDshRequest(ctx,req,res,{route,engine,model,sessionId,auxiliaryPath,reasoningEffort,defaultEffort,
   signal,parsedBody,dispatch=operation=>operation(),thinkingConfig,fallbackStatuses,onCommit}) {
   const abort = new AbortController()
   const upstreamSignal = signal ? AbortSignal.any([signal,abort.signal]) : abort.signal
@@ -441,6 +468,11 @@ export async function forwardNativeDshRequest(ctx,req,res,{route,engine,model,au
       if (!headers.has(name) && typeof req.headers[name]==='string') headers.set(name,req.headers[name])
     }
     nativeAuthHeaders(headers,route,engine,key)
+    if (route.sessionHeader && !headers.has(route.sessionHeader)) {
+      const incoming = typeof req.headers[route.sessionHeader]==='string' ? req.headers[route.sessionHeader].trim() : ''
+      const value = incoming || (typeof sessionId==='string' ? sessionId.trim() : '')
+      if (value) headers.set(route.sessionHeader,value)
+    }
     const response = await dispatch(() => fetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:upstreamSignal}))
     if (fallbackStatuses?.has(response.status)) {
       void response.body?.cancel().catch(()=>{})

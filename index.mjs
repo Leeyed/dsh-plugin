@@ -51,9 +51,15 @@ import { imageType, listWorkspaceDirectory, openMediaFile, sendDocument, sendDow
 import { compareNativeHistory, compareNativeTail, formatFilePrompt } from './server/native-merge.mjs'
 import { nativeCatalog, nativeId, nativeUuid } from './server/native-history.mjs'
 import { commandExecution, completeExecution, toolDiffs, toolErrorText, toolLocations, toolRead, toolSearch } from './server/tool-activity.mjs'
+import {
+  buildHandoffDisplayContext, buildHandoffPackage, collectWorkspaceSnapshot, composeHandoffPrompt, createHandoffStore,
+  engineDisplayName, extractDirectMessages, formatTranscriptMarkdown, groupIntoTurns,
+  mergeInheritedTurns, readNativeSessionForHandoff,
+} from './server/handoff.mjs'
+import { generateSourceModelSummary } from './server/handoff-summary.mjs'
 
 export const name = 'direct-chat'
-export const inject = { webServer: true, connection: true, subprocess: false, llm: false, attachments: false, settings: false, credentials: false, deepseekAccount: false, configEditor: false, launchEnvironment: false }
+export const inject = { webServer: true, connection: true, subprocess: false, llm: false, attachments: false, settings: false, credentials: false, deepseekAccount: false, configEditor: false, launchEnvironment: false, sessionQuery: false, sessions: false, agents: false, agentDefaultModel: false, workspaceRegistry: false }
 const base = '/api/direct-chat/sessions'
 const store = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'direct-chat')
 const reject = (status, message) => Object.assign(new Error(message), { status })
@@ -163,6 +169,10 @@ export function apply(ctx, config = {}) {
     return { attachment, directory, filename }
   }
   const sessions = new Map()
+  const handoffStore = createHandoffStore(store)
+  handoffStore.cleanupOldEntries()
+  const stagedNativeHandoffs = new Map()
+  const injectedNativeHandoffs = new Map()
   const engines = createEngineRegistry(config)
   const dshGateway = createDshGateway(ctx, (sessionId, catalogChanged) => {
     const s = sessions.get(sessionId)
@@ -811,7 +821,7 @@ export function apply(ctx, config = {}) {
       const hasAttention = s.permissions.size > 0 || s.elicitations.size > 0 || pendingReviews.length > 0
       const state = hasAttention
         ? 'attention'
-        : ((!s.configuringDshOption && (s.busy || s.opening)) || hasPendingTools(s))
+        : ((!s.configuringDshOption && s.busy) || hasPendingTools(s))
           ? 'running'
           : s.unreadError
             ? 'error'
@@ -856,9 +866,26 @@ export function apply(ctx, config = {}) {
     }
     return items.sort((a, b) => b.updatedAt - a.updatedAt)
   }
+  function nativeHandoffSnapshot() {
+    const pending = {}
+    for (const item of handoffStore.listPendingNative()) {
+      if (item?.targetSessionId) {
+        pending[item.targetSessionId] = {
+          id: item.id,
+          targetSessionId: item.targetSessionId,
+          source: item.source,
+          mode: item.mode,
+          stats: item.stats,
+          prompt: item.prompt,
+          createdAt: item.createdAt,
+        }
+      }
+    }
+    return { pending, links: handoffStore.listNativeLinks() }
+  }
   function broadcastGlobalStatus(extra) {
     if (!statusClients.size) return
-    const payload = extra ? { sessions: sessionStatusSnapshot(), ...extra } : { sessions: sessionStatusSnapshot() }
+    const payload = { sessions: sessionStatusSnapshot(), nativeHandoffs: nativeHandoffSnapshot(), ...(extra || {}) }
     const frame = 'data: ' + JSON.stringify(payload) + '\n\n'
     for (const client of statusClients) client.write(frame)
   }
@@ -2195,6 +2222,9 @@ export function apply(ctx, config = {}) {
       }
     }
     return { id, engine, title, cwd, messages, nativeConflict:Boolean(s.nativeConflict), options:visibleOptions, account:sessionAccount(s,false), canFork:canFork(s.record) && !isArchived(s.record), historyNotice:s.record.historyNotice, createdAt:s.record.createdAt, updatedAt:s.record.updatedAt, archived:isArchived(s.record), metrics:s.record.metrics || {}, agents:agentList(s), parentId:s.record.parentId,
+      ...(s.record.handoffFrom ? { handoffFrom: s.record.handoffFrom } : {}),
+      ...(s.record.handoffContext ? { handoffContext: s.record.handoffContext } : {}),
+      ...(s.record.pendingHandoff ? { pendingHandoff: s.record.pendingHandoff } : {}),
       ...(engine === 'agy' ? {reviewArtifacts:s.reviewArtifacts ??= reviewArtifacts(s.record)} : {}),
       ...(engine === 'agy' && s.steering?.echo ? {steering:s.steering.echo} : {}),
       ...(s.openError ? { error: s.openError, ...(s.openErrorCode ? { errorCode: s.openErrorCode } : {}) }
@@ -2411,11 +2441,14 @@ export function apply(ctx, config = {}) {
         s.openError = undefined
         s.openErrorCode = undefined
         return adapter
-      })().finally(() => { s.opening = null })
+      })().finally(() => {
+        s.opening = null
+        broadcastGlobalStatus()
+      })
     }
     return s.opening
   }
-  function prepareTurn(record,text,files) {
+  function prepareTurn(record,text,files, { consumeHandoff = false } = {}) {
     const created = []
     const references = []
     const discard = () => {
@@ -2437,7 +2470,10 @@ export function apply(ctx, config = {}) {
         if (type === 'file') references.push({name,mimeType,path})
         return metadata
       })
-      const prompt = formatFilePrompt(text, references)
+      const basePrompt = formatFilePrompt(text, references)
+      const prompt = consumeHandoff && record.pendingHandoff?.prompt
+        ? composeHandoffPrompt(record.pendingHandoff.prompt, basePrompt)
+        : basePrompt
       return { prompt, media:files.filter(file => file.type !== 'file'), discard,
         message:{role:'user',text,...(attachments.length ? {attachments} : {})} }
     } catch (error) {
@@ -2451,11 +2487,12 @@ export function apply(ctx, config = {}) {
     const next = {
       ...record,
       messages: [...record.messages.slice(0,position),item ? {...message,queueItemId:item.id} : message,...record.messages.slice(position)],
-      title: record.messages.length ? record.title : (message.text.trim() || message.attachments?.[0]?.name || record.engine).slice(0,80),
+      title: record.messages.length || record.handoffFrom ? record.title : (message.text.trim() || message.attachments?.[0]?.name || record.engine).slice(0,80),
       updatedAt: now,
       lastUserPromptAt: now,
       metrics: record.metrics || {},
       lastError: steering ? record.lastError : undefined,
+      ...(!steering && record.pendingHandoff ? { pendingHandoff: undefined } : {}),
       ...(item ? {queue:record.queue.filter(row=>row!==item)} : {}),
       ...(record.imported ? {hasWebTurns:true} : {}),
       ...(record.claudeTerminalTail ? {claudeTerminalTail:undefined} : {}),
@@ -2549,7 +2586,7 @@ export function apply(ctx, config = {}) {
     }
   }
   function runTurn(s,a,text,files,item) {
-    const prepared = prepareTurn(s.record,text,files)
+    const prepared = prepareTurn(s.record,text,files,{ consumeHandoff: true })
     try { saveUserMessage(s,prepared.message,item) }
     catch (error) { prepared.discard(); throw error }
     const turn = s.turn = { settling:false, userMessage:s.record.messages.at(-1) }
@@ -2744,6 +2781,9 @@ export function apply(ctx, config = {}) {
     s.starting = starting
     s.busy = true
     s.turnStartedAt = Date.now()
+    s.unreadDone = false
+    s.unreadError = false
+    broadcastGlobalStatus()
     try {
       const provider = engines.get(s.record.engine)
       if (!item) await provider?.resolvePrompt?.({text,attachmentCount:files.length})
@@ -2757,6 +2797,7 @@ export function apply(ctx, config = {}) {
     } catch (error) {
       s.busy = false
       s.turnStartedAt = null
+      broadcastGlobalStatus()
       scheduleRelease(s)
       throw error
     } finally {
@@ -3500,7 +3541,7 @@ export function apply(ctx, config = {}) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
       res.write(': connected\n\n')
       statusClients.add(res)
-      res.write('data: ' + JSON.stringify({ sessions: sessionStatusSnapshot() }) + '\n\n')
+      res.write('data: ' + JSON.stringify({ sessions: sessionStatusSnapshot(), nativeHandoffs: nativeHandoffSnapshot() }) + '\n\n')
       const timer = setInterval(() => res.write(': heartbeat\n\n'), 20000)
       res.on('close', () => { clearInterval(timer); statusClients.delete(res) })
       return
@@ -3557,6 +3598,394 @@ export function apply(ctx, config = {}) {
       }
       return
     }
+    const loadSourceForHandoff = async (sourceEngine, sourceSessionId, signal) => {
+      if (sourceEngine === 'native') {
+        const nativeSource = await readNativeSessionForHandoff(ctx, sourceSessionId, signal)
+        const pendingNative = handoffStore.getPendingNative(sourceSessionId)
+        const nativeLink = handoffStore.getNativeLink(sourceSessionId)
+        const priorHandoffId = nativeSource?.priorHandoffId || nativeLink?.id || pendingNative?.id || pendingNative?.source?.id
+        const priorContext = priorHandoffId ? handoffStore.readContext(priorHandoffId) : null
+        if (!nativeSource && !priorContext) throw reject(404, 'Unknown DSH session')
+        const turns = mergeInheritedTurns(priorContext?.turns, nativeSource?.turns)
+        if (!turns.length) throw reject(400, 'This session has no messages to hand off')
+        return {
+          source: {
+            engine: 'native',
+            sessionId: sourceSessionId,
+            title: nativeSource?.title || priorContext?.source?.title || 'DSH',
+            cwd: nativeSource?.cwd || priorContext?.source?.cwd || '',
+            modelSpec: nativeSource?.modelSpec,
+          },
+          turns,
+          canSummarize: Boolean(ctx.llm),
+        }
+      }
+      if (!engines.has(sourceEngine)) throw reject(400, 'Unknown source engine')
+      const s = await lookup(sourceSessionId, false)
+      if (!s) throw reject(404, 'Unknown session')
+      requirePresent(sourceSessionId, s.record)
+      if (s.record.engine !== sourceEngine) throw reject(400, 'Source engine does not match session')
+      const normalized = extractDirectMessages(s.record.messages)
+      const currentTurns = groupIntoTurns(normalized)
+      const priorContext = s.record.handoffContext
+        || (s.record.handoffFrom?.id ? handoffStore.readContext(s.record.handoffFrom.id) : null)
+      const turns = mergeInheritedTurns(priorContext?.turns, currentTurns)
+      if (!turns.length) throw reject(400, 'This session has no messages to hand off')
+      const definition = engines.get(sourceEngine)
+      const dshProfile = isDshProfile(sourceEngine, s.record.profileId)
+      let dshBinding
+      let cliEnv
+      let cliModel
+      if (dshProfile) {
+        await dshGateway.refresh().catch(() => {})
+        const profile = dshGateway.profiles(sourceEngine).find(item => item.id === s.record.profileId)
+        const provider = profile?.provider || decodeURIComponent(s.record.profileId.slice(4))
+        dshBinding = { provider, model: s.record.dshModel || profile?.defaultModelId }
+      } else {
+        const launch = accountLaunch(s.record, definition)
+        cliEnv = launch?.env
+        cliModel = s.record.options?.find(opt => opt.id === 'model' || opt.category === 'model')?.currentValue
+      }
+      return {
+        source: {
+          engine: sourceEngine,
+          sessionId: s.record.id,
+          title: displayTitle(s.record),
+          cwd: s.record.cwd,
+        },
+        turns,
+        dshBinding,
+        cliEnv,
+        cliModel,
+        canSummarize: dshProfile ? Boolean(ctx.llm) : true,
+      }
+    }
+    const createSessionFromInput = async (input, extraRecord = {}) => {
+      if (!engines.has(input.engine)) throw reject(400, 'Unknown engine')
+      const targetPath = input.cwd || homedir()
+      if (typeof targetPath !== 'string' || !isAbsolute(targetPath) || !existsSync(targetPath) || !statSync(targetPath).isDirectory()) {
+        throw reject(400, 'Choose an existing absolute directory')
+      }
+      const provider = engines.get(input.engine)
+      const explicitId = input.profileId === undefined ? undefined : textField(input.profileId, 'profileId')
+      const configuredId = engineProfiles(input.engine).defaultProfileId
+      if (isDshProfile(input.engine, explicitId ?? configuredId)) await dshGateway.refresh()
+      const profiles = engineProfiles(input.engine)
+      const available = sessionProfiles(provider, profiles)
+      const requestedId = explicitId ?? availableDefaultProfileId(input.engine, profiles.defaultProfileId, available)
+      const dshRequested = isDshProfile(input.engine, requestedId)
+      const legacy = dshRequested ? legacyClaudeDshBinding(requestedId) : undefined
+      const resolved = available.find(item => item.id === (legacy?.profileId ?? requestedId) && !item.disabled)
+      if (!resolved) throw reject(400, 'Choose an available account')
+      const profileId = resolved.id
+      let dshSelection
+      if (resolved.kind === 'dsh') {
+        if (input.dshModel != null && typeof input.dshModel !== 'string') throw reject(400, 'Expected a dsh model ID')
+        const explicitModel = (input.dshModel?.trim() ? input.dshModel : legacy?.dshModel)
+        if (explicitModel && !resolved.models.some(model => model.id === explicitModel)) throw reject(400, 'Choose an available dsh model')
+        dshSelection = dshDefaults(resolved, explicitModel)
+      }
+      const initialOptions = ['model', 'thought_level', 'mode']
+        .filter(key => (resolved.kind !== 'dsh' || key === 'mode') && typeof profiles.defaultOptions?.[key] === 'string' && profiles.defaultOptions[key])
+        .map(key => ({ id: key, currentValue: profiles.defaultOptions[key] }))
+      if (input.engine === 'agy' && dshSelection?.dshTitleModel) {
+        initialOptions.push({ id: 'dsh_title_model', currentValue: 'model:' + dshSelection.dshTitleModel })
+      }
+      const s = attach({
+        id: randomUUID(),
+        engine: input.engine,
+        profileId,
+        ...(dshSelection ? { dshProfileName: resolved.name, dshModel: dshSelection.dshModel, dshReasoningEffort: dshSelection.dshReasoningEffort } : {}),
+        cwd: realpathSync(targetPath),
+        title: extraRecord.title || input.engine,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        messages: [],
+        options: initialOptions,
+        ...extraRecord,
+      }, input.draft === true)
+      try { await open(s) } catch (err) { sessions.delete(s.record.id); throw err }
+      if (extraRecord.handoffFrom) save(s)
+      scheduleRelease(s)
+      return s
+    }
+    if (path === '/api/direct-chat/handoff/native' && req.method === 'GET') {
+      return json(res, 200, nativeHandoffSnapshot())
+    }
+    if (path.startsWith('/api/direct-chat/handoff/context/') && req.method === 'GET') {
+      const handoffId = decodeURIComponent(path.slice('/api/direct-chat/handoff/context/'.length))
+      if (!handoffId || handoffId.includes('/')) throw reject(400, 'Invalid handoff ID')
+      const context = handoffStore.readContext(handoffId)
+      if (!context) throw reject(404, 'Handoff context not found')
+      return json(res, 200, context)
+    }
+    if (path === '/api/direct-chat/handoff/native/attach' && req.method === 'POST') {
+      const data = await body(req)
+      const handoffId = textField(data.handoffId, 'handoffId').trim()
+      const targetSessionId = textField(data.targetSessionId, 'targetSessionId').trim()
+      const staged = stagedNativeHandoffs.get(handoffId)
+      if (!staged) throw reject(404, 'Handoff payload expired or not found')
+      stagedNativeHandoffs.delete(handoffId)
+      const pending = handoffStore.setPendingNative(targetSessionId, staged)
+      broadcastGlobalStatus()
+      return json(res, 200, { pending })
+    }
+    if (path === '/api/direct-chat/handoff/native/clear' && req.method === 'POST') {
+      const data = await body(req)
+      const sessionId = textField(data.sessionId, 'sessionId').trim()
+      const cleared = handoffStore.clearPendingNative(sessionId)
+      if (cleared) broadcastGlobalStatus()
+      return json(res, 200, { cleared })
+    }
+    if (path === '/api/direct-chat/handoff/preview' && req.method === 'POST') {
+      const data = await body(req)
+      const sourceEngine = textField(data.sourceEngine, 'sourceEngine').trim()
+      const sourceSessionId = textField(data.sourceSessionId, 'sourceSessionId').trim()
+      const targetEngine = textField(data.targetEngine, 'targetEngine').trim()
+      if (targetEngine !== 'native' && !engines.has(targetEngine)) throw reject(400, 'Unknown target engine')
+      if (sourceEngine === targetEngine) throw reject(400, 'Choose a different target agent')
+      const closed = new AbortController()
+      const onClose = () => closed.abort()
+      res.once('close', onClose)
+      try {
+        const signal = AbortSignal.any([controller.signal, closed.signal])
+        const loaded = await loadSourceForHandoff(sourceEngine, sourceSessionId, signal)
+        const workspace = await collectWorkspaceSnapshot(loaded.source.cwd, signal)
+        const pkg = buildHandoffPackage({ source: loaded.source, turns: loaded.turns, workspace })
+        if (!res.destroyed) {
+          return json(res, 200, {
+            source: loaded.source,
+            targetEngine,
+            workspace,
+            mode: pkg.mode,
+            stats: pkg.stats,
+            previewPrompt: pkg.prompt,
+            canSummarize: loaded.canSummarize,
+          })
+        }
+      } finally {
+        res.off('close', onClose)
+      }
+      return
+    }
+    if (path === '/api/direct-chat/handoff/create' && req.method === 'POST') {
+      const data = await body(req)
+      const sourceEngine = textField(data.sourceEngine, 'sourceEngine').trim()
+      const sourceSessionId = textField(data.sourceSessionId, 'sourceSessionId').trim()
+      const targetEngine = textField(data.targetEngine, 'targetEngine').trim()
+      const summarize = data.summarize === true
+      const targetNativeSessionId = typeof data.targetNativeSessionId === 'string' && data.targetNativeSessionId.trim()
+        ? data.targetNativeSessionId.trim() : undefined
+      if (targetEngine !== 'native' && !engines.has(targetEngine)) throw reject(400, 'Unknown target engine')
+      if (sourceEngine === targetEngine) throw reject(400, 'Choose a different target agent')
+      const closed = new AbortController()
+      const onClose = () => closed.abort()
+      res.once('close', onClose)
+      try {
+        const signal = AbortSignal.any([controller.signal, closed.signal])
+        const loaded = await loadSourceForHandoff(sourceEngine, sourceSessionId, signal)
+        const workspace = await collectWorkspaceSnapshot(loaded.source.cwd, signal)
+        const handoffId = randomUUID()
+        const transcriptMd = formatTranscriptMarkdown({ source: loaded.source, turns: loaded.turns, workspace })
+        const transcriptPath = handoffStore.writeTranscript(handoffId, transcriptMd)
+
+        let summary = ''
+        let summaryModel = ''
+        if (summarize) {
+          const result = await generateSourceModelSummary({
+            source: loaded.source,
+            turns: loaded.turns,
+            workspace,
+            targetEngine,
+            llm: ctx.llm,
+            dshBinding: loaded.dshBinding,
+            cliEnv: loaded.cliEnv,
+            cliModel: loaded.cliModel,
+            signal,
+          })
+          summary = result.summary
+          summaryModel = result.model
+        }
+
+        const pkg = buildHandoffPackage({
+          source: loaded.source,
+          turns: loaded.turns,
+          workspace,
+          summary,
+          summaryEngine: loaded.source.engine,
+          transcriptPath,
+        })
+        const now = Date.now()
+        const handoffFrom = {
+          id: handoffId,
+          engine: loaded.source.engine,
+          sessionId: loaded.source.sessionId,
+          title: loaded.source.title,
+          cwd: loaded.source.cwd,
+          mode: pkg.mode,
+          summaryUsed: pkg.stats.summaryUsed,
+          ...(summaryModel ? { summaryModel } : {}),
+          createdAt: now,
+        }
+        const displayContext = buildHandoffDisplayContext({
+          id: handoffId,
+          source: loaded.source,
+          targetEngine,
+          turns: loaded.turns,
+          workspace,
+          summary,
+          summaryModel,
+          mode: pkg.mode,
+          stats: pkg.stats,
+          prompt: pkg.prompt,
+          createdAt: now,
+        })
+        handoffStore.writeContext(handoffId, displayContext)
+        const pendingPayload = {
+          id: handoffId,
+          prompt: pkg.prompt,
+          mode: pkg.mode,
+          stats: pkg.stats,
+          source: handoffFrom,
+          createdAt: now,
+        }
+
+        if (targetEngine === 'native') {
+          const hostCtx = ctx.root ?? ctx
+          const agentsSvc = (() => { try { return hostCtx.get?.('agents') ?? ctx.agents } catch { return ctx.agents } })()
+          const workspaceRegistry = (() => { try { return hostCtx.get?.('workspaceRegistry') ?? ctx.workspaceRegistry } catch { return ctx.workspaceRegistry } })()
+          const defaultModelSvc = (() => { try { return hostCtx.get?.('agentDefaultModel') ?? ctx.agentDefaultModel } catch { return ctx.agentDefaultModel } })()
+
+          // Preferred native path (identical to DSH's own fork): create a real, non-blank seeded
+          // native DSH session on Host and attach it to the workspace so it opens directly into
+          // an active conversation with zero Hero page and zero CSS workarounds.
+          if (!targetNativeSessionId && typeof agentsSvc?.create === 'function' && workspaceRegistry) {
+            const targetCwd = loaded.source.cwd && existsSync(loaded.source.cwd)
+              ? realpathSync(loaded.source.cwd) : realpathSync(homedir())
+            const nativeSessionId = `session-${randomUUID()}`
+            const summaryLabel = `Handoff from ${engineDisplayName(handoffFrom.engine)}${handoffFrom.title ? `: ${handoffFrom.title}` : ''}`.slice(0, 120)
+            const handoffMessage = Object.freeze({
+              id: randomUUID(),
+              role: 'user',
+              content: [{ type: 'text', text: pkg.prompt }],
+              source: {
+                kind: 'direct-chat:handoff',
+                form: 'notice',
+                summary: summaryLabel,
+                handoffId,
+                sourceEngine: handoffFrom.engine,
+                sourceSessionId: handoffFrom.sessionId,
+                sourceTitle: handoffFrom.title,
+              },
+            })
+            const seed = [
+              { type: 'turn/start', seq: 0, time: now, data: { turn: 1 } },
+              { type: 'user/message', seq: 1, time: now, surfaceOp: 'append', data: handoffMessage },
+              { type: 'turn/end', seq: 2, time: now, data: { turn: 1, reason: { kind: 'completed' } } },
+              ...(handoffFrom.title ? [{
+                type: 'session/title',
+                seq: 3,
+                time: now,
+                data: { title: handoffFrom.title.slice(0, 120), messageSeqs: [], source: { kind: 'user' } },
+              }] : []),
+            ]
+            let agentOptions = {}
+            try {
+              const sel = defaultModelSvc?.currentSelection?.()
+              if (sel?.provider && sel?.model) agentOptions = { provider: sel.provider, model: sel.model }
+            } catch {}
+            let workspace = workspaceRegistry.list?.()?.find(ws => sameWorkspaceCwd(ws.path, targetCwd))
+            if (!workspace && typeof workspaceRegistry.create === 'function') {
+              workspace = await workspaceRegistry.create(targetCwd)
+            }
+            await agentsSvc.create({
+              sessionId: nativeSessionId,
+              seed,
+              meta: { cwd: targetCwd },
+              agentOptions,
+            })
+            if (workspace && typeof workspace.attachSession === 'function') {
+              await workspace.attachSession(nativeSessionId)
+            }
+            handoffStore.setNativeLink(nativeSessionId, handoffFrom)
+            broadcastGlobalStatus()
+            if (!res.destroyed) {
+              return json(res, 201, {
+                handoffId,
+                targetEngine: 'native',
+                targetSessionId: nativeSessionId,
+                seeded: true,
+                cwd: targetCwd,
+                source: handoffFrom,
+                stats: pkg.stats,
+              })
+            }
+            return
+          }
+
+          if (targetNativeSessionId) {
+            const pending = handoffStore.setPendingNative(targetNativeSessionId, pendingPayload)
+            broadcastGlobalStatus()
+            if (!res.destroyed) {
+              return json(res, 201, {
+                handoffId,
+                targetEngine: 'native',
+                targetSessionId: targetNativeSessionId,
+                cwd: loaded.source.cwd,
+                source: handoffFrom,
+                stats: pkg.stats,
+                pending,
+              })
+            }
+          } else {
+            // Clean up any stale staged entries (>10 min)
+            for (const [key, item] of stagedNativeHandoffs) {
+              if (now - item.createdAt > 10 * 60 * 1000) stagedNativeHandoffs.delete(key)
+            }
+            stagedNativeHandoffs.set(handoffId, pendingPayload)
+            if (!res.destroyed) {
+              return json(res, 201, {
+                handoffId,
+                targetEngine: 'native',
+                cwd: loaded.source.cwd,
+                source: handoffFrom,
+                stats: pkg.stats,
+              })
+            }
+          }
+          return
+        }
+
+        const targetCwd = loaded.source.cwd && existsSync(loaded.source.cwd) ? loaded.source.cwd : homedir()
+        const created = await createSessionFromInput(
+          {
+            engine: targetEngine,
+            cwd: targetCwd,
+            profileId: data.profileId,
+            dshModel: data.dshModel,
+            draft: false,
+          },
+          {
+            title: loaded.source.title || targetEngine,
+            handoffFrom,
+            handoffContext: displayContext,
+            pendingHandoff: pendingPayload,
+          },
+        )
+        broadcastGlobalStatus()
+        if (!res.destroyed) {
+          return json(res, 201, {
+            handoffId,
+            targetEngine,
+            session: snapshot(created),
+            stats: pkg.stats,
+          })
+        }
+      } finally {
+        res.off('close', onClose)
+      }
+      return
+    }
     if (path !== base && !path.startsWith(base + '/')) throw reject(404, 'Unknown endpoint')
     const [id, action, extra] = path.slice(base.length + 1).split('/')
     if (extra !== undefined) throw reject(404, 'Unknown endpoint')
@@ -3565,39 +3994,7 @@ export function apply(ctx, config = {}) {
     }
     if (!id && req.method === 'POST') {
       const input = await body(req)
-      if (!engines.has(input.engine)) throw reject(400, 'Unknown engine')
-      const path = input.cwd || homedir()
-      if (typeof path !== 'string' || !isAbsolute(path) || !existsSync(path) || !statSync(path).isDirectory()) throw reject(400, 'Choose an existing absolute directory')
-      const provider=engines.get(input.engine)
-      const explicitId=input.profileId===undefined ? undefined : textField(input.profileId,'profileId')
-      const configuredId=engineProfiles(input.engine).defaultProfileId
-      if (isDshProfile(input.engine,explicitId ?? configuredId)) await dshGateway.refresh()
-      const profiles=engineProfiles(input.engine)
-      const available=sessionProfiles(provider,profiles)
-      const requestedId=explicitId ?? availableDefaultProfileId(input.engine,profiles.defaultProfileId,available)
-      const dshRequested=isDshProfile(input.engine,requestedId)
-      const legacy=dshRequested ? legacyClaudeDshBinding(requestedId) : undefined
-      const resolved=available.find(item=>item.id===(legacy?.profileId ?? requestedId) && !item.disabled)
-      if (!resolved) throw reject(400,'Choose an available account')
-      const profileId=resolved.id
-      let dshSelection
-      if (resolved.kind==='dsh') {
-        if (input.dshModel != null && typeof input.dshModel!=='string') throw reject(400,'Expected a dsh model ID')
-        const explicitModel=(input.dshModel?.trim() ? input.dshModel : legacy?.dshModel)
-        if (explicitModel && !resolved.models.some(model=>model.id===explicitModel)) throw reject(400,'Choose an available dsh model')
-        dshSelection=dshDefaults(resolved,explicitModel)
-      }
-      const initialOptions=['model','thought_level','mode']
-        .filter(key=>(resolved.kind!=='dsh' || key==='mode') && typeof profiles.defaultOptions?.[key]==='string' && profiles.defaultOptions[key])
-        .map(key=>({id:key,currentValue:profiles.defaultOptions[key]}))
-      if (input.engine==='agy' && dshSelection?.dshTitleModel) {
-        initialOptions.push({id:'dsh_title_model',currentValue:'model:'+dshSelection.dshTitleModel})
-      }
-      const s = attach({ id: randomUUID(), engine: input.engine, profileId,
-        ...(dshSelection ? {dshProfileName:resolved.name,dshModel:dshSelection.dshModel,dshReasoningEffort:dshSelection.dshReasoningEffort} : {}),
-        cwd: realpathSync(path), title: input.engine, createdAt:Date.now(), updatedAt:Date.now(), messages: [], options: initialOptions }, input.draft === true)
-      try { await open(s) } catch (err) { sessions.delete(s.record.id); throw err }
-      scheduleRelease(s)
+      const s = await createSessionFromInput(input)
       return json(res, 201, snapshot(s))
     }
     if (!action && req.method==='DELETE') return json(res,200,await deleteSession(id,await body(req)))
@@ -4111,7 +4508,15 @@ export function apply(ctx, config = {}) {
     requirePresent(id,s.record)
     if (!['cancel','approve','elicit'].includes(action)) requireWritable(s)
     else if (s.record.resumable===false) throw reject(409,'Read-only subagent transcript')
-    if (!['cancel','approve','elicit','configure','prompt','queue','parallel'].includes(action)) throw reject(404, 'Unknown action')
+    if (!['cancel','approve','elicit','configure','prompt','queue','parallel','clear-handoff'].includes(action)) throw reject(404, 'Unknown action')
+    if (action === 'clear-handoff') {
+      if (s.record.pendingHandoff) {
+        delete s.record.pendingHandoff
+        save(s)
+        broadcast(s, 'snapshot', snapshot(s))
+      }
+      return json(res, 200, snapshot(s))
+    }
     if (action === 'configure' && (s.busy || s.forking || s.cancelling)) throw reject(409, 'Session is busy')
     if (action === 'parallel') {
       if (s.configuringDshOption) throw reject(409,'Session is busy')
@@ -4181,6 +4586,7 @@ export function apply(ctx, config = {}) {
       } finally {
         s.busy = false
         s.configuringDshOption = false
+        broadcastGlobalStatus()
         if (!dshOption || !previousAdapter || previousAdapter!==s.adapter) broadcast(s,'snapshot',snapshot(s))
         scheduleRelease(s)
         drainQueue(s)
@@ -4228,6 +4634,43 @@ export function apply(ctx, config = {}) {
     return json(res,200,snapshot(s))
   }
   ctx.effect(() => {
+    const disposePreStep = typeof ctx.on === 'function' ? ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+      const decision = await next()
+      if (decision?.kind === 'reject' || signal?.aborted) return decision
+      if (!Array.isArray(decision?.messages) || decision.messages.length === 0) return decision
+      const targetSessionId = agent?.session?.id
+      const pending = targetSessionId ? handoffStore.getPendingNative(targetSessionId) : null
+      if (!pending?.prompt) return decision
+      const summaryLabel = `Handoff from ${engineDisplayName(pending.source?.engine)}${pending.source?.title ? `: ${pending.source.title}` : ''}`.slice(0, 120)
+      const handoffMessage = Object.freeze({
+        id: randomUUID(),
+        role: 'user',
+        content: [{ type: 'text', text: pending.prompt }],
+        source: {
+          kind: 'direct-chat:handoff',
+          form: 'notice',
+          summary: summaryLabel,
+          handoffId: pending.id,
+          sourceEngine: pending.source?.engine,
+          sourceSessionId: pending.source?.sessionId,
+          sourceTitle: pending.source?.title,
+        },
+      })
+      injectedNativeHandoffs.set(handoffMessage.id, { sessionId: targetSessionId, pending })
+      return { ...decision, messages: [handoffMessage, ...decision.messages] }
+    }, { global: true, prepend: true }) : undefined
+    const disposeSessionEvent = typeof ctx.on === 'function' ? ctx.on('session/event', (session, event) => {
+      if (event?.type !== 'user/message') return
+      const msgId = event.data?.id
+      const tracked = msgId ? injectedNativeHandoffs.get(msgId) : null
+      if (!tracked || tracked.sessionId !== session?.id) return
+      injectedNativeHandoffs.delete(msgId)
+      handoffStore.clearPendingNative(tracked.sessionId)
+      if (tracked.pending?.source) {
+        handoffStore.setNativeLink(tracked.sessionId, tracked.pending.source)
+      }
+      broadcastGlobalStatus()
+    }, { global: true }) : undefined
     const unregister = ctx.webServer.register({kind:'prefix',path:'/api/direct-chat',handler:(req,res) =>
       handle(req,res).catch(err => {
         if (!res.headersSent) {
@@ -4239,6 +4682,10 @@ export function apply(ctx, config = {}) {
       })
     })
     return () => {
+      disposePreStep?.()
+      disposeSessionEvent?.()
+      injectedNativeHandoffs.clear()
+      stagedNativeHandoffs.clear()
       clearTimeout(startupCheckTimer)
       for (const job of loginJobs.values()) {
         stopLogin(job, 'cancelled')

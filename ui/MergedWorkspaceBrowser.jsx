@@ -59,14 +59,15 @@ const emptySubscribe = () => noop
 const emptyFactorySlot = () => null
 
 function useFallbackAccess(remoteAccess, kind, id, action) {
-  const source = typeof remoteAccess?.source === 'function' ? remoteAccess.source(kind, id, action) : null
+  const source = id !== undefined && action !== undefined && typeof remoteAccess?.source === 'function'
+    ? remoteAccess.source(kind, id, action) : null
   const subscribe = source?.subscribe ?? emptySubscribe
   const getSnapshot = source?.getSnapshot ?? allowAllAccess
   return Boolean(useSyncExternalStore(subscribe, getSnapshot, getSnapshot))
 }
 
 export function MergedWorkspaceBrowser({
-  history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, panelId, engineSource, archiveRequest,
+  history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, requestHandoff, panelId, engineSource, archiveRequest,
   registerWorkspace, uiWorkspace, sessionsApi, workspacesApi, remoteAccess, directT,
   ...browserProps
 }) {
@@ -163,6 +164,7 @@ export function MergedWorkspaceBrowser({
       openDirect={openDirect}
       startDirect={startDirect}
       startNative={startNative}
+      requestHandoff={requestHandoff}
       usePanelInfo={browserProps.usePanelInfo}
       panelId={panelId}
       engineSource={engineSource}

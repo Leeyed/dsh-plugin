@@ -777,21 +777,89 @@ export function fromNativeQuestionAnswer(questions, answer) {
   return content
 }
 
+export function stripClientHandoffEnvelope(text) {
+  if (typeof text !== 'string') return ''
+  const trimmed = text.trimStart()
+  if (!trimmed.startsWith('<conversation_handoff>')) return text
+  const endIdx = trimmed.indexOf('</conversation_handoff>')
+  if (endIdx < 0) return text
+  return trimmed.slice(endIdx + '</conversation_handoff>'.length).replace(/^\s+/, '')
+}
+
+async function handoffJson(url, payload, signal) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(payload),
+    ...(signal ? { signal } : {}),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const error = new Error(data.error || data.message || `Request failed (${response.status})`)
+    error.status = response.status
+    if (typeof data.code === 'string') error.code = data.code
+    throw error
+  }
+  return data
+}
+
+export function previewHandoff(payload, signal) {
+  return handoffJson('/api/direct-chat/handoff/preview', payload, signal)
+}
+
+export function createHandoff(payload, signal) {
+  return handoffJson('/api/direct-chat/handoff/create', payload, signal)
+}
+
+export function attachNativeHandoff(payload, signal) {
+  return handoffJson('/api/direct-chat/handoff/native/attach', payload, signal)
+}
+
+export function clearNativeHandoff(sessionId) {
+  return handoffJson('/api/direct-chat/handoff/native/clear', { sessionId })
+}
+
+export function clearDirectHandoff(sessionId) {
+  return handoffJson(`${sessionsUrl}/${encodeURIComponent(sessionId)}/clear-handoff`, {})
+}
+
+export async function getHandoffContext(handoffId, signal) {
+  const response = await fetch(`/api/direct-chat/handoff/context/${encodeURIComponent(handoffId)}`, {
+    credentials: 'same-origin',
+    ...(signal ? { signal } : {}),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const error = new Error(data.error || data.message || `Request failed (${response.status})`)
+    error.status = response.status
+    throw error
+  }
+  return data
+}
+
 export function createDirectStatusStore() {
   const listeners = new Set()
   let completedSeq = 0
-  let snapshot = { list: [], byId: new Map(), lastCompleted: null }
+  let snapshot = { list: [], byId: new Map(), lastCompleted: null, nativeHandoffs: { pending: {}, links: {} } }
   let source = null
   let retryTimer = null
-  const publish = (list, completed) => {
-    const rows = Array.isArray(list) ? list : []
+  const publish = (list, completed, nativeHandoffs) => {
+    const rows = Array.isArray(list) ? list : snapshot.list
     const lastCompleted = completed?.id
       ? { id: completed.id, at: completed.at || 0, seq: ++completedSeq }
       : snapshot.lastCompleted
+    const nextNative = nativeHandoffs && typeof nativeHandoffs === 'object'
+      ? {
+          pending: nativeHandoffs.pending && typeof nativeHandoffs.pending === 'object' ? nativeHandoffs.pending : {},
+          links: nativeHandoffs.links && typeof nativeHandoffs.links === 'object' ? nativeHandoffs.links : {},
+        }
+      : snapshot.nativeHandoffs
     snapshot = {
       list: rows,
       byId: new Map(rows.map(item => [item.id, item])),
       lastCompleted,
+      nativeHandoffs: nextNative,
     }
     for (const listener of listeners) listener()
   }
@@ -802,7 +870,7 @@ export function createDirectStatusStore() {
     es.onmessage = ({ data }) => {
       try {
         const parsed = JSON.parse(data)
-        publish(parsed?.sessions, parsed?.completed)
+        publish(parsed?.sessions, parsed?.completed, parsed?.nativeHandoffs)
       } catch {}
     }
     es.onerror = () => {
@@ -830,6 +898,24 @@ export function createDirectStatusStore() {
           source = null
         }
       }
+    },
+    setNativePending(sessionId, entry) {
+      if (!sessionId) return
+      const nextPending = { ...(snapshot.nativeHandoffs?.pending || {}) }
+      if (entry) nextPending[sessionId] = { ...entry, targetSessionId: sessionId }
+      else delete nextPending[sessionId]
+      publish(undefined, undefined, {
+        pending: nextPending,
+        links: snapshot.nativeHandoffs?.links || {},
+      })
+    },
+    async refreshNativeHandoffs() {
+      try {
+        const response = await fetch('/api/direct-chat/handoff/native', { credentials: 'same-origin' })
+        if (!response.ok) return
+        const data = await response.json()
+        publish(undefined, undefined, data)
+      } catch {}
     },
     ack(id) {
       const isTerminalUnread = state => state === 'done' || state === 'error'

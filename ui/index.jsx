@@ -18,9 +18,10 @@ import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
 import { workspaceEntryMenu } from './workspace-entry-menu.mjs'
 import { DirectChat } from './DirectChat.jsx'
 import { EngineDropdown } from './EngineHero.jsx'
-import { createEngineCatalog, createDirectStatusStore } from './chat-state.mjs'
+import { clearNativeHandoff, createEngineCatalog, createDirectStatusStore } from './chat-state.mjs'
 import { createNavigation } from './navigation.mjs'
-import { startDirectFromNative, startNativeFromDirect } from './native-draft.mjs'
+import { openNativeBlankSession, startDirectFromNative, startNativeFromDirect } from './native-draft.mjs'
+import { AgentSwitchControl, createInstantHandoffController, HandoffHistorySection, HandoffModalHost, HandoffOriginBadge } from './HandoffModal.jsx'
 import { SessionPet } from './SessionPet.jsx'
 import { createNativeApprovalBridge } from './attention-sounds.mjs'
 import { createNativeFailures, clearFailuresOnNativeNavigation } from './pet-failures.mjs'
@@ -151,6 +152,8 @@ export function apply(ctx) {
     },
   }
   const startNative = (workspaceId, cwd, draft) => startNativeFromDirect(ctx, workspaceId, cwd, draft)
+  const openNativeBlank = (workspaceId, cwd, onBeforeOpen) => openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen)
+  const openNative = id => { try { ctx.uiWorkspace.openSession(id) } catch {} }
   const startDirect = (engine, cwd) => {
     startDirectFromNative(ctx, navigation, engine, cwd)
     ctx.layout.selectPanel(panelId)
@@ -159,6 +162,30 @@ export function apply(ctx) {
     ctx.layout.selectPanel(panelId)
     navigation.open(id)
   }
+  const handoffRequest = (() => {
+    let current = null
+    const listeners = new Set()
+    return {
+      getSnapshot: () => current,
+      subscribe(listener) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      set(next) {
+        current = next
+        for (const listener of listeners) listener()
+      },
+    }
+  })()
+  const requestHandoff = payload => handoffRequest.set(payload)
+  const instantHandoff = createInstantHandoffController({
+    navigation,
+    history,
+    statusStore,
+    openDirect,
+    openNative,
+    openNativeBlank,
+  })
   const nativeFailures = createNativeFailures()
   ctx.inject(['remote'], child => {
     child.remote.$on('llm/adapters-updated', engineSource.invalidate)
@@ -197,7 +224,7 @@ export function apply(ctx) {
     panelInfo: ctx.layout.panelInfo,
     panelId,
     openDirect,
-    openNative: id => { try { ctx.uiWorkspace.openSession(id) } catch {} },
+    openNative,
   })
 
   ctx.effect(() => {
@@ -215,10 +242,14 @@ export function apply(ctx) {
 
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: panelId, locale: panelId,
-    inject: () => ({ ...sessionPetProps(), navigation, startNative, workspaceSource, diffController, renderRightbar, queueDock, questionComposer, bloomSwitcher,
+    inject: () => ({ ...sessionPetProps(), navigation, startNative, instantHandoff, workspaceSource, diffController, renderRightbar, queueDock, questionComposer, bloomSwitcher,
       performanceSettings: ctx.get('configForms')?.get('ui-chat'),
       submissionSettings: ctx.get('configForms')?.get('ui-conversation') }),
   }, DirectChat))
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'direct-chat-handoff-modal', locale: panelId,
+    inject: () => ({ handoffRequest, instantHandoff, engineSource, navigation, history, statusStore, openDirect, openNative, openNativeBlank }),
+  }, HandoffModalHost))
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'direct-chat-workspace-diff', locale: panelId,
     inject: () => ({ controller: diffController, workspaceSidebar, contextMenus: ctx.contextMenus, panelSource, panelId, terminalHost }),
@@ -240,8 +271,65 @@ export function apply(ctx) {
   }, ArchiveSettings))
   ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register({
     name: 'conversation.hero.agentPreset', priority: -10, locale: panelId,
-    inject: sessionId => ({ sessionId, engineSource, startDirect, navigation }),
+    inject: sessionId => ({ sessionId, engineSource, statusStore, startDirect, navigation }),
   }, NativeInputDockHero))
+  ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+    name: 'conversation.input.right', id: 'direct-chat-agent-switch', order: 10, locale: panelId,
+    inject: sessionId => ({ sessionId, engineSource, statusStore, startDirect, instantHandoff }),
+  }, NativeComposerAgentSwitch))
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+    name: 'conversation.input.dock', id: 'direct-chat-pending-handoff', order: 10, locale: panelId,
+    inject: sessionId => ({ sessionId, statusStore, engineSource, openDirect, openNative }),
+  }, NativePendingHandoffDock))
+  ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+    name: 'conversation.session.header.actions', id: 'direct-chat-handoff-origin', order: 120, locale: panelId,
+    inject: sessionId => ({ sessionId, statusStore, engineSource, openDirect, openNative }),
+  }, NativeHandoffOrigin))
+  ctx.inject(['uiConversation'], child => {
+    if (typeof child.uiConversation?.events?.register !== 'function') return
+    child.effect(() => child.uiConversation.events.register({
+      kind: 'direct-chat-handoff',
+      target: 'chat',
+      match(event) {
+        if (event?.type === 'user/message' && event.data?.source?.kind === 'direct-chat:handoff') {
+          return { id: String(event.data.id), role: 'start' }
+        }
+        return null
+      },
+      start(_context, match) {
+        const src = match.event.data?.source || {}
+        return {
+          seq: match.event.seq,
+          handoffId: src.handoffId,
+          source: {
+            id: src.handoffId,
+            engine: src.sourceEngine,
+            sessionId: src.sourceSessionId,
+            title: src.sourceTitle,
+          },
+        }
+      },
+      update: context => context.state,
+      buildViewNode(context) {
+        if (!context.state) return null
+        return {
+          key: context.key,
+          kind: 'direct-chat-handoff',
+          id: context.id,
+          target: 'chat',
+          anchorSeq: context.state.seq,
+          location: { kind: 'session' },
+          visibility: 'visible',
+          groupTree: undefined,
+          data: context.state,
+        }
+      },
+    }), 'direct-chat: native handoff chat node')
+  })
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node', key: 'direct-chat-handoff', locale: panelId,
+    inject: () => ({ engineSource, openDirect, openNative }),
+  }, NativeHandoffChatNode))
 
   const viewHandle = createWorkspaceViewStore()
   const viewInstance = viewHandle.create()
@@ -273,7 +361,7 @@ export function apply(ctx) {
       const sessionsApi = (() => { try { return ctx.get?.('sessions') } catch { return undefined } })()
       const remoteAccess = (() => { try { return ctx.get?.('remoteAccess') } catch { return undefined } })()
       return {
-        history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, panelId, engineSource, archiveRequest,
+        history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, requestHandoff, panelId, engineSource, archiveRequest,
         registerWorkspace: path => ctx.workspaces.create({ path }),
         uiWorkspace: ctx.uiWorkspace, sessionsApi, workspacesApi: ctx.workspaces, remoteAccess,
         directT: t,
@@ -323,6 +411,30 @@ export function apply(ctx) {
       }] : []
     },
   }), 'direct-chat: workspace archive menu')
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'direct-chat.session.handoff', target: 'session', order: 350,
+    resolve: ({ sessionId, displayTitle }) => {
+      const archived = ctx.workspaces?.list?.getSnapshot?.()?.archivedSessionIds?.includes(sessionId)
+      if (archived) return []
+      const sessionsList = (() => { try { return ctx.get?.('sessions')?.list?.getSnapshot?.() } catch { return undefined } })()
+      const session = sessionsList?.byId?.[sessionId]
+      if (session?.blank) return []
+      const installed = engineSource.getSnapshot().engines.some(item => item.status?.installed !== false)
+      if (!installed) return []
+      const workspacePath = ctx.workspaces?.list?.getSnapshot?.()?.items?.find(ws => ws.sessionIds?.includes(sessionId))?.path || session?.cwd
+      return [{
+        id: 'direct-chat.handoff-session',
+        label: t('handoff.menuTitle'),
+        icon: { key: 'workspace.fork' },
+        run: () => requestHandoff({
+          sourceEngine: 'native',
+          sourceSessionId: sessionId,
+          sourceTitle: displayTitle || session?.title,
+          cwd: workspacePath,
+        }),
+      }]
+    },
+  }), 'direct-chat: native session handoff menu')
   ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
     name: 'sidebar.session.row.leading', id: 'direct-chat-native-logo', order: 100, locale: panelId,
   }, () => <span className="dchat-sidebar-native-logo" aria-hidden="true"><FishLogo size={14} /></span>))
@@ -336,18 +448,113 @@ export function apply(ctx) {
   }, SessionPet))
 }
 
-function NativeInputDockHero({ sessionId, useSessions, useWorkspaces, engineSource, startDirect, navigation, t }) {
+function NativeInputDockHero({ sessionId, useSessions, useWorkspaces, engineSource, statusStore, startDirect, navigation, t }) {
   const session = useSessions(s => sessionId ? s.byId[sessionId] : undefined)
   const workspacePath = useWorkspaces(w => sessionId
     ? w.items.find(workspace => workspace.sessionIds.includes(sessionId))?.path
     : undefined) ?? (session?.cwd || undefined)
   const { engines, status } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
-  const preferred = status === 'ready' && session?.blank ? navigation.preferredEngine(engines) : undefined
+  const statusSnapshot = useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot, statusStore.getSnapshot)
+  const hasPendingHandoff = Boolean(sessionId && statusSnapshot.nativeHandoffs?.pending?.[sessionId])
+  const preferred = status === 'ready' && session?.blank && !hasPendingHandoff ? navigation.preferredEngine(engines) : undefined
   useEffect(() => {
     if (preferred) startDirect(preferred, workspacePath)
   }, [preferred, sessionId, workspacePath, startDirect])
-  if (!session?.blank) return null
-  return <EngineDropdown selected={null} engines={engines} status={status} reload={engineSource.refresh}
-    onSelect={engine => { if (engine !== null) startDirect(engine, workspacePath) }} t={t} />
+  return null
+}
+
+function NativeComposerAgentSwitch({ sessionId, useSessions, useWorkspaces, engineSource, statusStore, startDirect, instantHandoff, t }) {
+  const session = useSessions(s => sessionId ? s.byId[sessionId] : undefined)
+  const workspacePath = useWorkspaces(w => sessionId
+    ? w.items.find(workspace => workspace.sessionIds.includes(sessionId))?.path
+    : undefined) ?? (session?.cwd || undefined)
+  const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot)
+  const statusSnapshot = useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot, statusStore.getSnapshot)
+  const instantState = useSyncExternalStore(instantHandoff.subscribe, instantHandoff.getSnapshot, instantHandoff.getSnapshot)
+  if (!sessionId) return null
+  const pendingHandoff = statusSnapshot.nativeHandoffs?.pending?.[sessionId]
+  const hasMessages = !session?.blank || Boolean(pendingHandoff)
+  return (
+    <AgentSwitchControl
+      currentEngine="native"
+      engines={engines}
+      hasMessages={hasMessages}
+      switching={Boolean(instantState.busy && instantState.sourceKey === `native:${sessionId}`)}
+      summarizing={Boolean(instantState.summarizing)}
+      onSelectTarget={(target, opts) => {
+        if (!hasMessages) {
+          startDirect(target, workspacePath)
+          return
+        }
+        void instantHandoff.run({
+          sourceEngine: 'native',
+          sourceSessionId: sessionId,
+          sourceTitle: session?.title || pendingHandoff?.source?.title,
+          cwd: workspacePath || pendingHandoff?.source?.cwd,
+          targetEngine: target,
+          summarize: Boolean(opts?.summarize),
+        })
+      }}
+      t={t}
+    />
+  )
+}
+
+function NativePendingHandoffDock({ sessionId, statusStore, engineSource, openDirect, openNative, t }) {
+  const statusSnapshot = useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot, statusStore.getSnapshot)
+  const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot)
+  const pending = sessionId ? statusSnapshot.nativeHandoffs?.pending?.[sessionId] : null
+  if (!pending) return null
+  return (
+    <HandoffHistorySection
+      handoffId={pending.id || pending.source?.id}
+      handoffFrom={pending.source}
+      pendingPrompt={pending.prompt}
+      pending
+      nativePending
+      targetEngine="native"
+      engines={engines}
+      openDirect={openDirect}
+      openNative={openNative}
+      onClearPending={async () => {
+        await clearNativeHandoff(sessionId)
+        await statusStore.refreshNativeHandoffs?.()
+      }}
+      t={t}
+    />
+  )
+}
+
+function NativeHandoffChatNode({ node, engineSource, openDirect, openNative, t }) {
+  const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot)
+  const data = node?.data
+  if (!data?.handoffId && !data?.source) return null
+  return (
+    <HandoffHistorySection
+      handoffId={data.handoffId}
+      handoffFrom={data.source}
+      targetEngine="native"
+      engines={engines}
+      openDirect={openDirect}
+      openNative={openNative}
+      t={t}
+    />
+  )
+}
+
+function NativeHandoffOrigin({ sessionId, statusStore, engineSource, openDirect, openNative, t }) {
+  const statusSnapshot = useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot, statusStore.getSnapshot)
+  const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot)
+  const link = sessionId ? statusSnapshot.nativeHandoffs?.links?.[sessionId] : null
+  if (!link) return null
+  return (
+    <HandoffOriginBadge
+      handoffFrom={link}
+      engines={engines}
+      openDirect={openDirect}
+      openNative={openNative}
+      t={t}
+    />
+  )
 }
 

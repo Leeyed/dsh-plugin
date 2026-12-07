@@ -115,6 +115,10 @@ const { outputFiles } = await build({
           '  const baselines = new Map(groups.map(group => [group.key, Math.max(SESSION_WATERMARK_BASE, requiredWatermark(\n    group.sessions,\n    current ?? extension?.activeId,',
           'SessionTree baselines')
         source = replaceExact(source,
+          '  if (sessionWatermarks !== storedWatermarks) setStoredWatermarks(marks => raiseWatermarks(marks, requiredWatermarks))',
+          '  // Keep storedWatermarks strictly user-driven so transient active/running raises collapse back once sessions move up.',
+          'SessionTree transient required watermarks')
+        source = replaceExact(source,
           'const renderedSessions = watermarkRows(group.sessions, sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE).rows',
           'const renderedSessions = watermarkRows(group.sessions, sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE).rows.filter((node: any) => !node.directChat)',
           'SessionTree commitSessionDrag')
@@ -196,6 +200,10 @@ const { outputFiles } = await build({
           'aria-expanded={row.expanded} data-dchat-row-state={(group as any).liveState}', 'Workspace row state')
         source = replaceExact(source, 'ref={rowRef}\n      data-row-key=',
           'ref={rowRef} data-dchat-row-state={(node as any).liveState}\n      data-row-key=', 'Session row state')
+        source = replaceExact(source,
+          "      <span className={css.slot}>\n        {!row.archived && !row.blank && (showStatus\n          ? <SessionStatusDots statuses={statuses} />\n          : renderSlot('sidebar.session.row.leading', { sessionId: node.id }))}\n      </span>",
+          "      <span className={css.slot}>\n        {!row.archived && renderSlot('sidebar.session.row.leading', { sessionId: node.id })}\n        {!row.archived && !row.blank && showStatus && statuses.map(status => (\n          <span className={css.visuallyHidden} key={status.label}>{status.label}</span>\n        ))}\n      </span>",
+          'Keep native session logo visible while running')
         source = replaceExact(source, 'function useTitleMarquee(', 'export function useTitleMarquee(', 'Rows title marquee')
         source = replaceExact(source,
           'function timeLabel(',

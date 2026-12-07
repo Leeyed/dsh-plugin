@@ -26,7 +26,7 @@ function projectWorkspaceList(source) {
   const body = source.slice(start, end)
   const changes = [
     ['FlatList,{useSessionAccess,', 'FlatList,{extension,useSessionAccess,'],
-    ['SessionTree,{useSessionAccess,', 'SessionTree,{extension,useSessionAccess,'],
+    ['SessionTree,{useSessionAccess,', 'SessionTree,{extension:{...extension,orderBy},useSessionAccess,'],
     ['setGroupExpanded:actions.setGroupExpanded,',
       'setGroupExpanded:(key,expanded)=>{if(!extension?.expandGroup(key,expanded))actions.setGroupExpanded(key,expanded)},'],
   ]
@@ -54,7 +54,7 @@ function patch(source) {
     ['function SessionTree({list,', 'function SessionTree({extension,list,'],
     ['const groups=(0,react.useMemo)(()=>deriveGroups', 'const nativeGroups=(0,react.useMemo)(()=>deriveGroups'],
     ['expandedGroups,ungroupedSessionIds]);(0,react.useEffect)',
-      'expandedGroups,ungroupedSessionIds]);const groups=extension?.groups(nativeGroups,workspaces,expandedGroups,rowState.archivedFilter)??nativeGroups;(0,react.useEffect)'],
+      'expandedGroups,ungroupedSessionIds]);const groups=extension?.groups(nativeGroups,workspaces,expandedGroups,rowState.archivedFilter,extension.orderBy)??nativeGroups;(0,react.useEffect)'],
     ['requiredWatermark(group.sessions,current,', 'requiredWatermark(group.sessions,current??extension?.activeId,'],
     ['group.sessions,sessionWatermarks[group.key]??SESSION_WATERMARK_BASE).rows;',
       'group.sessions,sessionWatermarks[group.key]??SESSION_WATERMARK_BASE).rows.filter(node=>!node.directChat);'],

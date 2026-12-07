@@ -23,7 +23,9 @@ import {
   accountChoiceLabel, applyEvent, attachmentIssue, buildElicitationContent, dshDraftSelection, composerAccount, configGroups, createSession, elicitationQuestions, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
   hasDraggedFiles, markdownFileReference, normalizeMarkdownFileUrls, openEvents, permissionId,
   projectActivity, pendingSteerText, promptDelivery, resolvePreviewChoice, sessionAction,
+  clearDirectHandoff, stripClientHandoffEnvelope,
 } from './chat-state.mjs'
+import { AgentSwitchControl, HandoffHistorySection, HandoffOriginBadge } from './HandoffModal.jsx'
 import { connectionGroup, connectionOrder, orderedChoices } from './connection-menu.mjs'
 import { createWorktreePrompt } from './worktree-prompt.mjs'
 import { avoidComposerOverlap } from './eva-composer-layout.mjs'
@@ -108,7 +110,7 @@ function readSavedRightbarWidth() {
 
 const noopRightbarLayout = { openRightbar() {}, closeRightbar() {} }
 
-export function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
+export function DirectChat({ bloomSwitcher, navigation, startNative, instantHandoff, renderFactorySlot, useContextMenu, workspaceSource, engineSource, diffController, renderRightbar, performanceSettings, submissionSettings, queueDock, questionComposer, statusStore, nativeFailures, nativeSessions, useSessions, useSessionStatus, useWorkspaces, usePanelInfo, openDirect, openNative, t }) {
   const BloomSwitcher = useSyncExternalStore(bloomSwitcher.subscribe, bloomSwitcher.getSnapshot)
   const target = useSyncExternalStore(navigation.subscribe, navigation.getSnapshot)
   const { engines, status: engineStatus } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
@@ -220,16 +222,14 @@ export function DirectChat({ bloomSwitcher, navigation, startNative, renderFacto
       </Button>}
       <span className="dchat-title-text" title={current?.title}>{current?.title || t('panel')}</span>
       {current && (() => {
-        const engInfo = engines.find(item => item.id === current.engine)
-        const engStatus = engInfo?.status
-        return <span className="dchat-engine-label" title={current.cwd}>
-          <EngineLogo engine={current.engine} size={14} />{engineLabel(engines, current.engine)}
-          {engStatus?.version && <span className="dchat-engine-version">v{engStatus.version}</span>}
-          {engStatus?.updateAvailable && <span className="dchat-engine-pill" data-tone="update">
-            {t('engine.updateAvailable', { version: engStatus.latestVersion })}
-          </span>}
+        const engStatus = engines.find(item => item.id === current.engine)?.status
+        if (!engStatus?.updateAvailable) return null
+        return <span className="dchat-engine-pill" data-tone="update">
+          {t('engine.updateAvailable', { version: engStatus.latestVersion })}
         </span>
       })()}
+      {current?.handoffFrom && <HandoffOriginBadge handoffFrom={current.handoffFrom} handoffContext={current.handoffContext} engines={engines}
+        openDirect={openDirect} openNative={openNative} t={t} />}
       <SubagentCatalog key={target.id} summary={currentAgents} openChild={id => {
         parent.current = current
         navigation.open(id)
@@ -263,7 +263,7 @@ export function DirectChat({ bloomSwitcher, navigation, startNative, renderFacto
         }} />
       <div ref={setColumn} className={conversationLayout.body} data-conversation-region="chat" data-conversation-content="">
         <div className={conversationLayout.scrollBody + ' dchat-scroll-body'}>
-          <SessionPane key={target.key ?? target.id ?? target.engine} target={target} navigation={navigation} startNative={startNative} performanceSettings={performanceSettings} submissionSettings={submissionSettings}
+          <SessionPane key={target.key ?? target.id ?? target.engine} target={target} navigation={navigation} startNative={startNative} instantHandoff={instantHandoff} openDirect={openDirect} openNative={openNative} performanceSettings={performanceSettings} submissionSettings={submissionSettings}
             engine={engine} engines={engines} engineStatus={engineStatus} engineSource={engineSource} reloadEngines={engineSource.refresh} diffController={diffController} canAutoOpenPlan={canShowSplit}
             queueDock={queueDock} questionComposer={questionComposer} onAgentSummary={setAgentSummary} onRuntimeSummary={setRuntimeSummary} onSession={setMetadata}
             renderFactorySlot={renderFactorySlot} workspaceSource={workspaceSource} t={t} />
@@ -380,8 +380,13 @@ function NativePreviewMessage({ message, t }) {
   </article>
 }
 
-function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSummary, target, navigation, startNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, canAutoOpenPlan = false, t }) {
+function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSummary, target, navigation, startNative, instantHandoff, openDirect, openNative, performanceSettings, submissionSettings = defaultSubmissionSettings, onSession, renderFactorySlot, workspaceSource, engine, engines, engineStatus, engineSource, reloadEngines, diffController, canAutoOpenPlan = false, t }) {
   const blank = !target.id
+  const instantState = useSyncExternalStore(
+    instantHandoff?.subscribe ?? defaultSubmissionSettings.subscribe,
+    instantHandoff?.getSnapshot ?? (() => ({ busy: false, sourceKey: '', summarizing: false })),
+    instantHandoff?.getSnapshot ?? (() => ({ busy: false, sourceKey: '', summarizing: false })),
+  )
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const cwd = target.cwd ?? ''
   const [draftProfiles, setDraftProfiles] = useState(() => {
@@ -465,6 +470,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const inputRegion = useRef(null)
   useLayoutEffect(() => avoidComposerOverlap(inputRegion.current), [])
   const input = useRef(null)
+  useLayoutEffect(() => {
+    const el = input.current
+    if (!el || globalThis.CSS?.supports?.('field-sizing', 'content')) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [draft, blank])
   const fileInput = useRef(null)
   const reviewInput = useRef(null)
   const focusReviewInput = useRef(false)
@@ -529,8 +540,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       try {
         const event = JSON.parse(data)
         if (event.type === 'snapshot') {
-          const { engine, cwd, title, parentId } = event.data
-          onSession({ id, engine, cwd, title, parentId })
+          const { engine, cwd, title, parentId, handoffFrom, handoffContext } = event.data
+          onSession({ id, engine, cwd, title, parentId, handoffFrom, handoffContext })
           setStream({ id, phase: 'ready' })
           setInvalidEvent(false)
         }
@@ -1057,7 +1068,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
 
   return <>
     <div className="dchat-transcript-area" hidden={blank}
-      data-has-content={!blank && Boolean(allMessages.length || waitingText || hasLiveActivity || busy) || undefined}>
+      data-has-content={!blank && Boolean(allMessages.length || session?.handoffContext || session?.handoffFrom || waitingText || hasLiveActivity || busy) || undefined}>
       {!blank && turnItems.length >= 2 && <TurnNavigator items={turnItems} activeTurn={resolvedActiveTurn}
         busyTurn={null} onNavigate={jumpToTurn} t={t} />}
       <div className="dchat-transcript" data-conversation-scroll="" ref={transcript} tabIndex={0} aria-label={t('transcript')} onScroll={event => {
@@ -1092,6 +1103,21 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       }}>
         <MarkdownDelegateProvider openFile={openMarkdownFile} openExternalLink={openMarkdownExternalLink}><div ref={transcriptContent} className="dchat-transcript-content">
           {session?.historyNotice && <p className="dchat-history-notice" role="status">{session.historyNotice}</p>}
+          {!blank && (session?.handoffContext || session?.handoffFrom) && (
+            <HandoffHistorySection
+              handoffId={session.handoffFrom?.id || session.handoffContext?.id}
+              handoffContext={session.handoffContext}
+              handoffFrom={session.handoffFrom}
+              pendingPrompt={session.pendingHandoff?.prompt}
+              pending={Boolean(session.pendingHandoff)}
+              onClearPending={session.pendingHandoff ? () => clearDirectHandoff(id) : undefined}
+              targetEngine={session.engine || currentEngine}
+              engines={engines}
+              openDirect={openDirect}
+              openNative={openNative}
+              t={t}
+            />
+          )}
           {visibleMessages.map((message, index) => {
             const i = hiddenMessageCount + index
             const isLastAssistant = message.role === 'assistant' && i === allMessages.length - 1
@@ -1124,7 +1150,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   <AgyArtifactCards artifacts={agyPlacement.byMessage.get(i)} onOpen={file => openFile(file.path)} t={t} />
                 )}
               </> : <MessageBubble>
-                <UserMessage text={message.text} structuredReply={Boolean(currentCapabilities?.structuredUserReply)} />
+                <UserMessage text={stripClientHandoffEnvelope(message.text)} structuredReply={Boolean(currentCapabilities?.structuredUserReply)} />
                 {message.attachments?.length > 0 && <Attachments items={message.attachments} t={t}
                   open={diffController && (item => diffController.openFile(id, { path: item.name, attachmentId: item.previewId }))} />}
               </MessageBubble>}
@@ -1151,7 +1177,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         <IconChevronDownOutlineRegular />
       </button>
     </div>}
-    <div ref={inputRegion} className={[conversationLayout.composerStack, !blank && conversationLayout.composerSeat, 'dchat-input-region'].filter(Boolean).join(' ')}
+    <div ref={inputRegion} className={[conversationLayout.composerStack, !blank && conversationLayout.composerSeat, blank && inputLayout.hero, 'dchat-input-region'].filter(Boolean).join(' ')}
       data-conversation-region="composer" data-composer-seat={blank ? undefined : ''} data-centered={blank || undefined}>
       {blank && <>
         <div className="dchat-engine-hero">
@@ -1176,7 +1202,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
             navigation.start(engine, path)
           }} disabled={Boolean(pending)} t={t}
             renderFactorySlot={renderFactorySlot} workspaceSource={workspaceSource} />}
-          <EngineDropdown selected={engine} engines={engines} status={engineStatus} reload={reloadEngines}
+          {!engine && <EngineDropdown selected={engine} engines={engines} status={engineStatus} reload={reloadEngines}
             disabled={Boolean(pending)} onSelect={async next => {
               if (next && next === engine) return
               if (next === null) {
@@ -1212,7 +1238,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 }
                 navigation.start(next, cwd)
               }
-            }} t={t} />
+            }} t={t} />}
           {engine && gitInfo?.isGit && <div className="dchat-worktree-slot">
             <WorktreeToggle
               gitInfo={gitInfo}
@@ -1371,54 +1397,56 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
             </button>
           </span>
         </div>}
-        <div className="dchat-composer-input-wrap">
-          <textarea data-composer-input className={inputLayout.input} ref={input} value={draft} {...commandPicker.inputProps} aria-label={t('message')}
-            rows={blank ? 2 : 1} readOnly={pending === 'prompt'} onBlur={event => {
-            historyIndexRef.current = null
-            commandPicker.inputProps.onBlur?.(event)
-          }} onPaste={event => {
-            if (!capabilities.image && !dshProvider) return
-            const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
-            stage(files)
-          }} onKeyDown={event => {
-            if (commandPicker.handleInputKey(event)) {
+        <div className={inputLayout.scroll + ' dchat-composer-scroll'}>
+          <div className={inputLayout.grow + ' dchat-composer-input-wrap'}>
+            <textarea data-composer-input className={inputLayout.input} ref={input} value={draft} {...commandPicker.inputProps} aria-label={t('message')}
+              rows={blank ? 2 : 1} readOnly={pending === 'prompt'} onBlur={event => {
               historyIndexRef.current = null
-              return
-            }
-            const step = stepInputHistory({
-              history: inputHistory,
-              index: historyIndexRef.current,
-              draft,
-              key: event.key,
-              shiftKey: event.shiftKey,
-              ctrlKey: event.ctrlKey,
-              altKey: event.altKey,
-              metaKey: event.metaKey,
-              disabled: readOnly || pending === 'prompt' || Boolean(stagedCommand),
-            })
-            historyIndexRef.current = step.nextIndex
-            if (step.handled) {
-              event.preventDefault()
-              if (step.nextText !== draft) commandPicker.stageText(step.nextText)
-              return
-            }
-            if (event.key === 'Backspace' && stagedCommand && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0) {
-              event.preventDefault()
-              setStagedCommand(null)
-              return
-            }
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              if (canSteerQueue && (event.ctrlKey || event.metaKey)) void perform('queue', {action:'steer-all'})
-              else void send(deliveryFor(event.ctrlKey || event.metaKey))
-            }
-          }} />
-          {!draft && <span className={inputLayout.placeholder + ' dchat-composer-placeholder'} aria-hidden="true">
-            {canSteerQueue ? queueDock.t('placeholder.steerQueue') : t(blank ? 'message.hero' : 'message')}
-          </span>}
+              commandPicker.inputProps.onBlur?.(event)
+            }} onPaste={event => {
+              if (!capabilities.image && !dshProvider) return
+              const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
+              stage(files)
+            }} onKeyDown={event => {
+              if (commandPicker.handleInputKey(event)) {
+                historyIndexRef.current = null
+                return
+              }
+              const step = stepInputHistory({
+                history: inputHistory,
+                index: historyIndexRef.current,
+                draft,
+                key: event.key,
+                shiftKey: event.shiftKey,
+                ctrlKey: event.ctrlKey,
+                altKey: event.altKey,
+                metaKey: event.metaKey,
+                disabled: readOnly || pending === 'prompt' || Boolean(stagedCommand),
+              })
+              historyIndexRef.current = step.nextIndex
+              if (step.handled) {
+                event.preventDefault()
+                if (step.nextText !== draft) commandPicker.stageText(step.nextText)
+                return
+              }
+              if (event.key === 'Backspace' && stagedCommand && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0) {
+                event.preventDefault()
+                setStagedCommand(null)
+                return
+              }
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                if (canSteerQueue && (event.ctrlKey || event.metaKey)) void perform('queue', {action:'steer-all'})
+                else void send(deliveryFor(event.ctrlKey || event.metaKey))
+              }
+            }} />
+            {!draft && <span className={inputLayout.placeholder + ' dchat-composer-placeholder'} aria-hidden="true">
+              {canSteerQueue ? queueDock.t('placeholder.steerQueue') : t(blank ? 'message.hero' : 'message')}
+            </span>}
+          </div>
         </div>
         <div className={inputLayout.row + ' dchat-composer-bar'}>
-          <div className="dchat-composer-tools">
+          <div className={inputLayout.tools + ' dchat-composer-tools'}>
             <input type="file" hidden multiple ref={fileInput} onChange={event => {
               stage(Array.from(event.target.files))
               event.target.value = ''
@@ -1430,7 +1458,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               <IconSlidersTwoOutlineRegular size={18} />
             </button>}
           </div>
-          <div id={optionsRowId} className="dchat-composer-options" data-expanded={mobileOptionsOpen || undefined}>
+          <div id={optionsRowId} className={inputLayout.modes + ' dchat-composer-options'} data-expanded={mobileOptionsOpen || undefined}>
             {otherOptions.map(option => <ConfigMenu nativeComposerHooks={nativeComposerHooks} key={option.id} option={option} change={changeConfig}
               open={option.category === 'mode' ? modeMenuOpen : undefined}
               onOpenChange={option.category === 'mode' ? setModeMenuOpen : undefined}
@@ -1441,6 +1469,49 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               manage={() => setAccountSettingsOpen(true)} t={t} />}
           </div>
           <div className={inputLayout.trailing + ' dchat-composer-trailing'}>
+            {currentEngine && (
+              <AgentSwitchControl
+                currentEngine={currentEngine}
+                engines={engines}
+                hasMessages={!blank && Boolean((session?.messages?.length ?? 0) > 0 || session?.pendingHandoff || session?.handoffContext)}
+                disabled={Boolean(pending) || busy}
+                switching={Boolean(instantState.busy && instantState.sourceKey === `${currentEngine}:${id}`)}
+                summarizing={Boolean(instantState.summarizing)}
+                onSelectTarget={async (next, opts) => {
+                  const hasHandoffSource = !blank && Boolean((session?.messages?.length ?? 0) > 0 || session?.pendingHandoff || session?.handoffContext)
+                  if (hasHandoffSource && instantHandoff) {
+                    void instantHandoff.run({
+                      sourceEngine: currentEngine,
+                      sourceSessionId: id,
+                      sourceTitle: session?.title,
+                      cwd: session?.cwd || cwd,
+                      targetEngine: next,
+                      summarize: Boolean(opts?.summarize),
+                    })
+                    return
+                  }
+                  if (next === 'native') {
+                    const targetCwd = session?.cwd || cwd
+                    const workspace = workspaceSource.getSnapshot().items.find(item => sameCwd(item.path, targetCwd))
+                    const effectiveDraft = stagedCommand
+                      ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ''}`
+                      : draft
+                    navigation.selectNative()
+                    try {
+                      if (await startNative(workspace?.workspaceId, targetCwd, effectiveDraft)) {
+                        composer.clearText()
+                        setStagedCommand(null)
+                      }
+                    } catch (err) {
+                      setError(err?.message || t('request.failed'))
+                    }
+                    return
+                  }
+                  navigation.switchEngine(next, session?.cwd || cwd)
+                }}
+                t={t}
+              />
+            )}
             {model || effort ? <ModelConfigMenu titleModel={titleModel} engine={currentEngine} dshProvider={dshProvider}
               nativeComposerHooks={nativeComposerHooks} model={model} effort={effort} commands={teamCommands}
               chooseCommand={commandPicker.stageNative} change={changeModel} triggerRef={modelTriggerRef}
@@ -1454,7 +1525,11 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 : <span className="dchat-status" role="status"><StateDot state="ongoing" />{t('connecting')}</span>)}
             {promptBusy && <button type="button" className={inputLayout.primary + ' dchat-send'} data-secondary={hasDraft || undefined}
               title={t('stop.current')} aria-label={t('stop.current')}
-              disabled={!ready || Boolean(pending)} onClick={() => perform('cancel')}>{IconStopFillRegular ? <IconStopFillRegular size={16} /> : <span aria-hidden="true">■</span>}</button>}
+              disabled={!ready || Boolean(pending)} onClick={() => perform('cancel')}>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
+              </svg>
+            </button>}
             {(!promptBusy || hasDraft) && <>
               {canSteerDraft && <Menu open={deliveryMenuOpen && canSendPrompt} portal side="top" align="end"
                 onClose={() => setDeliveryMenuOpen(false)} items={['queue','steer'].map(id => ({ id, label: t(`send.${id}`) }))}
@@ -1463,8 +1538,18 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   disabled={!canSendPrompt} onClick={() => setDeliveryMenuOpen(open => !open)}>
                   <IconChevronDownOutlineRegular size={14} />
                 </Button>} />}
-              <button type="submit" className={inputLayout.primary + ' dchat-send'} title={sendLabel} aria-label={sendLabel} disabled={!canSendPrompt}>
-                {pending === 'prompt' ? <StateDot state="ongoing" /> : <IconSendOutlineRegular size={18} />}
+              <button type="submit" className={inputLayout.primary + ' dchat-send'} title={sendLabel} aria-label={sendLabel}
+                aria-busy={pending === 'prompt'} data-sending={pending === 'prompt' ? '' : undefined} disabled={!canSendPrompt}>
+                {pending === 'prompt' ? (
+                  <svg className={inputLayout.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
+                    <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                    <path d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z" fill="currentColor" />
+                  </svg>
+                )}
               </button>
             </>}
           </div>

@@ -54,6 +54,8 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
   await copyFile(new URL('../server/workspace-file.mjs',import.meta.url), join(dir,'server','workspace-file.mjs'))
   await copyFile(new URL('../server/agy-session-history.mjs',import.meta.url),join(dir,'server','agy-session-history.mjs'))
   await copyFile(new URL('../server/tool-activity.mjs',import.meta.url), join(dir,'server','tool-activity.mjs'))
+  await copyFile(new URL('../server/handoff.mjs',import.meta.url), join(dir,'server','handoff.mjs'))
+  await copyFile(new URL('../server/handoff-summary.mjs',import.meta.url), join(dir,'server','handoff-summary.mjs'))
   await writeFile(join(dir,'registry.mjs'), `
     import {startAgy} from './server/agy.mjs'
     import {parseCodexCommand} from './server/codex-commands.mjs'

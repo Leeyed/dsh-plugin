@@ -95,12 +95,14 @@ export function sidebarAgentRows(byCwd, agent) {
 
 export function mergeSidebarRows(nativeRows, externalRows) {
   if (!externalRows.length) return nativeRows
+  const blanks = []
   const pinned = []
   const external = []
   for (const row of externalRows) {
-    const node = { id: `direct-chat:session:${row.id}`, directChat: row, updatedAt: time(row),
-      archived: Boolean(row.archived), pinned: Boolean(row.pinned && !row.archived) }
-    if (node.pinned) pinned.push(node)
+    const node = { id: row.blank ? `direct-chat:draft:${row.id}` : `direct-chat:session:${row.id}`, directChat: row, updatedAt: time(row),
+      blank: Boolean(row.blank), archived: Boolean(row.archived), pinned: Boolean(row.pinned && !row.archived && !row.blank) }
+    if (node.blank) blanks.push(node)
+    else if (node.pinned) pinned.push(node)
     else external.push(node)
   }
   pinned.sort((a, b) => sidebarTime(b.directChat.pinnedAt) - sidebarTime(a.directChat.pinnedAt) || b.updatedAt - a.updatedAt)
@@ -110,7 +112,7 @@ export function mergeSidebarRows(nativeRows, externalRows) {
   // follow those entries, and the remaining rows share the recency list.
   const regular = nativeRows.findIndex(row => !row.blank && !row.pinned)
   const offset = regular < 0 ? nativeRows.length : regular
-  const combined = nativeRows.slice(0, offset).concat(pinned)
+  const combined = blanks.concat(nativeRows.slice(0, offset), pinned)
   let nextExternal = 0
   for (const row of nativeRows.slice(offset)) {
     while (nextExternal < external.length && external[nextExternal].updatedAt > time(row)) {
@@ -171,7 +173,7 @@ export function paintSidebarGroup(group, failures, directStates, failureLabel) {
   return liveState ? { ...group, liveState } : group
 }
 
-export function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExpansion, byCwd, filter, defaultName, directPanelActive = false, orderBy = 'manual') {
+export function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExpansion, byCwd, filter, defaultName, directPanelActive = false, orderBy = 'manual', directDraft = null) {
   if (directPanelActive) {
     nativeGroups = nativeGroups.map(group => {
       const sessions = hideNativeDraft(group.sessions, true)
@@ -180,15 +182,22 @@ export function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, e
         sessionCount: typeof group.sessionCount === 'number' ? group.sessionCount - hidden : undefined } : group
     })
   }
-  if (!byCwd.size && orderBy !== 'updated') return nativeGroups
+  const activeDraft = directPanelActive && directDraft?.engine && directDraft?.cwd && filter !== 'only'
+    ? { id: directDraft.key || 'draft', engine: directDraft.engine, cwd: directDraft.cwd, title: directDraft.title || '', blank: true, updatedAt: 0 }
+    : null
+  const draftCwdKey = activeDraft ? normalizeCwdKey(activeDraft.cwd) : ''
+  if (!byCwd.size && !activeDraft && orderBy !== 'updated') return nativeGroups
   const nativeById = new Map(nativeGroups.map(group => [group.workspaceId, group]))
   const expanded = new Set(expandedGroups)
   const registered = new Set(workspaces.map(workspace => normalizeCwdKey(workspace.path)))
   const groups = []
   for (const workspace of workspaces) {
+    const wsCwdKey = normalizeCwdKey(workspace.path)
     const rows = sidebarRowsForCwd(byCwd, workspace.path).filter(row => sidebarRowVisible(row, filter))
+    const hasDraft = Boolean(activeDraft && draftCwdKey === wsCwdKey)
+    const effectiveRows = hasDraft ? [activeDraft, ...rows] : rows
     const native = nativeById.get(workspace.workspaceId)
-    if (!native && !rows.length) continue
+    if (!native && !effectiveRows.length) continue
     const group = native ?? {
       key: workspace.workspaceId,
       workspaceId: workspace.workspaceId,
@@ -198,24 +207,41 @@ export function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, e
       expanded: expanded.has(workspace.workspaceId),
       sessions: [],
     }
-    if (!rows.length) groups.push(group)
-    else groups.push({ ...group, latestSessionUpdate: rows.reduce((latest, row) => Math.max(latest, time(row)), group.latestSessionUpdate || 0), sessions: group.expanded ? mergeSidebarRows(group.sessions, rows) : group.sessions })
+    const nativeLatest = group.latestSessionUpdate || (group.sessions ?? []).reduce((latest, row) => row.blank ? latest : Math.max(latest, time(row)), 0)
+    if (!effectiveRows.length) groups.push(nativeLatest && !group.latestSessionUpdate ? { ...group, latestSessionUpdate: nativeLatest } : group)
+    else groups.push({
+      ...group,
+      ...(hasDraft ? { containsCurrent: true } : {}),
+      latestSessionUpdate: rows.reduce((latest, row) => Math.max(latest, time(row)), nativeLatest),
+      sessions: group.expanded ? mergeSidebarRows(group.sessions, effectiveRows) : group.sessions,
+    })
   }
-  groups.push(...nativeGroups.filter(group => group.workspaceId === undefined))
-  for (const [cwdKey, items] of byCwd) {
+  groups.push(...nativeGroups.filter(group => group.workspaceId === undefined).map(group => {
+    if (group.latestSessionUpdate) return group
+    const latest = (group.sessions ?? []).reduce((max, row) => row.blank ? max : Math.max(max, time(row)), 0)
+    return latest ? { ...group, latestSessionUpdate: latest } : group
+  }))
+  const virtualCwds = new Map(byCwd)
+  if (activeDraft && draftCwdKey && !registered.has(draftCwdKey) && !virtualCwds.has(draftCwdKey)) {
+    virtualCwds.set(draftCwdKey, [])
+  }
+  for (const [cwdKey, items] of virtualCwds) {
     if (registered.has(cwdKey)) continue
     const rows = items.filter(row => sidebarRowVisible(row, filter))
-    if (!rows.length) continue
-    const cwd = displayCwd(rows, cwdKey)
+    const hasDraft = Boolean(activeDraft && draftCwdKey === cwdKey)
+    const effectiveRows = hasDraft ? [activeDraft, ...rows] : rows
+    if (!effectiveRows.length) continue
+    const cwd = displayCwd(effectiveRows, cwdKey)
     const key = virtualGroupKey(cwdKey)
-    const expanded = extraExpansion.has(key)
+    const isExpanded = extraExpansion.has(key) || hasDraft
     const created = rows.map(row => sidebarTime(row.createdAt)).filter(Boolean)
     groups.push({
       key, directCwd: cwd, cwd: cwd || undefined,
       label: cwd.split(/[/\\]/).filter(Boolean).at(-1) || cwd || defaultName,
       createdAt: created.length ? Math.min(...created) : undefined,
       latestSessionUpdate: rows.reduce((latest, row) => Math.max(latest, time(row)), 0),
-      expanded, sessions: expanded ? mergeSidebarRows([], rows) : [],
+      ...(hasDraft ? { containsCurrent: true } : {}),
+      expanded: isExpanded, sessions: isExpanded ? mergeSidebarRows([], effectiveRows) : [],
     })
   }
   if (orderBy === 'updated') groups.sort((a, b) => (b.latestSessionUpdate || 0) - (a.latestSessionUpdate || 0))

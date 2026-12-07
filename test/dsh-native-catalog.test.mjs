@@ -122,11 +122,30 @@ test('missing catalog facts, keyless routes and provider-specific transports sta
     [{apiKeyEnv:'FIXTURE_PI_KEY'},{declaresApiKey:false}],
     [{apiKeyEnv:'FIXTURE_PI_KEY'},{providerId:'github-copilot'}],
     [{apiKeyEnv:'FIXTURE_PI_KEY'},{providerId:'cloudflare-ai-gateway'}],
-    [{apiKeyEnv:'FIXTURE_PI_KEY'},{providerId:'opencode'}],
   ]) {
     const ctx = await catalogContext(t,profile,options)
     const routes = configuredDshNativeRoutes(ctx)
     assert.equal(nativeDshRoute(routes,'claude',options.providerId ?? provider,'messages'),undefined)
     assert.equal(nativeDshRoute(routes,'codex',options.providerId ?? provider,'responses'),undefined)
+  }
+})
+
+test('opencode and opencode-go derive cross-protocol gateway endpoints with session header and forbidden fallback', async t => {
+  for (const gateway of ['opencode', 'opencode-go']) {
+    const ctx = await catalogContext(t,{apiKeyEnv:'FIXTURE_PI_KEY'},{providerId:gateway})
+    const routes = configuredDshNativeRoutes(ctx)
+    const claudeOnResponsesModel = nativeDshRoute(routes,'claude',gateway,'responses')
+    assert.equal(claudeOnResponsesModel?.baseURL,'https://messages.example/native')
+    assert.equal(claudeOnResponsesModel?.protocol,'anthropic-messages')
+    assert.equal(claudeOnResponsesModel?.sessionHeader,'x-opencode-session')
+    assert.equal(claudeOnResponsesModel?.fallbackOnForbidden,true)
+    assert.equal(claudeOnResponsesModel?.lazyFallback,true)
+
+    const codexOnMessagesModel = nativeDshRoute(routes,'codex',gateway,'messages')
+    assert.equal(codexOnMessagesModel?.baseURL,'https://responses.example/v2')
+    assert.equal(codexOnMessagesModel?.protocol,'openai-responses')
+    assert.equal(codexOnMessagesModel?.sessionHeader,'x-opencode-session')
+    assert.equal(codexOnMessagesModel?.fallbackOnForbidden,true)
+    assert.equal(codexOnMessagesModel?.lazyFallback,true)
   }
 })
