@@ -151,7 +151,11 @@ export function apply(ctx) {
       try { return ctx.modules?.manifest?.modules ?? ctx.get?.('modules')?.manifest?.modules } catch { return undefined }
     },
   }
-  const startNative = (workspaceId, cwd, draft) => startNativeFromDirect(ctx, workspaceId, cwd, draft)
+  const clearPending = async sessionId => {
+    await clearNativeHandoff(sessionId)
+    statusStore.setNativePending(sessionId, null)
+  }
+  const startNative = (workspaceId, cwd, draft) => startNativeFromDirect(ctx, workspaceId, cwd, draft, clearPending)
   const openNativeBlank = (workspaceId, cwd, onBeforeOpen) => openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen)
   const openNative = id => { try { ctx.uiWorkspace.openSession(id) } catch {} }
   const startDirect = (engine, cwd) => {
@@ -365,14 +369,11 @@ export function apply(ctx) {
         registerWorkspace: path => ctx.workspaces.create({ path }),
         uiWorkspace: ctx.uiWorkspace, sessionsApi, workspacesApi: ctx.workspaces, remoteAccess,
         directT: t,
-        startSession: async (workspaceId, options) => {
-          const result = await ctx.uiWorkspace.startSession(workspaceId, options)
-          const sid = (typeof result === 'string' ? result : undefined) ?? ctx.get?.('uiSession')?.adapter?.current?.getSnapshot?.()?.key
-          if (sid && statusStore.getSnapshot().nativeHandoffs?.pending?.[sid]) {
-            statusStore.setNativePending(sid, null)
-            void clearNativeHandoff(sid).catch(() => {})
+        startSession: (workspaceId, options) => {
+          if (!workspaceId || options?.agentPreset || options?.prompt !== undefined || options?.clearPreviousDraft || options?.whenDraftExists) {
+            return ctx.uiWorkspace.startSession(workspaceId, options)
           }
-          return result
+          void startNative(workspaceId).catch(error => console.warn('Could not start native session:', error))
         },
         open: sessionId => ctx.uiWorkspace.openSession(sessionId),
         searchSessions: async (query, signal) => {

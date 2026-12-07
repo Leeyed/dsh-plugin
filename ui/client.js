@@ -27245,7 +27245,7 @@ function startDirectFromNative(ctx, navigation, engine, cwd) {
     nativeInput?.setDraft?.("");
   }
 }
-async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen) {
+async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen, prepare) {
   if (!workspaceId && cwd) {
     const existing = ctx.workspaces?.list?.getSnapshot?.()?.items?.find((item) => sameCwd(item.path, cwd));
     if (existing?.workspaceId) {
@@ -27256,6 +27256,15 @@ async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen) {
       if (navigationSignal.aborted) return void 0;
     }
   }
+  if (workspaceId && prepare) {
+    const navigation = ctx.layout.beginNavigation();
+    const sessionId = await ctx.uiWorkspace.connectWorkspace(workspaceId);
+    if (navigation.aborted) return void 0;
+    await prepare(sessionId);
+    if (navigation.aborted) return void 0;
+    ctx.uiWorkspace.openSession(sessionId);
+    return sessionId;
+  }
   let capturedSessionId;
   if (workspaceId) {
     await ctx.uiWorkspace.openWorkspace(workspaceId, (sessionId) => {
@@ -27265,15 +27274,11 @@ async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen) {
   } else {
     ctx.uiWorkspace.startSession();
   }
-  const resolved = capturedSessionId ?? ctx.get("uiSession")?.adapter.current.getSnapshot()?.key;
-  if (!capturedSessionId && resolved) onBeforeOpen?.(resolved);
-  return resolved;
+  return capturedSessionId;
 }
-async function startNativeFromDirect(ctx, workspaceId, cwd, draft) {
-  const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd);
+async function startNativeFromDirect(ctx, workspaceId, cwd, draft, clearPending) {
+  const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd, void 0, clearPending);
   if (!sessionId) return false;
-  void clearNativeHandoff(sessionId).catch(() => {
-  });
   if (!draft) return false;
   const scope = ctx.get("sessions")?.scope(sessionId);
   const nativeInput = scope && ctx.get("conversation")?.input.for(scope);
@@ -33221,7 +33226,11 @@ function apply(ctx) {
       }
     }
   };
-  const startNative = (workspaceId, cwd, draft) => startNativeFromDirect(ctx, workspaceId, cwd, draft);
+  const clearPending = async (sessionId) => {
+    await clearNativeHandoff(sessionId);
+    statusStore.setNativePending(sessionId, null);
+  };
+  const startNative = (workspaceId, cwd, draft) => startNativeFromDirect(ctx, workspaceId, cwd, draft, clearPending);
   const openNativeBlank = (workspaceId, cwd, onBeforeOpen) => openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen);
   const openNative = (id) => {
     try {
@@ -33532,15 +33541,11 @@ function apply(ctx) {
         workspacesApi: ctx.workspaces,
         remoteAccess,
         directT: t,
-        startSession: async (workspaceId, options) => {
-          const result = await ctx.uiWorkspace.startSession(workspaceId, options);
-          const sid = (typeof result === "string" ? result : void 0) ?? ctx.get?.("uiSession")?.adapter?.current?.getSnapshot?.()?.key;
-          if (sid && statusStore.getSnapshot().nativeHandoffs?.pending?.[sid]) {
-            statusStore.setNativePending(sid, null);
-            void clearNativeHandoff(sid).catch(() => {
-            });
+        startSession: (workspaceId, options) => {
+          if (!workspaceId || options?.agentPreset || options?.prompt !== void 0 || options?.clearPreviousDraft || options?.whenDraftExists) {
+            return ctx.uiWorkspace.startSession(workspaceId, options);
           }
-          return result;
+          void startNative(workspaceId).catch((error) => console.warn("Could not start native session:", error));
         },
         open: (sessionId) => ctx.uiWorkspace.openSession(sessionId),
         searchSessions: async (query, signal) => {

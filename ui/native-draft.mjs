@@ -1,5 +1,4 @@
 import { sameCwd } from './sidebar-history.mjs'
-import { clearNativeHandoff } from './chat-state.mjs'
 
 export function startDirectFromNative(ctx, navigation, engine, cwd) {
   const sessionId = ctx.get('uiSession')?.adapter.current.getSnapshot()?.key
@@ -19,7 +18,7 @@ export function startDirectFromNative(ctx, navigation, engine, cwd) {
   }
 }
 
-export async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen) {
+export async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen, prepare) {
   if (!workspaceId && cwd) {
     const existing = ctx.workspaces?.list?.getSnapshot?.()?.items?.find(item => sameCwd(item.path, cwd))
     if (existing?.workspaceId) {
@@ -30,6 +29,15 @@ export async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen
       if (navigationSignal.aborted) return undefined
     }
   }
+  if (workspaceId && prepare) {
+    const navigation = ctx.layout.beginNavigation()
+    const sessionId = await ctx.uiWorkspace.connectWorkspace(workspaceId)
+    if (navigation.aborted) return undefined
+    await prepare(sessionId)
+    if (navigation.aborted) return undefined
+    ctx.uiWorkspace.openSession(sessionId)
+    return sessionId
+  }
   let capturedSessionId
   if (workspaceId) {
     await ctx.uiWorkspace.openWorkspace(workspaceId, sessionId => {
@@ -39,15 +47,12 @@ export async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen
   } else {
     ctx.uiWorkspace.startSession()
   }
-  const resolved = capturedSessionId ?? ctx.get('uiSession')?.adapter.current.getSnapshot()?.key
-  if (!capturedSessionId && resolved) onBeforeOpen?.(resolved)
-  return resolved
+  return capturedSessionId
 }
 
-export async function startNativeFromDirect(ctx, workspaceId, cwd, draft) {
-  const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd)
+export async function startNativeFromDirect(ctx, workspaceId, cwd, draft, clearPending) {
+  const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd, undefined, clearPending)
   if (!sessionId) return false
-  void clearNativeHandoff(sessionId).catch(() => {})
   if (!draft) return false
   const scope = ctx.get('sessions')?.scope(sessionId)
   const nativeInput = scope && ctx.get('conversation')?.input.for(scope)

@@ -119,7 +119,8 @@ test('startNativeFromDirect opens workspace and transfers direct draft when nati
     layout: { beginNavigation: () => ({ aborted: false }) },
     workspaces: { create: async ({ path }) => ({ workspaceId: `ws:${path}` }) },
     uiWorkspace: {
-      openWorkspace: async id => { openedWorkspace = id },
+      connectWorkspace: async id => { openedWorkspace = id; return 'native-2' },
+      openSession: id => assert.equal(id, 'native-2'),
       startSession: () => { openedWorkspace = 'default' },
     },
     get: key => ({
@@ -136,12 +137,21 @@ test('startNativeFromDirect opens workspace and transfers direct draft when nati
     })[key],
   }
 
-  const transferred = await startNativeFromDirect(ctx, undefined, '/workspace/project', 'draft from codex')
+  const transferred = await startNativeFromDirect(ctx, undefined, '/workspace/project', 'draft from codex', id => assert.equal(id, 'native-2'))
   assert.equal(transferred, true)
   assert.equal(openedWorkspace, 'ws:/workspace/project')
   assert.equal(nativeDraft, 'draft from codex')
 
-  const preserved = await startNativeFromDirect(ctx, 'ws:/workspace/project', '/workspace/project', 'should not overwrite')
+  const preserved = await startNativeFromDirect(ctx, 'ws:/workspace/project', '/workspace/project', 'should not overwrite', id => assert.equal(id, 'native-2'))
   assert.equal(preserved, false)
   assert.equal(nativeDraft, 'draft from codex')
+})
+
+test('cancelled workspace navigation leaves the previously selected handoff alone', async () => {
+  const ctx = {
+    layout: { beginNavigation: () => ({ aborted: true }) },
+    uiWorkspace: { connectWorkspace: async () => 'unused', openSession: () => assert.fail() },
+    get: () => ({ adapter: { current: { getSnapshot: () => ({ key: 'previous' }) } } }),
+  }
+  assert.equal(await startNativeFromDirect(ctx, 'workspace', undefined, '', () => assert.fail()), false)
 })
