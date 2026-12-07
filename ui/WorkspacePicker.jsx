@@ -2,13 +2,14 @@ import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
   IconChevronDownOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { sameCwd } from './sidebar-history.mjs'
 
 export function WorkspacePicker({ value, onChange, disabled, t, renderFactorySlot, workspaceSource }) {
   const [open, setOpen] = useState(false)
   const anchorRef = useRef(null)
   const valueId = useId()
   const { items } = useSyncExternalStore(workspaceSource.subscribe, workspaceSource.getSnapshot, workspaceSource.getSnapshot)
-  const selected = items.find(workspace => workspace.path === value)
+  const selected = items.find(workspace => sameCwd(workspace.path, value))
   const folderName = value?.split(/[/\\]/).filter(Boolean).at(-1) || value
   const Folder = value ? IconFolderOpenRegular : IconFolderCloseRegular
 

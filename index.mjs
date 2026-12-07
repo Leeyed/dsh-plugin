@@ -452,6 +452,28 @@ export function apply(ctx, config = {}) {
       return {archived}
     } finally { archiveChanges.delete(key) }
   }
+  function sameWorkspaceCwd(a, b) {
+    const norm = raw => {
+      if (typeof raw !== 'string') return ''
+      let value = raw.trim()
+      if (!value) return ''
+      if (value.startsWith('\\\\?\\UNC\\') || value.startsWith('//?/UNC/')) value = '\\\\' + value.slice(8)
+      else if (value.startsWith('\\\\?\\') || value.startsWith('//?/')) value = value.slice(4)
+      const isWinDrive = /^[A-Za-z]:(?:[\\/]|$)/.test(value)
+      const isWinUnc = /^\\\\[^\\]/.test(value)
+      if (isWinDrive || isWinUnc) {
+        value = value.replace(/\//g, '\\')
+        value = isWinUnc ? '\\\\' + value.slice(2).replace(/\\+/g, '\\') : value.replace(/\\+/g, '\\')
+        if (value.length > 3 && value.endsWith('\\')) value = value.replace(/\\+$/, '')
+        if (/^[A-Za-z]:$/.test(value)) value += '\\'
+        return value.toLowerCase()
+      }
+      value = value.replace(/\/+/g, '/')
+      if (value.length > 1 && value.endsWith('/')) value = value.replace(/\/+$/, '')
+      return value
+    }
+    return norm(a) === norm(b)
+  }
   async function archiveWorkspace(cwd) {
     const native = await catalog.list()
     const cached = [...sessions.values()].map(s => s.record)
@@ -465,7 +487,7 @@ export function apply(ctx, config = {}) {
       if (!engines.has(r.engine) || deleted.has(r.id) || deleted.has(key)) continue
       const indexed = indexedRecord(r,native)
       if (isChild(r, indexed)) continue
-      if ((r.cwd || '') !== cwd) continue
+      if (!sameWorkspaceCwd(r.cwd, cwd)) continue
       syncArchived(r, indexed)
       if (isArchived(r, indexed)) continue
       const mode = archiveMode(r, indexed)

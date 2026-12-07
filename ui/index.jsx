@@ -26,7 +26,7 @@ import { createNativeApprovalBridge } from './attention-sounds.mjs'
 import { createNativeFailures, clearFailuresOnNativeNavigation } from './pet-failures.mjs'
 import petStyles from './session-pet.css'
 import { en, zh } from './copy.mjs'
-import { createSidebarHistory } from './sidebar-history.mjs'
+import { createSidebarHistory, sidebarRowsForCwd } from './sidebar-history.mjs'
 import { createWorkspaceDiffController } from './workspace-diff-view.mjs'
 import { sidebarCopy } from './sidebar.jsx'
 import { worktreeCopy } from './WorktreeToggle.jsx'
@@ -272,7 +272,7 @@ export function apply(ctx) {
     inject: () => {
       const sessionsApi = (() => { try { return ctx.get?.('sessions') } catch { return undefined } })()
       return {
-        history, statusStore, nativeFailures, navigation, openDirect, panelId, engineSource, archiveRequest,
+        history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, panelId, engineSource, archiveRequest,
         registerWorkspace: path => ctx.workspaces.create({ path }),
         uiWorkspace: ctx.uiWorkspace, sessionsApi, workspacesApi: ctx.workspaces,
         directT: t,
@@ -311,7 +311,7 @@ export function apply(ctx) {
     id: 'direct-chat.workspace.archive', target: 'workspace', order: 290,
     resolve: ({ path, displayTitle }) => {
       const cwd = path || ''
-      const rows = history.getSnapshot().byCwd.get(cwd) ?? []
+      const rows = sidebarRowsForCwd(history.getSnapshot().byCwd, cwd)
       const count = rows.filter(row => !row.archived && row.archiveMode !== 'unsupported').length
       return count > 0 ? [{
         id: 'direct-chat.archive-workspace',

@@ -9,11 +9,57 @@ function time(row) {
   return sidebarTime(row.updatedAt) || sidebarTime(row.createdAt)
 }
 
+export function normalizeCwdKey(raw) {
+  if (typeof raw !== 'string') return ''
+  let value = raw.trim()
+  if (!value) return ''
+  if (value.startsWith('\\\\?\\UNC\\') || value.startsWith('//?/UNC/')) {
+    value = '\\\\' + value.slice(8)
+  } else if (value.startsWith('\\\\?\\') || value.startsWith('//?/')) {
+    value = value.slice(4)
+  }
+  const isWindowsDrive = /^[A-Za-z]:(?:[\\/]|$)/.test(value)
+  const isWindowsUnc = /^\\\\[^\\]/.test(value)
+  if (isWindowsDrive || isWindowsUnc) {
+    value = value.replace(/\//g, '\\')
+    value = isWindowsUnc ? '\\\\' + value.slice(2).replace(/\\+/g, '\\') : value.replace(/\\+/g, '\\')
+    if (value.length > 3 && value.endsWith('\\')) value = value.replace(/\\+$/, '')
+    if (/^[A-Za-z]:$/.test(value)) value += '\\'
+    return value.toLowerCase()
+  }
+  value = value.replace(/\/+/g, '/')
+  if (value.length > 1 && value.endsWith('/')) value = value.replace(/\/+$/, '')
+  return value
+}
+
+export function sameCwd(a, b) {
+  return normalizeCwdKey(a) === normalizeCwdKey(b)
+}
+
+export function sidebarRowsForCwd(byCwd, cwd) {
+  return byCwd.get(normalizeCwdKey(cwd)) ?? []
+}
+
+function displayCwd(rows, fallback = '') {
+  const candidates = rows.map(row => typeof row.cwd === 'string' ? row.cwd.trim() : '').filter(Boolean)
+  let raw = candidates.find(value => /^[A-Z]:\\/.test(value)) ?? candidates[0] ?? fallback
+  if (!raw) return ''
+  if (raw.startsWith('\\\\?\\UNC\\') || raw.startsWith('//?/UNC/')) raw = '\\\\' + raw.slice(8)
+  else if (raw.startsWith('\\\\?\\') || raw.startsWith('//?/')) raw = raw.slice(4)
+  if (/^[A-Za-z]:(?:[\\/]|$)/.test(raw)) {
+    raw = raw[0].toUpperCase() + raw.slice(1).replace(/\//g, '\\').replace(/\\+/g, '\\')
+    if (raw.length > 3 && raw.endsWith('\\')) raw = raw.replace(/\\+$/, '')
+    if (/^[A-Z]:$/.test(raw)) raw += '\\'
+    return raw
+  }
+  return raw
+}
+
 export function groupSidebarSessions(rows) {
   const byCwd = new Map()
   const rootRows = rows.filter(row => !row.isChild && !row.parentId)
   for (const row of rootRows.sort((a, b) => time(b) - time(a))) {
-    const cwd = row.cwd || ''
+    const cwd = normalizeCwdKey(row.cwd)
     const group = byCwd.get(cwd)
     if (group) group.push(row)
     else byCwd.set(cwd, [row])
@@ -111,7 +157,7 @@ export function directWorkspaceStates(items, byCwd, agent, filter, activeId) {
   for (const item of items) {
     if (archived.has(item.id) || (agent !== 'all' && agent !== 'engine:' + item.engine)) continue
     if (item.id === activeId && (item.state === 'done' || item.state === 'error')) continue
-    const cwd = item.cwd || ''
+    const cwd = normalizeCwdKey(item.cwd)
     states.set(cwd, higherState(states.get(cwd), item.state))
   }
   return states
@@ -120,7 +166,7 @@ export function directWorkspaceStates(items, byCwd, agent, filter, activeId) {
 export function paintSidebarGroup(group, failures, directStates, failureLabel) {
   if (group.expanded) return { ...group, sessions: paintNativeRows(group.sessions, failures, failureLabel) }
   const cwd = group.directCwd ?? group.cwd
-  let liveState = cwd === undefined ? undefined : directStates.get(cwd)
+  let liveState = cwd === undefined ? undefined : directStates.get(normalizeCwdKey(cwd))
   for (const row of group.foldedMembers ?? []) liveState = higherState(liveState, nativeState(row, failures))
   return liveState ? { ...group, liveState } : group
 }
@@ -137,10 +183,10 @@ export function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, e
   if (!byCwd.size && orderBy !== 'updated') return nativeGroups
   const nativeById = new Map(nativeGroups.map(group => [group.workspaceId, group]))
   const expanded = new Set(expandedGroups)
-  const registered = new Set(workspaces.map(workspace => workspace.path))
+  const registered = new Set(workspaces.map(workspace => normalizeCwdKey(workspace.path)))
   const groups = []
   for (const workspace of workspaces) {
-    const rows = (byCwd.get(workspace.path) ?? []).filter(row => sidebarRowVisible(row, filter))
+    const rows = sidebarRowsForCwd(byCwd, workspace.path).filter(row => sidebarRowVisible(row, filter))
     const native = nativeById.get(workspace.workspaceId)
     if (!native && !rows.length) continue
     const group = native ?? {
@@ -156,11 +202,12 @@ export function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, e
     else groups.push({ ...group, latestSessionUpdate: rows.reduce((latest, row) => Math.max(latest, time(row)), group.latestSessionUpdate || 0), sessions: group.expanded ? mergeSidebarRows(group.sessions, rows) : group.sessions })
   }
   groups.push(...nativeGroups.filter(group => group.workspaceId === undefined))
-  for (const [cwd, items] of byCwd) {
-    if (registered.has(cwd)) continue
+  for (const [cwdKey, items] of byCwd) {
+    if (registered.has(cwdKey)) continue
     const rows = items.filter(row => sidebarRowVisible(row, filter))
     if (!rows.length) continue
-    const key = virtualGroupKey(cwd)
+    const cwd = displayCwd(rows, cwdKey)
+    const key = virtualGroupKey(cwdKey)
     const expanded = extraExpansion.has(key)
     const created = rows.map(row => sidebarTime(row.createdAt)).filter(Boolean)
     groups.push({

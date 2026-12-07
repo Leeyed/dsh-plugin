@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  createSidebarHistory, directWorkspaceStates, paintSidebarGroup, paintNativeRows, sidebarAgentRows, hideNativeDraft, groupSidebarSessions, mergeSidebarRows, projectSidebarGroups, virtualGroupKey,
+  createSidebarHistory, directWorkspaceStates, normalizeCwdKey, paintSidebarGroup, paintNativeRows, sameCwd, sidebarAgentRows, sidebarRowsForCwd, hideNativeDraft, groupSidebarSessions, mergeSidebarRows, projectSidebarGroups, virtualGroupKey,
 } from './sidebar-history.mjs'
 
 test('sidebar history groups by exact cwd and sorts each group by recency', () => {
@@ -206,4 +206,40 @@ test('direct workspace colors respect agent, archive filter and acknowledged act
   assert.deepEqual([...directWorkspaceStates(rows, history, 'engine:claude', 'show')], [['/b', 'error']])
   assert.equal(directWorkspaceStates(rows, history, 'native', 'default').size, 0)
   assert.equal(directWorkspaceStates(rows, history, 'all', 'only').size, 0)
+})
+
+test('Windows paths with differing drive case, separators or prefixes merge into one workspace', () => {
+  assert.equal(normalizeCwdKey('d:\\Dev\\MyApp\\'), 'd:\\dev\\myapp')
+  assert.equal(normalizeCwdKey('D:/Dev/MyApp'), 'd:\\dev\\myapp')
+  assert.equal(normalizeCwdKey('\\\\?\\D:\\Dev\\MyApp'), 'd:\\dev\\myapp')
+  assert.equal(sameCwd('d:\\Dev\\MyApp', 'D:/dev/myapp/'), true)
+  assert.equal(sameCwd('/Projects/A', '/projects/a'), false)
+
+  const byCwd = groupSidebarSessions([
+    { id: 'agy-1', engine: 'agy', cwd: 'd:\\Dev\\MyApp', updatedAt: 300 },
+    { id: 'claude-1', engine: 'claude', cwd: 'D:/Dev/MyApp/', updatedAt: 200 },
+    { id: 'codex-1', engine: 'codex', cwd: 'd:\\Dev\\OtherApp', updatedAt: 100 },
+  ])
+  assert.equal(byCwd.size, 2)
+  assert.deepEqual(sidebarRowsForCwd(byCwd, 'D:\\Dev\\MyApp').map(row => row.id), ['agy-1', 'claude-1'])
+
+  const workspaces = [{ workspaceId: 'ws-1', title: 'MyApp', path: 'D:\\Dev\\MyApp', createdAt: 50 }]
+  const nativeGroups = [{
+    key: 'ws-1', workspaceId: 'ws-1', cwd: 'D:\\Dev\\MyApp', label: 'MyApp', expanded: true,
+    sessions: [{ id: 'native-1', updatedAt: 250 }],
+  }]
+  const groups = projectSidebarGroups(nativeGroups, workspaces, ['ws-1'], new Set(), byCwd, 'default', 'Home')
+  assert.equal(groups.length, 2)
+  assert.equal(groups[0].workspaceId, 'ws-1')
+  assert.deepEqual(groups[0].sessions.map(row => row.directChat?.id ?? row.id), ['agy-1', 'native-1', 'claude-1'])
+  assert.equal(groups[1].workspaceId, undefined)
+  assert.equal(groups[1].directCwd, 'D:\\Dev\\OtherApp')
+  assert.equal(groups[1].label, 'OtherApp')
+
+  const states = directWorkspaceStates(
+    [{ id: 'agy-1', engine: 'agy', cwd: 'd:\\Dev\\MyApp', state: 'running' }],
+    byCwd, 'all', 'default',
+  )
+  const painted = paintSidebarGroup({ cwd: 'D:\\Dev\\MyApp', expanded: false, sessions: [] }, new Map(), states)
+  assert.equal(painted.liveState, 'running')
 })

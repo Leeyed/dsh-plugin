@@ -49,6 +49,7 @@ import { TranscriptActivity, diffBlockLabels, toolIcons } from './TranscriptActi
 import { WorkspaceDiff } from './WorkspaceDiff.jsx'
 import { appendReviewQuote } from './workspace-diff-view.mjs'
 import { questionReply } from './codex-transcript.mjs'
+import { sameCwd } from './sidebar-history.mjs'
 import { WorkspacePicker } from './WorkspacePicker.jsx'
 import { createTranscriptFollow, isNearTranscriptBottom, transcriptTurnItems } from './transcript-scroll.mjs'
 import { sessionInputHistory, stepInputHistory } from './input-history.mjs'
@@ -1179,7 +1180,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
             disabled={Boolean(pending)} onSelect={async next => {
               if (next && next === engine) return
               if (next === null) {
-                const workspace = workspaceSource.getSnapshot().items.find(item => item.path === cwd)
+                const workspace = workspaceSource.getSnapshot().items.find(item => sameCwd(item.path, cwd))
                 const effectiveDraft = stagedCommand
                   ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ''}`
                   : draft

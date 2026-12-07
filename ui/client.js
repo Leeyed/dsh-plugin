@@ -1154,11 +1154,53 @@ function sidebarTime(raw) {
 function time(row) {
   return sidebarTime(row.updatedAt) || sidebarTime(row.createdAt);
 }
+function normalizeCwdKey(raw) {
+  if (typeof raw !== "string") return "";
+  let value = raw.trim();
+  if (!value) return "";
+  if (value.startsWith("\\\\?\\UNC\\") || value.startsWith("//?/UNC/")) {
+    value = "\\\\" + value.slice(8);
+  } else if (value.startsWith("\\\\?\\") || value.startsWith("//?/")) {
+    value = value.slice(4);
+  }
+  const isWindowsDrive = /^[A-Za-z]:(?:[\\/]|$)/.test(value);
+  const isWindowsUnc = /^\\\\[^\\]/.test(value);
+  if (isWindowsDrive || isWindowsUnc) {
+    value = value.replace(/\//g, "\\");
+    value = isWindowsUnc ? "\\\\" + value.slice(2).replace(/\\+/g, "\\") : value.replace(/\\+/g, "\\");
+    if (value.length > 3 && value.endsWith("\\")) value = value.replace(/\\+$/, "");
+    if (/^[A-Za-z]:$/.test(value)) value += "\\";
+    return value.toLowerCase();
+  }
+  value = value.replace(/\/+/g, "/");
+  if (value.length > 1 && value.endsWith("/")) value = value.replace(/\/+$/, "");
+  return value;
+}
+function sameCwd(a, b) {
+  return normalizeCwdKey(a) === normalizeCwdKey(b);
+}
+function sidebarRowsForCwd(byCwd, cwd) {
+  return byCwd.get(normalizeCwdKey(cwd)) ?? [];
+}
+function displayCwd(rows, fallback = "") {
+  const candidates = rows.map((row) => typeof row.cwd === "string" ? row.cwd.trim() : "").filter(Boolean);
+  let raw = candidates.find((value) => /^[A-Z]:\\/.test(value)) ?? candidates[0] ?? fallback;
+  if (!raw) return "";
+  if (raw.startsWith("\\\\?\\UNC\\") || raw.startsWith("//?/UNC/")) raw = "\\\\" + raw.slice(8);
+  else if (raw.startsWith("\\\\?\\") || raw.startsWith("//?/")) raw = raw.slice(4);
+  if (/^[A-Za-z]:(?:[\\/]|$)/.test(raw)) {
+    raw = raw[0].toUpperCase() + raw.slice(1).replace(/\//g, "\\").replace(/\\+/g, "\\");
+    if (raw.length > 3 && raw.endsWith("\\")) raw = raw.replace(/\\+$/, "");
+    if (/^[A-Z]:$/.test(raw)) raw += "\\";
+    return raw;
+  }
+  return raw;
+}
 function groupSidebarSessions(rows) {
   const byCwd = /* @__PURE__ */ new Map();
   const rootRows = rows.filter((row) => !row.isChild && !row.parentId);
   for (const row of rootRows.sort((a, b) => time(b) - time(a))) {
-    const cwd = row.cwd || "";
+    const cwd = normalizeCwdKey(row.cwd);
     const group = byCwd.get(cwd);
     if (group) group.push(row);
     else byCwd.set(cwd, [row]);
@@ -1247,7 +1289,7 @@ function directWorkspaceStates(items, byCwd, agent, filter, activeId) {
   for (const item of items) {
     if (archived.has(item.id) || agent !== "all" && agent !== "engine:" + item.engine) continue;
     if (item.id === activeId && (item.state === "done" || item.state === "error")) continue;
-    const cwd = item.cwd || "";
+    const cwd = normalizeCwdKey(item.cwd);
     states.set(cwd, higherState(states.get(cwd), item.state));
   }
   return states;
@@ -1255,7 +1297,7 @@ function directWorkspaceStates(items, byCwd, agent, filter, activeId) {
 function paintSidebarGroup(group, failures, directStates, failureLabel) {
   if (group.expanded) return { ...group, sessions: paintNativeRows(group.sessions, failures, failureLabel) };
   const cwd = group.directCwd ?? group.cwd;
-  let liveState = cwd === void 0 ? void 0 : directStates.get(cwd);
+  let liveState = cwd === void 0 ? void 0 : directStates.get(normalizeCwdKey(cwd));
   for (const row of group.foldedMembers ?? []) liveState = higherState(liveState, nativeState(row, failures));
   return liveState ? { ...group, liveState } : group;
 }
@@ -1275,10 +1317,10 @@ function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExp
   if (!byCwd.size && orderBy !== "updated") return nativeGroups;
   const nativeById = new Map(nativeGroups.map((group) => [group.workspaceId, group]));
   const expanded = new Set(expandedGroups);
-  const registered = new Set(workspaces.map((workspace) => workspace.path));
+  const registered = new Set(workspaces.map((workspace) => normalizeCwdKey(workspace.path)));
   const groups = [];
   for (const workspace of workspaces) {
-    const rows = (byCwd.get(workspace.path) ?? []).filter((row) => sidebarRowVisible(row, filter));
+    const rows = sidebarRowsForCwd(byCwd, workspace.path).filter((row) => sidebarRowVisible(row, filter));
     const native = nativeById.get(workspace.workspaceId);
     if (!native && !rows.length) continue;
     const group = native ?? {
@@ -1294,11 +1336,12 @@ function projectSidebarGroups(nativeGroups, workspaces, expandedGroups, extraExp
     else groups.push({ ...group, latestSessionUpdate: rows.reduce((latest, row) => Math.max(latest, time(row)), group.latestSessionUpdate || 0), sessions: group.expanded ? mergeSidebarRows(group.sessions, rows) : group.sessions });
   }
   groups.push(...nativeGroups.filter((group) => group.workspaceId === void 0));
-  for (const [cwd, items] of byCwd) {
-    if (registered.has(cwd)) continue;
+  for (const [cwdKey2, items] of byCwd) {
+    if (registered.has(cwdKey2)) continue;
     const rows = items.filter((row) => sidebarRowVisible(row, filter));
     if (!rows.length) continue;
-    const key = virtualGroupKey(cwd);
+    const cwd = displayCwd(rows, cwdKey2);
+    const key = virtualGroupKey(cwdKey2);
     const expanded2 = extraExpansion.has(key);
     const created = rows.map((row) => sidebarTime(row.createdAt)).filter(Boolean);
     groups.push({
@@ -13662,6 +13705,10 @@ var sidebarCopy = {
     "sidebar.moreActions": "Actions for {name}",
     "sidebar.copyPath": "Copy directory path",
     "sidebar.copyId": "Copy session ID",
+    "sidebar.newSession": "New session",
+    "sidebar.newDirectSession": "New direct session",
+    "sidebar.newNativeSession": "New DSH session",
+    "sidebar.newSessionFailed": "Could not start a new session",
     "sidebar.register": "Add to DSH workspaces",
     "sidebar.registered": "Added to DSH workspaces",
     "sidebar.registerFailed": "Could not add the directory to DSH workspaces",
@@ -13724,6 +13771,10 @@ var sidebarCopy = {
     "sidebar.moreActions": "{name}\u7684\u66F4\u591A\u64CD\u4F5C",
     "sidebar.copyPath": "\u590D\u5236\u76EE\u5F55\u8DEF\u5F84",
     "sidebar.copyId": "\u590D\u5236\u4F1A\u8BDD ID",
+    "sidebar.newSession": "\u65B0\u5EFA\u4F1A\u8BDD",
+    "sidebar.newDirectSession": "\u65B0\u5EFA\u76F4\u8FDE\u4F1A\u8BDD",
+    "sidebar.newNativeSession": "\u65B0\u5EFA DSH \u4F1A\u8BDD",
+    "sidebar.newSessionFailed": "\u65E0\u6CD5\u65B0\u5EFA\u4F1A\u8BDD",
     "sidebar.register": "\u6DFB\u52A0\u5230 DSH \u5DE5\u4F5C\u533A",
     "sidebar.registered": "\u5DF2\u6DFB\u52A0\u5230 DSH \u5DE5\u4F5C\u533A",
     "sidebar.registerFailed": "\u65E0\u6CD5\u5C06\u76EE\u5F55\u6DFB\u52A0\u5230 DSH \u5DE5\u4F5C\u533A",
@@ -13801,7 +13852,7 @@ function SidebarSessions({ placement, history, t }) {
 var emptyStatusSnapshot = { list: [], byId: /* @__PURE__ */ new Map() };
 var fallbackStatusStore = { getSnapshot: () => emptyStatusSnapshot, subscribe: () => () => {
 } };
-function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, usePanelInfo, panelId: panelId2, engineSource, registerWorkspace, archiveRequest, t }) {
+function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, startDirect, startNative, usePanelInfo, panelId: panelId2, engineSource, registerWorkspace, archiveRequest, t }) {
   const { byCwd } = (0, import_react25.useSyncExternalStore)(history.subscribe, history.getSnapshot);
   const { engines } = (0, import_react25.useSyncExternalStore)(engineSource.subscribe, engineSource.getSnapshot);
   const [agent, setAgent] = (0, import_react25.useState)("all");
@@ -13911,8 +13962,32 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
     },
     renderFolderActions: (group, css, setGroupExpanded) => {
       if (group.directCwd === void 0) return null;
-      const rows = byCwd.get(group.directCwd) ?? [];
+      const rows = sidebarRowsForCwd(byCwd, group.directCwd);
       const archivableCount = rows.filter((row) => !row.archived && row.archiveMode !== "unsupported").length;
+      const installedEngines = engines.filter((item) => item.status?.installed !== false);
+      const pickDirectEngine = () => {
+        if (directOnly) return agent.slice(7);
+        const preferred = navigation.preferredEngine(engines);
+        if (preferred) return preferred;
+        const folderEngine = rows.find((row) => row.engine && installedEngines.some((item) => item.id === row.engine))?.engine;
+        return folderEngine ?? installedEngines[0]?.id ?? rows[0]?.engine;
+      };
+      const startNativeInFolder = async () => {
+        try {
+          navigation.selectNative();
+          await startNative?.(void 0, group.directCwd);
+        } catch (error) {
+          report(error?.message || t("sidebar.newSessionFailed"), false);
+        }
+      };
+      const startDirectInFolder = () => {
+        const chosen = pickDirectEngine();
+        if (chosen && startDirect) {
+          startDirect(chosen, group.directCwd);
+          return;
+        }
+        void startNativeInFolder();
+      };
       return /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
         FolderActions,
         {
@@ -13920,6 +13995,10 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
           name: group.label,
           css,
           archivableCount,
+          canStartDirect: Boolean(startDirect && pickDirectEngine()),
+          canStartNative: Boolean(startNative),
+          newDirect: startDirectInFolder,
+          newNative: startNativeInFolder,
           copy,
           archiveAll: () => setArchiveTarget({ cwd: group.directCwd, name: group.label, count: archivableCount }),
           register: async () => {
@@ -13963,7 +14042,7 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
       {
         name: archiveTarget.name,
         count: archiveTarget.count,
-        hasLocalArchive: (byCwd.get(archiveTarget.cwd) ?? []).some((row) => !row.archived && row.archiveMode === "local"),
+        hasLocalArchive: sidebarRowsForCwd(byCwd, archiveTarget.cwd).some((row) => !row.archived && row.archiveMode === "local"),
         archive: async () => {
           const result = await archiveWorkspace(archiveTarget.cwd);
           await history.refresh();
@@ -14181,10 +14260,15 @@ function WorkspaceArchive({ name, count, hasLocalArchive, archive, close, t }) {
     }
   );
 }
-function FolderActions({ path, name, css, archivableCount, register, archiveAll, copy, t }) {
+function FolderActions({ path, name, css, archivableCount, canStartDirect, canStartNative, newDirect, newNative, register, archiveAll, copy, t }) {
   const [open, setOpen] = (0, import_react25.useState)(false);
   const [pending, setPending] = (0, import_react25.useState)(false);
   const items = [
+    ...path && (canStartDirect || canStartNative) ? [
+      ...canStartDirect ? [{ id: "newDirect", label: t("sidebar.newDirectSession"), icon: icon(import_dsh_client_ui_primitives26.IconNewChatOutlineRegular), disabled: pending }] : [],
+      ...canStartNative ? [{ id: "newNative", label: t("sidebar.newNativeSession"), icon: /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(import_dsh_client_ui_primitives26.FishLogo, { size: 16 }), disabled: pending }] : [],
+      { type: "separator", id: "new-session-separator" }
+    ] : [],
     ...path ? [
       { id: "register", label: t("sidebar.register"), icon: icon(import_dsh_client_ui_primitives26.IconProjectAddOutlineRegular), disabled: pending },
       { id: "path", label: t("sidebar.copyPath"), icon: icon(import_dsh_client_ui_primitives26.IconCopyOutlineRegular) },
@@ -14192,31 +14276,57 @@ function FolderActions({ path, name, css, archivableCount, register, archiveAll,
     ] : [],
     { id: "archiveAll", label: t("sidebar.archiveFolder"), icon: icon(import_dsh_client_ui_primitives26.IconArchiveOutlineRegular), disabled: pending || archivableCount === 0 }
   ];
-  return /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
-    MoreMenu,
-    {
-      name,
-      css,
-      open,
-      setOpen,
-      t,
-      items,
-      select: async (id) => {
-        if (id === "path") return copy(path);
-        if (id === "archiveAll") {
-          if (!pending && archivableCount > 0) archiveAll();
-          return;
-        }
-        if (pending) return;
-        setPending(true);
-        try {
-          await register();
-        } finally {
-          setPending(false);
+  return /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)(import_jsx_runtime29.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
+      MoreMenu,
+      {
+        name,
+        css,
+        open,
+        setOpen,
+        t,
+        items,
+        select: async (id) => {
+          if (id === "newDirect") return newDirect?.();
+          if (id === "newNative") {
+            if (pending) return;
+            setPending(true);
+            try {
+              await newNative?.();
+            } finally {
+              setPending(false);
+            }
+            return;
+          }
+          if (id === "path") return copy(path);
+          if (id === "archiveAll") {
+            if (!pending && archivableCount > 0) archiveAll();
+            return;
+          }
+          if (pending) return;
+          setPending(true);
+          try {
+            await register();
+          } finally {
+            setPending(false);
+          }
         }
       }
-    }
-  );
+    ),
+    path && (canStartDirect || canStartNative) && /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
+      QuickAction,
+      {
+        css,
+        label: t("sidebar.newSession"),
+        Icon: import_dsh_client_ui_primitives26.IconNewChatOutlineRegular,
+        disabled: pending,
+        onClick: (event2) => {
+          event2.stopPropagation();
+          newDirect?.();
+        }
+      }
+    )
+  ] });
 }
 function QuickAction({ css, label, Icon, disabled, onClick, pinned = false }) {
   return /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(import_dsh_client_ui_primitives26.Tooltip, { label, side: "bottom", align: "end", delayMs: 500, portal: true, children: /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
@@ -14503,6 +14613,8 @@ function MergedWorkspaceBrowser({
   nativeFailures,
   navigation,
   openDirect,
+  startDirect,
+  startNative,
   panelId: panelId2,
   engineSource,
   archiveRequest,
@@ -14600,6 +14712,8 @@ function MergedWorkspaceBrowser({
         nativeFailures,
         navigation,
         openDirect,
+        startDirect,
+        startNative,
         usePanelInfo: browserProps.usePanelInfo,
         panelId: panelId2,
         engineSource,
@@ -22509,7 +22623,7 @@ function WorkspacePicker({ value, onChange, disabled, t, renderFactorySlot, work
   const anchorRef = (0, import_react48.useRef)(null);
   const valueId = (0, import_react48.useId)();
   const { items } = (0, import_react48.useSyncExternalStore)(workspaceSource.subscribe, workspaceSource.getSnapshot, workspaceSource.getSnapshot);
-  const selected = items.find((workspace) => workspace.path === value);
+  const selected = items.find((workspace) => sameCwd(workspace.path, value));
   const folderName = value?.split(/[/\\]/).filter(Boolean).at(-1) || value;
   const Folder = value ? import_dsh_client_ui_primitives45.IconFolderOpenRegular : import_dsh_client_ui_primitives45.IconFolderCloseRegular;
   return /* @__PURE__ */ (0, import_jsx_runtime53.jsxs)("div", { className: "dchat-workspace-picker", children: [
@@ -23968,7 +24082,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   onSelect: async (next) => {
                     if (next && next === engine) return;
                     if (next === null) {
-                      const workspace = workspaceSource.getSnapshot().items.find((item) => item.path === cwd);
+                      const workspace = workspaceSource.getSnapshot().items.find((item) => sameCwd(item.path, cwd));
                       const effectiveDraft = stagedCommand ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ""}` : draft;
                       try {
                         navigation.selectNative();
@@ -31380,6 +31494,8 @@ function apply(ctx) {
         nativeFailures,
         navigation,
         openDirect,
+        startDirect,
+        startNative,
         panelId,
         engineSource,
         archiveRequest,
@@ -31433,7 +31549,7 @@ function apply(ctx) {
     order: 290,
     resolve: ({ path, displayTitle: displayTitle2 }) => {
       const cwd = path || "";
-      const rows = history.getSnapshot().byCwd.get(cwd) ?? [];
+      const rows = sidebarRowsForCwd(history.getSnapshot().byCwd, cwd);
       const count = rows.filter((row) => !row.archived && row.archiveMode !== "unsupported").length;
       return count > 0 ? [{
         id: "direct-chat.archive-workspace",

@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  Button, HoverCard, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular,
-  IconEditOutlineRegular, IconEllipsisOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
+  Button, FishLogo, HoverCard, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular,
+  IconEditOutlineRegular, IconEllipsisOutlineRegular, IconNewChatOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
   IconProjectAddOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular, IconUnarchiveOutlineRegular, IconUsersOutlineRegular,
   Menu, Modal, StateDot, Toast, Tooltip, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { archiveWorkspace, deleteSession, engineLabel, sessionAction } from './chat-state.mjs'
 import { useTitleMarquee } from '@deepseek-ai/dsh-client-ui-workspace/src/client/rows/Rows.tsx'
 import { EngineLogo } from './EngineHero.jsx'
-import { hideNativeDraft, isVirtualGroup, mergeSidebarRows, projectSidebarGroups, sidebarAgentRows, paintSidebarGroup, paintNativeRows, directWorkspaceStates, sidebarRowVisible, sidebarTime } from './sidebar-history.mjs'
+import { hideNativeDraft, isVirtualGroup, mergeSidebarRows, projectSidebarGroups, sidebarAgentRows, sidebarRowsForCwd, paintSidebarGroup, paintNativeRows, directWorkspaceStates, sidebarRowVisible, sidebarTime } from './sidebar-history.mjs'
 
 export const workspaceSessionsSlot = 'sidebar.workspaces.external-sessions'
 export const workspaceProjectionSlot = 'sidebar.workspaces.direct-chat-projection'
@@ -23,6 +23,10 @@ export const sidebarCopy = {
     'sidebar.moreActions': 'Actions for {name}',
     'sidebar.copyPath': 'Copy directory path',
     'sidebar.copyId': 'Copy session ID',
+    'sidebar.newSession': 'New session',
+    'sidebar.newDirectSession': 'New direct session',
+    'sidebar.newNativeSession': 'New DSH session',
+    'sidebar.newSessionFailed': 'Could not start a new session',
     'sidebar.register': 'Add to DSH workspaces',
     'sidebar.registered': 'Added to DSH workspaces',
     'sidebar.registerFailed': 'Could not add the directory to DSH workspaces',
@@ -85,6 +89,10 @@ export const sidebarCopy = {
     'sidebar.moreActions': '{name}的更多操作',
     'sidebar.copyPath': '复制目录路径',
     'sidebar.copyId': '复制会话 ID',
+    'sidebar.newSession': '新建会话',
+    'sidebar.newDirectSession': '新建直连会话',
+    'sidebar.newNativeSession': '新建 DSH 会话',
+    'sidebar.newSessionFailed': '无法新建会话',
     'sidebar.register': '添加到 DSH 工作区',
     'sidebar.registered': '已添加到 DSH 工作区',
     'sidebar.registerFailed': '无法将目录添加到 DSH 工作区',
@@ -153,7 +161,7 @@ export function SidebarSessions({ placement, history, t }) {
 const emptyStatusSnapshot = { list: [], byId: new Map() }
 const fallbackStatusStore = { getSnapshot: () => emptyStatusSnapshot, subscribe: () => () => {} }
 
-export function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, usePanelInfo, panelId, engineSource, registerWorkspace, archiveRequest, t }) {
+export function SidebarProjection({ render, history, statusStore = fallbackStatusStore, nativeFailures, navigation, openDirect, startDirect, startNative, usePanelInfo, panelId, engineSource, registerWorkspace, archiveRequest, t }) {
   const { byCwd } = useSyncExternalStore(history.subscribe, history.getSnapshot)
   const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
   const [agent, setAgent] = useState('all')
@@ -248,9 +256,37 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
     },
     renderFolderActions: (group, css, setGroupExpanded) => {
       if (group.directCwd === undefined) return null
-      const rows = byCwd.get(group.directCwd) ?? []
+      const rows = sidebarRowsForCwd(byCwd, group.directCwd)
       const archivableCount = rows.filter(row => !row.archived && row.archiveMode !== 'unsupported').length
+      const installedEngines = engines.filter(item => item.status?.installed !== false)
+      const pickDirectEngine = () => {
+        if (directOnly) return agent.slice(7)
+        const preferred = navigation.preferredEngine(engines)
+        if (preferred) return preferred
+        const folderEngine = rows.find(row => row.engine && installedEngines.some(item => item.id === row.engine))?.engine
+        return folderEngine ?? installedEngines[0]?.id ?? rows[0]?.engine
+      }
+      const startNativeInFolder = async () => {
+        try {
+          navigation.selectNative()
+          await startNative?.(undefined, group.directCwd)
+        } catch (error) {
+          report(error?.message || t('sidebar.newSessionFailed'), false)
+        }
+      }
+      const startDirectInFolder = () => {
+        const chosen = pickDirectEngine()
+        if (chosen && startDirect) {
+          startDirect(chosen, group.directCwd)
+          return
+        }
+        void startNativeInFolder()
+      }
       return <FolderActions path={group.directCwd} name={group.label} css={css} archivableCount={archivableCount}
+        canStartDirect={Boolean(startDirect && pickDirectEngine())}
+        canStartNative={Boolean(startNative)}
+        newDirect={startDirectInFolder}
+        newNative={startNativeInFolder}
         copy={copy} archiveAll={() => setArchiveTarget({ cwd: group.directCwd, name: group.label, count: archivableCount })}
         register={async () => {
           try {
@@ -272,7 +308,7 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
       remove={() => removeSession(deleteTarget)} close={() => setDeleteTarget(null)} t={t} />}
     {archiveTarget && <WorkspaceArchive key={archiveTarget.cwd}
       name={archiveTarget.name} count={archiveTarget.count}
-      hasLocalArchive={(byCwd.get(archiveTarget.cwd) ?? []).some(row => !row.archived && row.archiveMode === 'local')}
+      hasLocalArchive={sidebarRowsForCwd(byCwd, archiveTarget.cwd).some(row => !row.archived && row.archiveMode === 'local')}
       archive={async () => {
         const result = await archiveWorkspace(archiveTarget.cwd)
         await history.refresh()
@@ -394,10 +430,15 @@ function WorkspaceArchive({ name, count, hasLocalArchive, archive, close, t }) {
     run={archive} close={close} t={t} />
 }
 
-function FolderActions({ path, name, css, archivableCount, register, archiveAll, copy, t }) {
+function FolderActions({ path, name, css, archivableCount, canStartDirect, canStartNative, newDirect, newNative, register, archiveAll, copy, t }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const items = [
+    ...(path && (canStartDirect || canStartNative) ? [
+      ...(canStartDirect ? [{ id: 'newDirect', label: t('sidebar.newDirectSession'), icon: icon(IconNewChatOutlineRegular), disabled: pending }] : []),
+      ...(canStartNative ? [{ id: 'newNative', label: t('sidebar.newNativeSession'), icon: <FishLogo size={16} />, disabled: pending }] : []),
+      { type: 'separator', id: 'new-session-separator' },
+    ] : []),
     ...(path ? [
       { id: 'register', label: t('sidebar.register'), icon: icon(IconProjectAddOutlineRegular), disabled: pending },
       { id: 'path', label: t('sidebar.copyPath'), icon: icon(IconCopyOutlineRegular) },
@@ -405,18 +446,32 @@ function FolderActions({ path, name, css, archivableCount, register, archiveAll,
     ] : []),
     { id: 'archiveAll', label: t('sidebar.archiveFolder'), icon: icon(IconArchiveOutlineRegular), disabled: pending || archivableCount === 0 },
   ]
-  return <MoreMenu name={name} css={css} open={open} setOpen={setOpen} t={t}
-    items={items}
-    select={async id => {
-      if (id === 'path') return copy(path)
-      if (id === 'archiveAll') {
-        if (!pending && archivableCount > 0) archiveAll()
-        return
-      }
-      if (pending) return
-      setPending(true)
-      try { await register() } finally { setPending(false) }
-    }} />
+  return <>
+    <MoreMenu name={name} css={css} open={open} setOpen={setOpen} t={t}
+      items={items}
+      select={async id => {
+        if (id === 'newDirect') return newDirect?.()
+        if (id === 'newNative') {
+          if (pending) return
+          setPending(true)
+          try { await newNative?.() } finally { setPending(false) }
+          return
+        }
+        if (id === 'path') return copy(path)
+        if (id === 'archiveAll') {
+          if (!pending && archivableCount > 0) archiveAll()
+          return
+        }
+        if (pending) return
+        setPending(true)
+        try { await register() } finally { setPending(false) }
+      }} />
+    {path && (canStartDirect || canStartNative) && <QuickAction css={css} label={t('sidebar.newSession')} Icon={IconNewChatOutlineRegular}
+      disabled={pending} onClick={event => {
+        event.stopPropagation()
+        newDirect?.()
+      }} />}
+  </>
 }
 
 function QuickAction({ css, label, Icon, disabled, onClick, pinned = false }) {
