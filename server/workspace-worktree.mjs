@@ -24,7 +24,7 @@ function gitEnv(extra = {}) {
 async function git(cwd, args, { signal, allowedExitCodes = [], timeout = 10_000, envExtra } = {}) {
   try {
     const { stdout } = await run('git', [...gitPrefix, ...args], {
-      cwd, signal, env: gitEnv(envExtra), timeout, maxBuffer, encoding: 'utf8',
+      cwd, signal, env: gitEnv(envExtra), timeout, maxBuffer, encoding: 'utf8', windowsHide: true,
     })
     return { stdout, code: 0 }
   } catch (error) {

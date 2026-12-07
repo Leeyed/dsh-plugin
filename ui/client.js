@@ -14605,8 +14605,15 @@ var defaultSectionScroller = () => ({ bindScrollerRef: () => {
 var defaultWorkspaceActionRequest = () => null;
 var noop2 = () => {
 };
-var unavailableAccess = () => false;
+var allowAllAccess = () => true;
+var emptySubscribe = () => noop2;
 var emptyFactorySlot = () => null;
+function useFallbackAccess(remoteAccess, kind, id, action) {
+  const source2 = typeof remoteAccess?.source === "function" ? remoteAccess.source(kind, id, action) : null;
+  const subscribe = source2?.subscribe ?? emptySubscribe;
+  const getSnapshot = source2?.getSnapshot ?? allowAllAccess;
+  return Boolean((0, import_react26.useSyncExternalStore)(subscribe, getSnapshot, getSnapshot));
+}
 function MergedWorkspaceBrowser({
   history,
   statusStore,
@@ -14622,9 +14629,18 @@ function MergedWorkspaceBrowser({
   uiWorkspace,
   sessionsApi,
   workspacesApi,
+  remoteAccess,
   directT,
   ...browserProps
 }) {
+  const fallbackWorkspaceAccess = (0, import_react26.useCallback)(
+    (workspaceId, action) => useFallbackAccess(remoteAccess, "workspace", workspaceId, action),
+    [remoteAccess]
+  );
+  const fallbackSessionAccess = (0, import_react26.useCallback)(
+    (sessionId, action) => useFallbackAccess(remoteAccess, "session", sessionId, action),
+    [remoteAccess]
+  );
   const workspacesState = browserProps.useWorkspaces((state) => state);
   const pinnedSet = new Set(workspacesState.pinnedSessionIds ?? []);
   const archivedSet = new Set(workspacesState.archivedSessionIds ?? []);
@@ -14729,8 +14745,8 @@ function MergedWorkspaceBrowser({
             useSectionScroller: browserProps.useSectionScroller ?? defaultSectionScroller,
             useWorkspaceActionRequest: browserProps.useWorkspaceActionRequest ?? defaultWorkspaceActionRequest,
             settleWorkspaceAction: browserProps.settleWorkspaceAction ?? noop2,
-            useWorkspaceAccess: browserProps.useWorkspaceAccess ?? unavailableAccess,
-            useSessionAccess: browserProps.useSessionAccess ?? unavailableAccess,
+            useWorkspaceAccess: browserProps.useWorkspaceAccess ?? fallbackWorkspaceAccess,
+            useSessionAccess: browserProps.useSessionAccess ?? fallbackSessionAccess,
             renderFactorySlot: browserProps.renderFactorySlot ?? emptyFactorySlot,
             renderSlot: localRenderSlot,
             extension: {
@@ -31488,6 +31504,13 @@ function apply(ctx) {
           return void 0;
         }
       })();
+      const remoteAccess = (() => {
+        try {
+          return ctx.get?.("remoteAccess");
+        } catch {
+          return void 0;
+        }
+      })();
       return {
         history,
         statusStore,
@@ -31503,6 +31526,7 @@ function apply(ctx) {
         uiWorkspace: ctx.uiWorkspace,
         sessionsApi,
         workspacesApi: ctx.workspaces,
+        remoteAccess,
         directT: t,
         startSession: (workspaceId, options) => ctx.uiWorkspace.startSession(workspaceId, options),
         open: (sessionId) => ctx.uiWorkspace.openSession(sessionId),

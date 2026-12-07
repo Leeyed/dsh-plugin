@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import {
   Button, FishLogo, IconArchiveOutlineRegular, IconBranchOutlineRegular,
   IconEditOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
@@ -54,14 +54,30 @@ const defaultContextMenu = () => ({ getTriggerProps: (_target, handlers) => hand
 const defaultSectionScroller = () => ({ bindScrollerRef: () => {} })
 const defaultWorkspaceActionRequest = () => null
 const noop = () => {}
-const unavailableAccess = () => false
+const allowAllAccess = () => true
+const emptySubscribe = () => noop
 const emptyFactorySlot = () => null
+
+function useFallbackAccess(remoteAccess, kind, id, action) {
+  const source = typeof remoteAccess?.source === 'function' ? remoteAccess.source(kind, id, action) : null
+  const subscribe = source?.subscribe ?? emptySubscribe
+  const getSnapshot = source?.getSnapshot ?? allowAllAccess
+  return Boolean(useSyncExternalStore(subscribe, getSnapshot, getSnapshot))
+}
 
 export function MergedWorkspaceBrowser({
   history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, panelId, engineSource, archiveRequest,
-  registerWorkspace, uiWorkspace, sessionsApi, workspacesApi, directT,
+  registerWorkspace, uiWorkspace, sessionsApi, workspacesApi, remoteAccess, directT,
   ...browserProps
 }) {
+  const fallbackWorkspaceAccess = useCallback(
+    (workspaceId, action) => useFallbackAccess(remoteAccess, 'workspace', workspaceId, action),
+    [remoteAccess],
+  )
+  const fallbackSessionAccess = useCallback(
+    (sessionId, action) => useFallbackAccess(remoteAccess, 'session', sessionId, action),
+    [remoteAccess],
+  )
   const workspacesState = browserProps.useWorkspaces(state => state)
   const pinnedSet = new Set(workspacesState.pinnedSessionIds ?? [])
   const archivedSet = new Set(workspacesState.archivedSessionIds ?? [])
@@ -160,8 +176,8 @@ export function MergedWorkspaceBrowser({
         useSectionScroller={browserProps.useSectionScroller ?? defaultSectionScroller}
         useWorkspaceActionRequest={browserProps.useWorkspaceActionRequest ?? defaultWorkspaceActionRequest}
         settleWorkspaceAction={browserProps.settleWorkspaceAction ?? noop}
-        useWorkspaceAccess={browserProps.useWorkspaceAccess ?? unavailableAccess}
-        useSessionAccess={browserProps.useSessionAccess ?? unavailableAccess}
+        useWorkspaceAccess={browserProps.useWorkspaceAccess ?? fallbackWorkspaceAccess}
+        useSessionAccess={browserProps.useSessionAccess ?? fallbackSessionAccess}
         renderFactorySlot={browserProps.renderFactorySlot ?? emptyFactorySlot}
         renderSlot={localRenderSlot}
         extension={{

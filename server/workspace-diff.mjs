@@ -29,7 +29,7 @@ async function git(cwd, args, signal, allowedExitCodes = []) {
   for (const key of selectors) delete env[key]
   try {
     const { stdout } = await run('git', [...gitPrefix, ...args], {
-      cwd, signal, env, timeout: 10_000, maxBuffer, encoding: 'utf8',
+      cwd, signal, env, timeout: 10_000, maxBuffer, encoding: 'utf8', windowsHide: true,
     })
     return stdout
   } catch (error) {

@@ -271,10 +271,11 @@ export function apply(ctx) {
     locale: 'workspace',
     inject: () => {
       const sessionsApi = (() => { try { return ctx.get?.('sessions') } catch { return undefined } })()
+      const remoteAccess = (() => { try { return ctx.get?.('remoteAccess') } catch { return undefined } })()
       return {
         history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, panelId, engineSource, archiveRequest,
         registerWorkspace: path => ctx.workspaces.create({ path }),
-        uiWorkspace: ctx.uiWorkspace, sessionsApi, workspacesApi: ctx.workspaces,
+        uiWorkspace: ctx.uiWorkspace, sessionsApi, workspacesApi: ctx.workspaces, remoteAccess,
         directT: t,
         startSession: (workspaceId, options) => ctx.uiWorkspace.startSession(workspaceId, options),
         open: sessionId => ctx.uiWorkspace.openSession(sessionId),
