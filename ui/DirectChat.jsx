@@ -1507,7 +1507,24 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                     }
                     return
                   }
-                  navigation.switchEngine(next, session?.cwd || cwd)
+                  const nextCwd = session?.cwd || cwd
+                  const nextComposer = navigation.draftFor(target, next)
+                  const nextSnap = nextComposer.getSnapshot()
+                  if (!nextSnap.sending && !nextSnap.text && !nextSnap.attachments.length && (draft || attachments.length)) {
+                    if (draft) {
+                      nextComposer.setText(draft)
+                      if (!composer.getSnapshot().sending) setDraft('')
+                    }
+                    if (attachments.length) {
+                      nextComposer.setAttachments(attachments)
+                      if (!composer.getSnapshot().sending) setAttachments([])
+                    }
+                  }
+                  if (stagedCommand && !nextSnap.sending && !nextSnap.command) {
+                    nextComposer.setCommand(stagedCommand)
+                    if (!composer.getSnapshot().sending) setStagedCommand(null)
+                  }
+                  navigation.start(next, nextCwd)
                 }}
                 t={t}
               />

@@ -1,4 +1,5 @@
 import { sameCwd } from './sidebar-history.mjs'
+import { clearNativeHandoff } from './chat-state.mjs'
 
 export function startDirectFromNative(ctx, navigation, engine, cwd) {
   const sessionId = ctx.get('uiSession')?.adapter.current.getSnapshot()?.key
@@ -45,7 +46,9 @@ export async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen
 
 export async function startNativeFromDirect(ctx, workspaceId, cwd, draft) {
   const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd)
-  if (!draft || !sessionId) return false
+  if (!sessionId) return false
+  void clearNativeHandoff(sessionId).catch(() => {})
+  if (!draft) return false
   const scope = ctx.get('sessions')?.scope(sessionId)
   const nativeInput = scope && ctx.get('conversation')?.input.for(scope)
   if (!nativeInput || nativeInput.state.getSnapshot().draft) return false

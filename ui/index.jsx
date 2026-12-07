@@ -365,7 +365,15 @@ export function apply(ctx) {
         registerWorkspace: path => ctx.workspaces.create({ path }),
         uiWorkspace: ctx.uiWorkspace, sessionsApi, workspacesApi: ctx.workspaces, remoteAccess,
         directT: t,
-        startSession: (workspaceId, options) => ctx.uiWorkspace.startSession(workspaceId, options),
+        startSession: async (workspaceId, options) => {
+          const result = await ctx.uiWorkspace.startSession(workspaceId, options)
+          const sid = (typeof result === 'string' ? result : undefined) ?? ctx.get?.('uiSession')?.adapter?.current?.getSnapshot?.()?.key
+          if (sid && statusStore.getSnapshot().nativeHandoffs?.pending?.[sid]) {
+            statusStore.setNativePending(sid, null)
+            void clearNativeHandoff(sid).catch(() => {})
+          }
+          return result
+        },
         open: sessionId => ctx.uiWorkspace.openSession(sessionId),
         searchSessions: async (query, signal) => {
           const result = await sessionsApi?.search(query, signal)
@@ -473,7 +481,7 @@ function NativeComposerAgentSwitch({ sessionId, useSessions, useWorkspaces, engi
   const instantState = useSyncExternalStore(instantHandoff.subscribe, instantHandoff.getSnapshot, instantHandoff.getSnapshot)
   if (!sessionId) return null
   const pendingHandoff = statusSnapshot.nativeHandoffs?.pending?.[sessionId]
-  const hasMessages = !session?.blank || Boolean(pendingHandoff)
+  const hasMessages = Boolean(session && !session.blank) || Boolean(pendingHandoff)
   return (
     <AgentSwitchControl
       currentEngine="native"

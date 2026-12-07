@@ -25582,7 +25582,24 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                                   }
                                   return;
                                 }
-                                navigation.switchEngine(next, session?.cwd || cwd);
+                                const nextCwd = session?.cwd || cwd;
+                                const nextComposer = navigation.draftFor(target, next);
+                                const nextSnap = nextComposer.getSnapshot();
+                                if (!nextSnap.sending && !nextSnap.text && !nextSnap.attachments.length && (draft || attachments.length)) {
+                                  if (draft) {
+                                    nextComposer.setText(draft);
+                                    if (!composer.getSnapshot().sending) setDraft("");
+                                  }
+                                  if (attachments.length) {
+                                    nextComposer.setAttachments(attachments);
+                                    if (!composer.getSnapshot().sending) setAttachments([]);
+                                  }
+                                }
+                                if (stagedCommand && !nextSnap.sending && !nextSnap.command) {
+                                  nextComposer.setCommand(stagedCommand);
+                                  if (!composer.getSnapshot().sending) setStagedCommand(null);
+                                }
+                                navigation.start(next, nextCwd);
                               },
                               t
                             }
@@ -27254,7 +27271,10 @@ async function openNativeBlankSession(ctx, workspaceId, cwd, onBeforeOpen) {
 }
 async function startNativeFromDirect(ctx, workspaceId, cwd, draft) {
   const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd);
-  if (!draft || !sessionId) return false;
+  if (!sessionId) return false;
+  void clearNativeHandoff(sessionId).catch(() => {
+  });
+  if (!draft) return false;
   const scope = ctx.get("sessions")?.scope(sessionId);
   const nativeInput = scope && ctx.get("conversation")?.input.for(scope);
   if (!nativeInput || nativeInput.state.getSnapshot().draft) return false;
@@ -33512,7 +33532,16 @@ function apply(ctx) {
         workspacesApi: ctx.workspaces,
         remoteAccess,
         directT: t,
-        startSession: (workspaceId, options) => ctx.uiWorkspace.startSession(workspaceId, options),
+        startSession: async (workspaceId, options) => {
+          const result = await ctx.uiWorkspace.startSession(workspaceId, options);
+          const sid = (typeof result === "string" ? result : void 0) ?? ctx.get?.("uiSession")?.adapter?.current?.getSnapshot?.()?.key;
+          if (sid && statusStore.getSnapshot().nativeHandoffs?.pending?.[sid]) {
+            statusStore.setNativePending(sid, null);
+            void clearNativeHandoff(sid).catch(() => {
+            });
+          }
+          return result;
+        },
         open: (sessionId) => ctx.uiWorkspace.openSession(sessionId),
         searchSessions: async (query, signal) => {
           const result = await sessionsApi?.search(query, signal);
@@ -33639,7 +33668,7 @@ function NativeComposerAgentSwitch({ sessionId, useSessions, useWorkspaces, engi
   const instantState = (0, import_react51.useSyncExternalStore)(instantHandoff.subscribe, instantHandoff.getSnapshot, instantHandoff.getSnapshot);
   if (!sessionId) return null;
   const pendingHandoff = statusSnapshot.nativeHandoffs?.pending?.[sessionId];
-  const hasMessages = !session?.blank || Boolean(pendingHandoff);
+  const hasMessages = Boolean(session && !session.blank) || Boolean(pendingHandoff);
   return /* @__PURE__ */ (0, import_jsx_runtime56.jsx)(
     AgentSwitchControl,
     {
