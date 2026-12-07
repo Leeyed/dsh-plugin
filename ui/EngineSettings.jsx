@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { Button, IconRefreshOutlineRegular, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconRefreshOutlineRegular, Input, SegmentedControl, StateDot, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   cancelEngineLogin, checkEngineUpdate, listEngineProfiles, logoutEngineCli,
   mutateEngineProfile, pollEngineLogin, readActiveEngineLogin, startEngineLogin, submitEngineLoginCode, updateEngineCli,
 } from './chat-state.mjs'
 import { EngineLogo } from './EngineHero.jsx'
+import { connectionGroup } from './connection-menu.mjs'
 import { createLoginPopupController } from './login-popup.mjs'
 
 function parseEnvLines(text) {
@@ -50,6 +51,8 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
   const [editKeyVal, setEditKeyVal] = useState('')
   const [editBaseUrl, setEditBaseUrl] = useState('')
   const [editEnvText, setEditEnvText] = useState('')
+  const [editRoutePolicy, setEditRoutePolicy] = useState('auto')
+  const [editAuthStyle, setEditAuthStyle] = useState('default')
   const [loginJob, setLoginJob] = useState(null)
   const [startingLoginId, setStartingLoginId] = useState(null)
   const loginRequested = useRef(false)
@@ -249,9 +252,11 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
     try {
       const list = await mutateEngineProfile(engineId, payload)
       setProfilesByEngine(prev => ({ ...prev, [engineId]: list }))
-      await engineSource.refresh()
+      await engineSource.invalidate()
+      return true
     } catch (err) {
       setNotice({ text: err.message || t('request.failed'), error: true })
+      return false
     }
   }
 
@@ -261,13 +266,19 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
     setEditKeyVal('')
     setEditBaseUrl(prof.baseUrl || prof.defaultBaseUrl || '')
     setEditEnvText('')
+    setEditRoutePolicy(prof.routePolicy || 'auto')
+    setEditAuthStyle(prof.authStyle || 'default')
   }
 
   const handleSaveEdit = async () => {
     if (!editingProfile) return
     const { engineId, prof } = editingProfile
     const payload = { action: 'update', profileId: prof.id }
-    if (prof.kind === 'isolated') {
+    if (prof.kind === 'dsh') {
+      payload.routePolicy = editRoutePolicy
+      payload.baseUrl = editRoutePolicy === 'direct' ? editBaseUrl.trim() : ''
+      if (engineId === 'claude') payload.authStyle = editRoutePolicy === 'converted' ? 'default' : editAuthStyle
+    } else if (prof.kind === 'isolated') {
       if (!editName.trim()) return
       payload.name = editName.trim()
     } else if (prof.kind === 'env') {
@@ -277,8 +288,7 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
       if (prof.envKey && editKeyVal.trim()) payload.env = { [prof.envKey]: editKeyVal.trim() }
       payload.baseUrl = editBaseUrl.trim()
     }
-    await handleProfileAction(engineId, payload)
-    setEditingProfile(null)
+    if (await handleProfileAction(engineId, payload)) setEditingProfile(null)
   }
 
   const visibleEngines = focusedEngine ? engines.filter(item => item.id === focusedEngine) : engines
@@ -299,7 +309,11 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
         const s = eng.status || {}
         const isChecking = operations?.get(eng.id) === 'check' || operations?.has('all')
         const isUpdating = operations?.get(eng.id) === 'update'
-        const profiles = profilesByEngine[eng.id] || eng.profiles || []
+        const catalogProfiles = eng.profiles || []
+        const profiles = profilesByEngine[eng.id] || catalogProfiles
+        const groupedProfiles = ['dsh', 'native', 'isolated', 'env']
+          .map(group => ({ group, items: profiles.filter(profile => connectionGroup(profile) === group) }))
+          .filter(section => section.items.length > 0)
         const activeProfileId = eng.defaultProfileId || 'default'
         const activeProfile = profiles.find(item => item.id === activeProfileId)
         const isLoggingOut = loggingOutKey === `${eng.id}:${activeProfileId}`
@@ -415,9 +429,12 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
           {isExpanded && <div className={focusedEngine ? 'dchat-profile-panel dchat-profile-panel--flat' : 'dchat-profile-panel'}>
             {focusedEngine && addForm}
             {repeatedGoogleAccount && <div className="dchat-archive-meta" style={{ padding: '6px 0' }}>{t('engineSettings.agySameAccount')}</div>}
-            {profiles.map(prof => {
+            {groupedProfiles.map(({ group, items }) => <div key={group} className="dchat-profile-group">
+              {groupedProfiles.length > 1 && <div className="dchat-profile-group-label">{t('engine.sources.' + group)}</div>}
+              {items.map(prof => {
               const pKey = `${eng.id}:${prof.id}`
               const isDefault = prof.id === activeProfileId
+              const isDsh = prof.kind === 'dsh'
               const isNamedProfile = ['config', 'env', 'isolated'].includes(prof.kind)
               const agyNative = isAgy && prof.kind === 'default'
               const displayName = agyNative ? t('engineSettings.agyNative') : isNamedProfile ? prof.name : (prof.account || prof.authLabel || prof.name)
@@ -429,21 +446,23 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
                   <div className="dchat-profile-info">
                     <div className="dchat-profile-title-row">
                       <strong>{displayName}</strong>
-                      {isDefault && <span className="dchat-engine-pill">{t('engineSettings.defaultTag')}</span>}
-                      {prof.disabled && <span className="dchat-engine-pill" data-tone="warn">{t('engineSettings.disabledTag')}</span>}
-                      {prof.authenticated === false && <span className="dchat-engine-pill" data-tone="warn">
+                      {isDefault && <Tag tone="info">{t('engineSettings.defaultTag')}</Tag>}
+                      {isDsh && prof.routePolicy && <Tag tone={prof.routePolicy === 'direct' ? 'info' : 'neutral'}>{t('engineSettings.dshRoute.' + prof.routePolicy)}</Tag>}
+                      {prof.disabled && <Tag tone="warning">{t('engineSettings.disabledTag')}</Tag>}
+                      {prof.authenticated === false && <Tag tone="warning">
                         {prof.kind === 'snapshot' && eng.id === 'agy' ? t('engineSettings.readdOAuth') : prof.envKey ? t('engineSettings.missingKey', { key: prof.envKey }) : t('engine.notLoggedIn')}
-                      </span>}
+                      </Tag>}
                     </div>
-                    {(secondaryAccount || (isAgy && prof.kind === 'isolated')) && (
+                    {(secondaryAccount || (isAgy && prof.kind === 'isolated') || (isDsh && prof.baseUrl)) && (
                       <div className="dchat-archive-meta">
                         {secondaryAccount && <span>{secondaryAccount}</span>}
                         {isAgy && prof.kind === 'isolated' && <span>{t('engineSettings.agyIsolated')}</span>}
+                        {isDsh && prof.baseUrl && <span>{prof.baseUrl}</span>}
                       </div>
                     )}
                   </div>
                   <div className="dchat-profile-actions">
-                    {isNamedProfile && <Button variant="outline" size="sm"
+                    {(isNamedProfile || isDsh) && <Button variant="outline" size="sm"
                       onClick={() => isEditingThis ? setEditingProfile(null) : startEditProfile(eng.id, prof)}>
                       {t('engineSettings.edit')}
                     </Button>}
@@ -455,38 +474,75 @@ export function EngineSettings({ engineSource, focusedEngine, t }) {
                       disabled={Boolean(loggingOutKey) || loginBusy} onClick={() => void handleLogout(eng.id, prof.id)}>
                       {t(loggingOutKey === pKey ? 'engineSettings.loggingOut' : logoutLabel(eng.id, prof))}
                     </Button>}
-                    {!isDefault && !prof.disabled && (!isAgy || isOAuthProfile(prof)) && <Button variant="outline" size="sm"
+                    {!isDefault && !prof.disabled && (!isAgy || isDsh || isOAuthProfile(prof)) && <Button variant="outline" size="sm"
                       onClick={() => void handleProfileAction(eng.id, { action: 'setDefault', profileId: prof.id })}>
                       {t('engineSettings.setDefault')}
                     </Button>}
-                    {(!isAgy || isOAuthProfile(prof)) && <Button variant="outline" size="sm"
+                    {(!isAgy || isDsh || isOAuthProfile(prof)) && <Button variant="outline" size="sm"
                       onClick={() => void handleProfileAction(eng.id, { action: 'setDisabled', profileId: prof.id, disabled: !prof.disabled })}>
                       {t(prof.disabled ? 'engineSettings.enable' : 'engineSettings.disable')}
                     </Button>}
-                    {prof.id !== 'default' && prof.kind !== 'config' && <Button variant="outline" size="sm" className="dchat-profile-danger"
+                    {!isDsh && prof.id !== 'default' && prof.kind !== 'config' && <Button variant="outline" size="sm" className="dchat-profile-danger"
                       onClick={() => void handleProfileAction(eng.id, { action: 'delete', profileId: prof.id })}>
                       {t('engineSettings.deleteProfile')}
                     </Button>}
                   </div>
                 </div>
                 {isEditingThis && <div className="dchat-profile-form">
-                  {prof.kind === 'isolated' ? <input type="text" className="dchat-profile-input" aria-label={t('engineSettings.profileName')} value={editName}
+                  {isDsh ? <>
+                    <div className="dchat-profile-field">
+                      <span className="dchat-profile-field-label">{t('engineSettings.dshRoutePolicy')}</span>
+                      <SegmentedControl
+                        id={`${headingId}-${eng.id}-${prof.id}-route`}
+                        label={t('engineSettings.dshRoutePolicy')}
+                        className="dchat-profile-segmented"
+                        value={editRoutePolicy}
+                        onChange={setEditRoutePolicy}
+                        options={[
+                          { value: 'auto', label: t('engineSettings.dshRoute.auto') },
+                          { value: 'converted', label: t('engineSettings.dshRoute.converted') },
+                          { value: 'direct', label: t('engineSettings.dshRoute.direct') },
+                        ]}
+                      />
+                      <p className="dchat-profile-field-hint">{t('engineSettings.dshRoute.' + editRoutePolicy + '.hint')}</p>
+                    </div>
+                    {editRoutePolicy === 'direct' && <Input type="text" className="dchat-profile-input-wrap" value={editBaseUrl}
+                      onChange={e => setEditBaseUrl(e.target.value)} placeholder={t('engineSettings.dshDirectBaseUrl')}
+                      aria-label={t('engineSettings.dshDirectBaseUrl')} />}
+                    {eng.id === 'claude' && editRoutePolicy !== 'converted' && <div className="dchat-profile-field">
+                      <span className="dchat-profile-field-label">{t('engineSettings.dshAuthStyle')}</span>
+                      <SegmentedControl
+                        id={`${headingId}-${eng.id}-${prof.id}-auth`}
+                        label={t('engineSettings.dshAuthStyle')}
+                        className="dchat-profile-segmented"
+                        value={editAuthStyle}
+                        onChange={setEditAuthStyle}
+                        options={[
+                          { value: 'default', label: t('engineSettings.dshAuth.default') },
+                          { value: 'x-api-key', label: t('engineSettings.dshAuth.xApiKey') },
+                          { value: 'bearer', label: t('engineSettings.dshAuth.bearer'), title: 'Authorization: Bearer' },
+                        ]}
+                      />
+                    </div>}
+                  </>
+                  : prof.kind === 'isolated' ? <Input type="text" className="dchat-profile-input-wrap" aria-label={t('engineSettings.profileName')} value={editName}
                     onChange={e => setEditName(e.target.value)} />
                   : prof.kind === 'env' ? <textarea rows={3} className="dchat-profile-input" placeholder={t('engineSettings.envVarHint')} value={editEnvText}
                     onChange={e => setEditEnvText(e.target.value)} style={{ fontFamily: 'monospace' }} />
                   : <>
-                    {prof.envKey && <input type="password" className="dchat-profile-input" value={editKeyVal} onChange={e => setEditKeyVal(e.target.value)}
+                    {prof.envKey && <Input type="password" className="dchat-profile-input-wrap" value={editKeyVal} onChange={e => setEditKeyVal(e.target.value)}
                       placeholder={prof.hasEnvKeyOverride ? t('engineSettings.apiKeySaved') : t('engineSettings.apiKey', { key: prof.envKey })} />}
-                    <input type="text" className="dchat-profile-input" value={editBaseUrl} onChange={e => setEditBaseUrl(e.target.value)}
+                    <Input type="text" className="dchat-profile-input-wrap" value={editBaseUrl} onChange={e => setEditBaseUrl(e.target.value)}
                       placeholder={prof.defaultBaseUrl || t('engineSettings.baseUrl')} />
                   </>}
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div className="dchat-profile-form-actions">
                     <Button variant="primary" size="sm" disabled={prof.kind === 'isolated' && !editName.trim()} onClick={() => void handleSaveEdit()}>{t('engineSettings.saveProfile')}</Button>
                     <Button variant="outline" size="sm" onClick={() => setEditingProfile(null)}>{t('cancel')}</Button>
                   </div>
                 </div>}
               </div>
-            })}
+              })}
+            </div>)}
             {!focusedEngine && (addForm || <div className="dchat-profile-footer">
               {addButtons}
               {eng.canUpdate && !s.updateAvailable && <Button variant="outline" size="sm"

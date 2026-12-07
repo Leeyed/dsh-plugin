@@ -1,0 +1,22 @@
+export function connectionGroup(choice) {
+  if (choice.kind === 'dsh' || choice.id.startsWith('dsh:')) return 'dsh'
+  if (choice.kind === 'isolated' || choice.kind === 'env') return choice.kind
+  return 'native'
+}
+
+// Keep keyboard and pointer targets stable as route discovery completes.
+export function connectionOrder(choices, selected, key = 'id') {
+  function priority(choice) {
+    if (choice[key] === selected) return 0
+    if (choice.isDefault) return 1
+    return choice.routeMode === 'direct' ? 2 : 3
+  }
+  return new Map([...choices].sort((a,b) => priority(a) - priority(b))
+    .map((choice,index) => [choice[key],index]))
+}
+
+export function orderedChoices(choices, order, key = 'id') {
+  if (!order) return choices
+  const rank = choice => order.get(choice[key]) ?? order.size
+  return [...choices].sort((a,b) => rank(a) - rank(b))
+}

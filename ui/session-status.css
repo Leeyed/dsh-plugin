@@ -30,12 +30,12 @@
   height: 14px;
 }
 
-.dchat-stat-anchor[data-composer-stat='context'] {
+.dchat-stat-anchor[data-dchat-stat='context'] {
   flex-shrink: 0;
   font-size: var(--dsh-content-font-size-secondary, 13px);
 }
 
-.dchat-stat-anchor[data-composer-stat='account'] {
+.dchat-stat-anchor[data-dchat-stat='account'] {
   flex-shrink: 0;
 }
 
@@ -167,6 +167,10 @@ button.dchat-stat-pill:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.dchat-balance-amount {
+  font-variant-numeric: tabular-nums;
 }
 
 .dchat-quota-item {

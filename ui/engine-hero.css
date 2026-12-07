@@ -70,7 +70,7 @@
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 16px;
   background: var(--dsw-alias-bg-base);
-  box-shadow: 0 12px 32px #131e3724;
+  box-shadow: var(--dsw-elevation-prominent, 0 12px 32px rgb(0 0 0 / 16%));
 }
 
 .dchat-engine-headline img,
@@ -158,8 +158,8 @@
 }
 
 .dchat-engine-pill[data-tone='update'] {
-  background: color-mix(in srgb, var(--dsw-alias-state-info-primary, #2563eb) 14%, transparent);
-  color: var(--dsw-alias-state-info-primary, #2563eb);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 14%, transparent);
+  color: var(--dsw-alias-state-business-primary, #2563eb);
 }
 
 .dchat-engine-pill[data-tone='warn'] {
@@ -199,8 +199,8 @@
 }
 
 .dchat-engine-admin-btn[data-primary] {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-info-primary, #2563eb) 40%, transparent);
-  color: var(--dsw-alias-state-info-primary, #2563eb);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 40%, transparent);
+  color: var(--dsw-alias-state-business-primary, #2563eb);
 }
 
 .dchat-engine-admin-btn:disabled {

@@ -30,7 +30,7 @@ export function avoidComposerOverlap(region) {
       }
     }
     if (!stack) return
-    const nextCard = region.querySelector('[data-composer-card]')
+    const nextCard = region.querySelector('[data-composer-card], .dchat-composer')
     if (nextCard !== card) {
       if (card) resize.unobserve(card)
       card = nextCard
@@ -55,7 +55,7 @@ export function avoidComposerOverlap(region) {
   // The theme can mount its overlay after the Direct Chat component.
   const mounts = new win.MutationObserver(records => {
     if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node =>
-      node.nodeType === 1 && (node.matches('.eva-corner-stack, [data-composer-card]') || node.querySelector('.eva-corner-stack, [data-composer-card]'))))) schedule()
+      node.nodeType === 1 && (node.matches('.eva-corner-stack, [data-composer-card], .dchat-composer') || node.querySelector('.eva-corner-stack, [data-composer-card], .dchat-composer'))))) schedule()
   })
   mounts.observe(doc.body, { childList: true, subtree: true })
   resize.observe(region)

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -6,6 +6,11 @@ import { nativeUuid, openNativeDatabase } from './native-history.mjs'
 
 export const agyDataDirectory = (home = homedir()) => join(home, '.gemini', 'antigravity-cli')
 export const agyIdeDataDirectory = (home = homedir()) => join(home, '.gemini', 'antigravity')
+const dshManagedSettings = new Set([
+  'account', 'auth', 'authConfig', 'authMethod', 'authType', 'selectedAuthType', 'credentials',
+  'accessToken', 'refreshToken', 'oauthToken', 'apiKey', 'geminiApiKey', 'baseUrl', 'endpoint',
+  'providers', 'modelProvider', 'model', 'modelFeatures', 'customModels', 'customModelsConfig', 'orchestrator',
+])
 
 function linkItem(directory, name, source) {
   const path = join(directory, name)
@@ -59,6 +64,40 @@ export function prepareAgySessionDirectory({ historyDirectory, runtimeDirectory,
     if (statSync(join(credentials, name), { throwIfNoEntry: false })) linkItem(runtimeDirectory, name, credentials)
   }
   return runtimeDirectory
+}
+
+export function prepareAgyDshSessionDirectory({ home = homedir(), historyDirectory = agyDataDirectory(home) }) {
+  const gemini = join(home, '.gemini')
+  let settings = {}
+  try {
+    settings = JSON.parse(readFileSync(join(agyDataDirectory(home), 'settings.json'), 'utf8').replace(/^\uFEFF/, ''))
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new SyntaxError()
+  } catch (error) {
+    if (error instanceof SyntaxError) throw Object.assign(new Error('Antigravity settings.json does not contain a valid settings object'), { status: 409 })
+    if (error.code !== 'ENOENT') throw error
+  }
+  for (const key of dshManagedSettings) delete settings[key]
+  settings.modelProvider = 'gemini'
+  mkdirSync(gemini, { recursive: true, mode: 0o700 })
+  const appDataDirectory = mkdtempSync(join(gemini, 'dsh-'))
+  const cleanup = () => rmSync(appDataDirectory, { recursive: true, force: true })
+  try {
+    mkdirSync(historyDirectory, { recursive: true, mode: 0o700 })
+    const history = realpathSync(historyDirectory)
+    for (const name of ['conversations', 'brain', 'annotations']) {
+      mkdirSync(join(history, name), { recursive: true, mode: 0o700 })
+      linkItem(appDataDirectory, name, history)
+    }
+    // Give both AGY processes the same SQLite path before either opens the index.
+    closeSync(openSync(join(history, 'conversation_summaries.db'), 'a', 0o600))
+    linkItem(appDataDirectory, 'conversation_summaries.db', history)
+    // MCP uses the existing ~/.gemini/config directory. The app-data MCP directory contains its generated tool cache.
+    writeFileSync(join(appDataDirectory, 'settings.json'), JSON.stringify(settings), { mode: 0o600 })
+    return { appDataDirectory, cleanup }
+  } catch (error) {
+    cleanup()
+    throw error
+  }
 }
 
 function mergeDirectoryMissing(fromDir, toDir) {

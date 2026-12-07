@@ -28,10 +28,12 @@ function getDshRequire() {
 }
 
 import { spawnTerminalProcess, TerminalRetention } from './server/terminal-retention.mjs'
-import { createAccountUsageCache, excludesSubscriptionQuota } from './server/account-usage-cache.mjs'
+import { createAccountUsageCache, deepSeekBalanceCacheKey, excludesSubscriptionQuota, queryDeepSeekBalance } from './server/account-usage-cache.mjs'
 import { agyDataDirectory, agyIdeDataDirectory, migrateAgySharedHistory } from './server/agy-session-history.mjs'
 import { claudeExternalAuthEnvKeys, spawnCli } from './engines/cli-admin.mjs'
 import { createEngineRegistry } from './registry.mjs'
+import { createDshGateway, legacyClaudeDshBinding } from './server/dsh-gateway.mjs'
+import { nativeDshEndpoint, resolveOfficialDeepSeekBalanceKey } from './server/dsh-native-route.mjs'
 
 function compareSemver(a, b) {
   const parse = v => /(\d+\.\d+\.\d+)/.exec(String(v || ''))?.[1]?.split('.').map(Number)
@@ -51,11 +53,13 @@ import { nativeCatalog, nativeId, nativeUuid } from './server/native-history.mjs
 import { commandExecution, completeExecution, toolDiffs, toolErrorText, toolLocations, toolRead, toolSearch } from './server/tool-activity.mjs'
 
 export const name = 'direct-chat'
-export const inject = { webServer: true, connection: true, subprocess: false }
+export const inject = { webServer: true, connection: true, subprocess: false, llm: false, attachments: false, settings: false, credentials: false, deepseekAccount: false, configEditor: false, launchEnvironment: false }
 const base = '/api/direct-chat/sessions'
 const store = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'direct-chat')
 const reject = (status, message) => Object.assign(new Error(message), { status })
 const validSessionId = id => nativeUuid.test(id) || /^local-[\da-f]{32}$/.test(id)
+const supportsDsh = engine => ['claude','codex','agy'].includes(engine)
+const isDshProfile = (engine, profileId) => supportsDsh(engine) && typeof profileId === 'string' && profileId.startsWith('dsh:')
 const textField = (value, label) => {
   if (typeof value !== 'string' || !value.trim()) throw reject(400, label + ' is required')
   return value
@@ -160,6 +164,52 @@ export function apply(ctx, config = {}) {
   }
   const sessions = new Map()
   const engines = createEngineRegistry(config)
+  const dshGateway = createDshGateway(ctx, (sessionId, catalogChanged) => {
+    const s = sessions.get(sessionId)
+    if (!s?.adapterLaunch?.dshProfile || !s.adapter) return
+    const options = s.adapter.options
+    const capabilitiesMedia = s.adapter.capabilities
+    const fields = dshAdapterFields(s.adapterLaunch,s.adapter)
+    const optionsChanged = !isDeepStrictEqual(s.record.options,options)
+    const mediaChanged = !isDeepStrictEqual(s.record.capabilitiesMedia,capabilitiesMedia)
+    if (!optionsChanged && !mediaChanged && s.record.dshReasoningEffort===fields.dshReasoningEffort &&
+        s.record.dshProfileName===fields.dshProfileName) return
+    const next = {...s.record,...fields,options,capabilitiesMedia}
+    save(s,next)
+    Object.assign(s.record,next)
+    s.adapterLaunch = {...s.adapterLaunch,dshReasoningEffort:fields.dshReasoningEffort,dshTitleModel:savedTitleModel(options)}
+    s.adapter.refreshCommands?.()
+    if (catalogChanged) broadcast(s,'snapshot',snapshot(s))
+    else {
+      if (optionsChanged) broadcast(s,'options',options)
+      if (mediaChanged) broadcast(s,'capabilities',sessionCapabilities(s))
+    }
+  }, (sessionId, {provider,model,routeMode}) => {
+    const s = sessions.get(sessionId)
+    const message = s?.turn?.userMessage
+    if (!message || s.turn.settling) return
+    const routes = message.dshRoutes ??= []
+    let route = routes.find(item=>item.provider===provider && item.model===model && item.routeMode===routeMode)
+    if (!route) {
+      route = {provider,model,routeMode}
+      routes.push(route)
+      publishMessage(s,message)
+    }
+    return status => {
+      if (!s.record.messages.includes(message) || route.lastHttpError===status) return
+      route.lastHttpError = status
+      publishMessage(s,message)
+    }
+  }, config.nativeEndpoints, (engine, provider) => {
+    const override = engineProfiles(engine).overrides?.['dsh:' + encodeURIComponent(provider)]
+    if (!override || typeof override !== 'object') return undefined
+    const mode = ['auto', 'converted', 'direct'].includes(override.routePolicy) ? override.routePolicy : undefined
+    const baseUrl = typeof override.baseUrl === 'string' && override.baseUrl.trim() ? override.baseUrl.trim() : undefined
+    const authStyle = ['bearer', 'x-api-key'].includes(override.authStyle) ? override.authStyle : undefined
+    return mode || baseUrl || authStyle
+      ? { ...(mode ? { mode } : {}), ...(baseUrl ? { baseUrl } : {}), ...(authStyle ? { authStyle } : {}) }
+      : undefined
+  })
   const catalog = nativeCatalog({registry:engines})
   const viewDir = join(store,'workspace-state')
   mkdirSync(viewDir,{recursive:true,mode:0o700})
@@ -185,9 +235,20 @@ export function apply(ctx, config = {}) {
   const deleted = new Map()
   let accountUsage = createAccountUsageCache()
   const changeKey = record => nativeId(record.engine,record.remoteId || record.id)
+  const previousNativeIds = record => record.engine === 'codex' && Array.isArray(record.previousRemoteIds) ? record.previousRemoteIds : []
+  const isPreviousNativeParent = (record, indexed) => Boolean(indexed?.nativeParent && previousNativeIds(record).includes(indexed.nativeParent))
   const isChild = (record, indexed) => Boolean(record.parentId || record.nativeParent || record.isChild ||
-    indexed?.parentId || indexed?.nativeParent || indexed?.isChild)
-  const activeSession = s => s.busy || s.forking || s.opening || s.cancelling || s.switchingAccount || activeTask(s.record.taskStatus)
+    (!isPreviousNativeParent(record,indexed) && (indexed?.parentId || indexed?.nativeParent || indexed?.isChild)))
+  const indexedRecord = (record, native) => native.get(record.remoteId ? changeKey(record) : record.id)
+  function visibleRecords(cached, native) {
+    const knownNativeIds = new Set(cached.flatMap(record => [changeKey(record),
+      ...previousNativeIds(record).map(id => nativeId(record.engine,id))]))
+    return [...cached.filter(r=>r.messages.length || r.queue.length || r.imported || r.forkedFrom || r.parentId),
+      ...[...native.values()].filter(record=>!knownNativeIds.has(changeKey(record)))]
+  }
+  const activeSession = (s, includeDshConfiguration = true) =>
+    ((includeDshConfiguration || !s.configuringDshOption) && (s.busy || s.opening)) ||
+    s.forking || s.cancelling || s.switchingAccount || activeTask(s.record.taskStatus)
   function requirePresent(id, record = sessions.get(id)?.record) {
     const key=record && changeKey(record)
     if (deleted.has(id) || deleted.has(key)) throw reject(404,'Unknown session')
@@ -359,9 +420,7 @@ export function apply(ctx, config = {}) {
   async function archiveWorkspace(cwd) {
     const native = await catalog.list()
     const cached = [...sessions.values()].map(s => s.record)
-    const knownIds = new Set(cached.map(r => r.engine + '/' + r.remoteId))
-    const entries = [...cached.filter(r => r.messages.length || r.queue.length || r.imported || r.forkedFrom || r.parentId),
-      ...[...native.values()].filter(r => !knownIds.has(r.engine + '/' + r.remoteId))]
+    const entries = visibleRecords(cached,native)
     const archivedIds = []
     const refreshedEngines = new Set()
     let skippedActive = 0
@@ -369,7 +428,7 @@ export function apply(ctx, config = {}) {
     for (const r of entries) {
       const key = changeKey(r)
       if (!engines.has(r.engine) || deleted.has(r.id) || deleted.has(key)) continue
-      const indexed = native.get(r.id) || (r.remoteId && native.get(nativeId(r.engine, r.remoteId)))
+      const indexed = indexedRecord(r,native)
       if (isChild(r, indexed)) continue
       if ((r.cwd || '') !== cwd) continue
       syncArchived(r, indexed)
@@ -695,7 +754,7 @@ export function apply(ctx, config = {}) {
       const hasAttention = s.permissions.size > 0 || s.elicitations.size > 0 || pendingReviews.length > 0
       const state = hasAttention
         ? 'attention'
-        : (s.busy || s.opening || hasPendingTools(s))
+        : ((!s.configuringDshOption && (s.busy || s.opening)) || hasPendingTools(s))
           ? 'running'
           : s.unreadError
             ? 'error'
@@ -740,9 +799,10 @@ export function apply(ctx, config = {}) {
     }
     return items.sort((a, b) => b.updatedAt - a.updatedAt)
   }
-  function broadcastGlobalStatus() {
+  function broadcastGlobalStatus(extra) {
     if (!statusClients.size) return
-    const frame = 'data: ' + JSON.stringify({ sessions: sessionStatusSnapshot() }) + '\n\n'
+    const payload = extra ? { sessions: sessionStatusSnapshot(), ...extra } : { sessions: sessionStatusSnapshot() }
+    const frame = 'data: ' + JSON.stringify(payload) + '\n\n'
     for (const client of statusClients) client.write(frame)
   }
   const profilesFile = join(store, 'profiles.json')
@@ -754,10 +814,10 @@ export function apply(ctx, config = {}) {
       return {}
     }
   }
-  function writeProfiles(data) {
+  function writeProfiles(data, {invalidateAccountUsage = true} = {}) {
     writeFileSync(profilesFile + '.tmp', JSON.stringify(data), { mode: 0o600 })
     renameSync(profilesFile + '.tmp', profilesFile)
-    accountUsage=createAccountUsageCache()
+    if (invalidateAccountUsage) accountUsage=createAccountUsageCache()
   }
   function engineProfiles(engineId) {
     const all = readProfiles()
@@ -766,7 +826,32 @@ export function apply(ctx, config = {}) {
     const defaultProfileId = typeof entry.defaultProfileId === 'string' ? entry.defaultProfileId : 'default'
     const overrides = entry.overrides && typeof entry.overrides === 'object' ? entry.overrides : {}
     const defaultOptions = entry.defaultOptions && typeof entry.defaultOptions === 'object' ? entry.defaultOptions : {}
-    return { defaultProfileId, list, overrides, defaultOptions }
+    const defaultDshModels = entry.defaultDshModels && typeof entry.defaultDshModels === 'object' ? entry.defaultDshModels : {}
+    return { defaultProfileId, list, overrides, defaultOptions, defaultDshModels }
+  }
+  function dshDefaults(profile, modelId) {
+    const preferred = profile.defaults
+    const dshModel = modelId ?? profile.models.find(item => item.id === preferred?.model)?.id ?? profile.models[0].id
+    const dshTitleModel = profile.models.find(item => item.id === preferred?.titleModel)?.id
+    const effort = preferred?.efforts?.[dshModel]
+    return { dshModel, dshReasoningEffort: typeof effort === 'string' ? effort : undefined, dshTitleModel }
+  }
+  function rememberDshOption(record, id, value) {
+    const all = readProfiles()
+    const entry = { ...all[record.engine] }
+    const accounts = { ...entry.defaultDshModels }
+    const previous = accounts[record.profileId]
+    const defaults = { ...previous }
+    if (id === 'model') defaults.model = value
+    if (id === 'reasoning_effort' && record.dshModel) {
+      defaults.efforts = { ...defaults.efforts, [record.dshModel]: record.dshReasoningEffort ?? null }
+    }
+    if (id === 'dsh_title_model') defaults.titleModel = savedTitleModel(record.options) ?? null
+    if (isDeepStrictEqual(previous, defaults)) return
+    accounts[record.profileId] = defaults
+    entry.defaultDshModels = accounts
+    all[record.engine] = entry
+    writeProfiles(all, {invalidateAccountUsage:false})
   }
   function sanitizeEnvMap(raw) {
     const env = {}
@@ -870,7 +955,7 @@ export function apply(ctx, config = {}) {
     }
     return undefined
   }
-  function sessionProfiles(provider, {list, overrides} = engineProfiles(provider.id)) {
+  function sessionProfiles(provider, {list, overrides, defaultDshModels} = engineProfiles(provider.id)) {
     const defaults = [{id:'default', name:'Default', kind:'default'}]
     const raw = provider.id === 'agy'
       ? [...defaults, ...list.filter(item => item.kind === 'isolated')]
@@ -878,7 +963,18 @@ export function apply(ctx, config = {}) {
           if (item.kind === 'env') return Boolean(sanitizeEnvMap(item.env) || sanitizeEnvMap(overrides[item.id]?.env))
           return item.kind !== 'snapshot' && (item.kind !== 'isolated' || ['codex','claude'].includes(provider.id))
         })
-    return raw.map(item => ({ ...item, disabled: Boolean(overrides[item.id]?.disabled) }))
+    const profiles = raw.map(item => ({ ...item, disabled: Boolean(overrides[item.id]?.disabled) }))
+    if (supportsDsh(provider.id)) profiles.push(...dshGateway.profiles(provider.id).map(item => ({
+      ...item, disabled: Boolean(overrides[item.id]?.disabled), defaults: defaultDshModels?.[item.id],
+    })))
+    return profiles
+  }
+  function availableDefaultProfileId(engine, profileId, available) {
+    if (!isDshProfile(engine, profileId) || available.some(item => item.id === profileId && !item.disabled)) return profileId
+    return available.find(item => !item.disabled)?.id ?? profileId
+  }
+  function nativeDefaultProfileId(engine, profileId = engineProfiles(engine).defaultProfileId) {
+    return isDshProfile(engine, profileId) ? 'default' : profileId
   }
   function agyAutomaticName(item) {
     return item.kind === 'isolated' && (item.autoNamed ?? /^Antigravity #\d+$/.test(item.name))
@@ -916,7 +1012,7 @@ export function apply(ctx, config = {}) {
     return item.name
   }
   function sessionProfileId(record) {
-    return record.profileId ?? (record.imported || record.engine==='agy' ? 'default' : engineProfiles(record.engine).defaultProfileId)
+    return record.profileId ?? (record.imported || record.engine==='agy' ? 'default' : nativeDefaultProfileId(record.engine))
   }
   function agyHistoryProfileId(record) {
     return record.agyHistoryProfileId ?? sessionProfileId(record)
@@ -981,6 +1077,7 @@ export function apply(ctx, config = {}) {
   }
   function profileModelProvider(provider, profile, overrides) {
     if (!profile || provider.id!=='codex') return
+    if (profile.kind==='dsh') return 'dsh-direct-chat'
     const env=profile.kind==='isolated' ? {CODEX_HOME:join(store,'profiles','codex',profile.id)} : profileSettings(profile,overrides).env
     return profile.modelProvider || provider.defaultModelProvider?.(env,profile.configProfile)
   }
@@ -999,12 +1096,13 @@ export function apply(ctx, config = {}) {
       } catch { return false }
     })
   }
-  function sessionAccount(s) {
+  function sessionAccount(s, includeDshConfiguration = true) {
     const r=s.record
     const id=sessionProfileId(r)
     const provider=engines.get(r.engine)
     const profiles=engineProfiles(r.engine)
     const available=provider ? sessionProfiles(provider,profiles) : []
+    const defaultProfileId=availableDefaultProfileId(r.engine,profiles.defaultProfileId,available)
     const current=available.find(item=>item.id===id)
     const describe=item=>{
       const account=sessionProfileIdentity(provider,item)
@@ -1012,32 +1110,48 @@ export function apply(ctx, config = {}) {
       const label=item.id==='default'
         ? (name !== item.name && name) || account || 'Default configuration'
         : name || item.id
-      return {id:item.id,label,...(account ? {account} : {})}
+      const modes = item.kind === 'dsh' && item.models?.map(model=>model.routeMode)
+      const routeMode = modes?.length && modes.every(Boolean) ? (modes.every(mode=>mode===modes[0]) ? modes[0] : 'mixed') : undefined
+      return {id:item.id,label,kind:item.kind,isDefault:item.id===defaultProfileId,...(account ? {account} : {}),...(routeMode ? {routeMode} : {})}
     }
     const retainedHistory=hasSessionHistory(r)
     const canResumeAgy=r.engine==='agy' && (!retainedHistory || nativeUuid.test(r.remoteId))
-    const modelProvider=r.engine==='codex' && retainedHistory && (r.modelProvider || profileModelProvider(provider,current,profiles.overrides))
-    const choices=available.filter(item=>item.id===id || (!item.disabled && (canResumeAgy || (sharesSessionHistory(r.engine,item,profiles.overrides) &&
-      (!modelProvider || modelProvider===profileModelProvider(provider,item,profiles.overrides))))))
-      .map(describe)
+    const choices=available.filter(item=>item.id===id || (!item.disabled &&
+      (canResumeAgy || sharesSessionHistory(r.engine,item,profiles.overrides)))).map(describe)
     const key=changeKey(r)
-    const canChoose=Boolean(current && choices.length>1 && (canResumeAgy || sharesSessionHistory(r.engine,current,profiles.overrides)) &&
+    const missingDsh=!current && isDshProfile(r.engine,id)
+    const canChoose=Boolean((current || missingDsh) && choices.length>(missingDsh ? 0 : 1) &&
+      (canResumeAgy || missingDsh || sharesSessionHistory(r.engine,current,profiles.overrides)) &&
       (!retainedHistory || r.remoteId))
     const readOnly=isChildSession(r) || r.resumable===false || isArchived(r)
-    const busy=canChoose && (activeSession(s) || accountChanges.has(key) || archiveChanges.has(key) || renameChanges.has(key) || deleting.has(key) ||
+    const busy=canChoose && (activeSession(s,includeDshConfiguration) || accountChanges.has(key) || archiveChanges.has(key) || renameChanges.has(key) || deleting.has(key) ||
       r.queue.length || s.permissions.size || s.elicitations.size || hasPendingTools(s) || [...sessions.values()].some(other=>other!==s && (
-        (other.record.parentId===r.id && activeSession(other)) ||
-        (r.remoteId && other.record.engine===r.engine && other.record.remoteId===r.remoteId && (other.adapter || activeSession(other)))
+        (other.record.parentId===r.id && activeSession(other,includeDshConfiguration)) ||
+        (r.remoteId && other.record.engine===r.engine && other.record.remoteId===r.remoteId && (other.adapter || activeSession(other,includeDshConfiguration)))
       )))
     const canSwitch=canChoose && !readOnly && !busy
     const switchBlockedReason=!canSwitch && available.some(item=>item.id!==id && !item.disabled)
-      ? !current ? 'unavailable' : readOnly ? 'readOnly' : busy ? 'busy' : 'history'
+      ? (!current && !missingDsh) ? 'unavailable' : readOnly ? 'readOnly' : busy ? 'busy' : 'history'
       : undefined
-    const selected=choices.find(choice=>choice.id===id) ?? {id,label:profiles.list.find(item=>item.id===id)?.name || id}
+    const selected=choices.find(choice=>choice.id===id) ?? {id,label:r.dshProfileName || profiles.list.find(item=>item.id===id)?.name || id,
+      ...(isDshProfile(r.engine,id) ? {kind:'dsh'} : {})}
     return {...selected,canSwitch,choices,
       ...(switchBlockedReason ? {switchBlockedReason} : {})}
   }
+  function savedTitleModel(options) {
+    const selected = options?.find(option=>option.id==='dsh_title_model')?.currentValue
+    return selected?.startsWith('model:') ? selected.slice(6) : undefined
+  }
   function accountLaunch(record, provider, profileId = sessionProfileId(record), switching = false) {
+    if (isDshProfile(record.engine,profileId)) {
+      if (switching) {
+        const target = sessionProfiles(provider).find(item => item.id === profileId && !item.disabled)
+        if (!target) throw reject(409, 'The selected account is unavailable')
+        return {engine:record.engine,dshProfile:profileId,...dshDefaults(target)}
+      }
+      return {engine:record.engine,dshProfile:profileId,dshModel:record.dshModel,
+        dshReasoningEffort:record.dshReasoningEffort,dshTitleModel:savedTitleModel(record.options)}
+    }
     const profiles=engineProfiles(record.engine)
     const profile=sessionProfiles(provider,profiles).find(item=>item.id===profileId)
     if (!profile) throw reject(409,'The account bound to this session is unavailable')
@@ -1052,6 +1166,31 @@ export function apply(ctx, config = {}) {
       ...(baseUrl && modelProvider ? ['-c',`model_providers.${modelProvider}.base_url=${JSON.stringify(baseUrl)}`] : []),
     ] : []
     return { ...(Object.keys(env).length ? {env} : {}), ...(extraArgs.length ? {extraArgs} : {}), ...(modelProvider ? {modelProvider} : {}) }
+  }
+  async function startAccountAdapter(launch, sessionId, start) {
+    if (!launch.dshProfile) return start(launch)
+    const binding = await dshGateway.launch(launch.dshProfile,sessionId,launch.dshModel,launch.dshReasoningEffort,controller.signal,launch.engine,launch.dshTitleModel)
+    const originalSetModel = binding.setModel.bind(binding)
+    binding.setModel = value => {
+      const remembered = engineProfiles(launch.engine).defaultDshModels?.[launch.dshProfile]?.efforts?.[value]
+      return originalSetModel(value, typeof remembered === 'string' ? remembered : undefined)
+    }
+    const {env, revoke} = binding
+    try {
+      controller.signal.throwIfAborted()
+      const args = launch.engine === 'claude' ? {claudeModel:binding.model,claudeDsh:binding}
+        : launch.engine === 'codex' ? {codexDsh:binding} : {agyDsh:binding}
+      const adapter = await start({env,...args})
+      adapter.getDshReasoningEffort = () => binding.reasoningEffort
+      adapter.getDshContextWindow = () => binding.contextWindow
+      const close = adapter.close.bind(adapter)
+      let closing
+      adapter.close = () => closing ??= Promise.resolve().then(close).finally(revoke)
+      return adapter
+    } catch (error) {
+      revoke()
+      throw error
+    }
   }
   function profileLoginCommand(provider, env) {
     const base = provider?.loginCommand || provider?.id || ''
@@ -1090,14 +1229,18 @@ export function apply(ctx, config = {}) {
   }
 
   async function listEngineProfilesWithStatus(provider) {
-    const { defaultProfileId, list, overrides } = engineProfiles(provider.id)
+    if (supportsDsh(provider.id)) await dshGateway.refresh().catch(() => {})
+    const settings = engineProfiles(provider.id)
+    const { list, overrides } = settings
+    const available = sessionProfiles(provider, settings)
+    const defaultProfileId = availableDefaultProfileId(provider.id, settings.defaultProfileId, available)
     const configList = typeof provider.configProfiles === 'function' ? provider.configProfiles() : []
     const entries = [
       { id: 'default', name: 'Default', kind: 'default', isDefault: defaultProfileId === 'default' },
       ...configList.map(item => ({ ...item, isDefault: defaultProfileId === item.id })),
       ...list.map(item => ({ ...item, isDefault: defaultProfileId === item.id })),
     ]
-    return Promise.all(entries.map(async item => {
+    const native = await Promise.all(entries.map(async item => {
       const override = overrides[item.id]
       const env = item.kind === 'config'
         ? sanitizeEnvMap(override?.env)
@@ -1146,6 +1289,15 @@ export function apply(ctx, config = {}) {
         loginCommand: ['env', 'config', 'snapshot'].includes(item.kind) ? '' : profileLoginCommand(provider, env),
       }
     }))
+    return [...native, ...available.filter(item => item.kind === 'dsh').map(item => {
+      const override = overrides[item.id]
+      return {
+        id: item.id, name: item.name, kind: item.kind, isDefault: item.id === defaultProfileId, disabled: item.disabled,
+        ...(override?.routePolicy ? { routePolicy: override.routePolicy } : {}),
+        ...(override?.baseUrl ? { baseUrl: override.baseUrl } : {}),
+        ...(override?.authStyle ? { authStyle: override.authStyle } : {}),
+      }
+    })]
   }
 
   const loginJobs = new Map()
@@ -1185,7 +1337,7 @@ export function apply(ctx, config = {}) {
     if (profileId !== undefined) textField(profileId, 'profileId')
     if (createProfile !== undefined && typeof createProfile !== 'boolean') throw reject(400, 'createProfile must be a boolean')
     const profiles = engineProfiles(provider.id)
-    let targetProfileId = profileId || profiles.defaultProfileId
+    let targetProfileId = profileId || nativeDefaultProfileId(provider.id, profiles.defaultProfileId)
     const existing = activeLogin(provider.id)
     if (existing) {
       if (existing.creating === Boolean(createProfile) && (createProfile || existing.profileId === targetProfileId)) return loginDetails(existing)
@@ -1330,7 +1482,8 @@ export function apply(ctx, config = {}) {
     if (prev.pending) return prev.pending
     const job = (async () => {
       const next = { ...prev, updating: false, error: undefined }
-      const { defaultProfileId, list, overrides } = engineProfiles(provider.id)
+      const { defaultProfileId: configuredProfileId, list, overrides } = engineProfiles(provider.id)
+      const defaultProfileId = nativeDefaultProfileId(provider.id, configuredProfileId)
       const defaultEnv = resolveProfileEnv(provider.id, defaultProfileId)
       const unavailableAgy = provider.id === 'agy' && defaultProfileId !== 'default' &&
         !list.some(item => item.id === defaultProfileId && item.kind === 'isolated')
@@ -1423,6 +1576,10 @@ export function apply(ctx, config = {}) {
   const controller = new AbortController()
   function attach(record, draft = false) {
     record.profileId ??= sessionProfileId(record)
+    if (isDshProfile(record.engine,record.profileId)) {
+      const legacy = legacyClaudeDshBinding(record.profileId)
+      if (legacy) Object.assign(record,legacy)
+    }
     record.capabilities = capabilityUpdates(record.capabilities)
     record.queue ??= []
     const session = { record, draft, clients: new Set(), permissions: new Map(), elicitations: new Map(), updates: [...record.capabilities], busy: false, queuePaused: Boolean(record.queue.length), lastText: null, adapter: null, opening: null, closing: null, idleTimer: null, saveTimer: null }
@@ -1448,9 +1605,9 @@ export function apply(ctx, config = {}) {
       record.createdAt ||= stat.birthtimeMs || stat.mtimeMs
       record.updatedAt ||= stat.mtimeMs
       record.messages = compactMessages(record.messages)
-      const unbound = record.profileId == null
+      const previousProfileId = record.profileId
       const session = attach(record)
-      let changed = unbound
+      let changed = record.profileId !== previousProfileId
       if (activeTask(record.taskStatus)) {
         record.taskStatus = 'interrupted'
         changed = true
@@ -1565,7 +1722,10 @@ export function apply(ctx, config = {}) {
     if (!r.remoteId) return
     const provider = engines.get(r.engine)
     if (!provider) return
-    if (['agy', 'codex', 'claude'].includes(r.engine)) {
+    if (isDshProfile(r.engine,sessionProfileId(r)) && force && provider.history) {
+      return catalog.findInDirectory(r.engine,r.remoteId)
+    }
+    if (['agy', 'codex', 'claude'].includes(r.engine) && !isDshProfile(r.engine,sessionProfileId(r))) {
       const id = r.engine === 'agy' ? agyHistoryProfileId(r) : sessionProfileId(r)
       const settings = engineProfiles(r.engine)
       const profile = sessionProfiles(provider, settings).find(item => item.id === id)
@@ -1592,7 +1752,7 @@ export function apply(ctx, config = {}) {
   }
   async function mergeNativeContinuation(s, entry, force) {
     const r = s.record
-    if (!entry || !r.remoteId || !r.messages.length || nativeSyncBusy(s)) return false
+    if (!entry || r.remoteId!==entry.remoteId || !r.messages.length || nativeSyncBusy(s)) return false
     if (s.nativeSync) return s.nativeSync
     const revision = nativeRevision(entry)
     const web = r.messages
@@ -1604,14 +1764,14 @@ export function apply(ctx, config = {}) {
     s.nativeSync = (async () => {
       const rows = await catalog.messages(entry).catch(() => undefined)
       requirePresent(r.id, r)
+      if (r.remoteId!==entry.remoteId || sessionProfileId(r)!==account) return false
       if (!rows?.length) {
         s.nativeReadUnavailable = true
         return false
       }
       s.nativeReadUnavailable = false
       const native = compactMessages(rows)
-      if (nativeSyncBusy(s) || r.messages !== web || web.length !== length || r.updatedAt !== updatedAt ||
-          r.remoteId !== entry.remoteId || sessionProfileId(r) !== account) return false
+      if (nativeSyncBusy(s) || r.messages !== web || web.length !== length || r.updatedAt !== updatedAt) return false
       const start = r.nativeTailStart ?? length
       let result = compareNativeHistory(web.slice(0, start), native, {
         attachmentPath: attachment => {
@@ -1695,7 +1855,7 @@ export function apply(ctx, config = {}) {
       s.childTranscriptRevision = childRevision
       r.resumable = entry.resumable
       r.transcriptVersion = version
-      if (entry.nativeParent) r.parentId = localIdFor(entry.engine, entry.nativeParent) ?? r.parentId
+      r.parentId = indexedParentId(r,entry) ?? r.parentId
       if (messages.length) {
         r.messages = messages
         delete r.historyNotice
@@ -1734,6 +1894,7 @@ export function apply(ctx, config = {}) {
     const wasArchived=isArchived(s.record)
     syncArchived(s.record,entry)
     const synced=await syncImportedFromEntry(s,entry)
+    if (s.record.remoteId!==remoteId) return
     if (synced && s.record.engine === 'agy') {
       const documents = reviewArtifacts(s.record)
       if (JSON.stringify(documents) !== JSON.stringify(s.reviewArtifacts)) {
@@ -1905,6 +2066,17 @@ export function apply(ctx, config = {}) {
     if (!remoteId) return undefined
     return [...sessions.values()].find(s=>s.record.engine===engine && s.record.remoteId===remoteId)?.record.id ?? nativeId(engine,remoteId)
   }
+  function indexedParentId(record, entry) {
+    if (!isPreviousNativeParent(record,entry)) return localIdFor(record.engine,entry?.nativeParent)
+  }
+  function sessionForNativeAlias(id) {
+    if (!id?.startsWith('local-')) return
+    for (const session of sessions.values()) {
+      const record = session.record
+      const previous = previousNativeIds(record)
+      if (previous.length && (changeKey(record)===id || previous.some(remoteId=>nativeId(record.engine,remoteId)===id))) return session
+    }
+  }
   function agentList(s) {
     const children = [...sessions.values()].filter(child => child.record.parentId === s.record.id && child.record.requestId)
     const indexed = new Map((s.indexedAgents || []).map(agent=>[agent.agentId || agent.remoteId,agent]))
@@ -1942,26 +2114,40 @@ export function apply(ctx, config = {}) {
     const parent=sessions.get(s.record.parentId)
     if(parent) broadcast(parent,'agents',agentList(parent))
   }
+  function sessionCapabilities(s) {
+    const r = s.record
+    const media = (s.adapter ? undefined : s.view?.capabilities) ?? r.capabilitiesMedia
+    return {...media,readOnly:r.resumable===false || isArchived(r),
+      parallel:r.resumable!==false && !r.parentId && r.messages.length>0,steer:typeof s.adapter?.steer === 'function'}
+  }
   function snapshot(s) {
     const {id, engine, cwd, messages, options} = s.record
+    const busy = s.busy && !s.configuringDshOption
     const title=displayTitle(s.record)
     const view=s.adapter ? undefined : s.view
     const updates=Array.isArray(view?.commands)
       ? [...s.updates.filter(item=>item.update?.sessionUpdate!=='available_commands_update'),{update:{sessionUpdate:'available_commands_update',availableCommands:view.commands}}]
       : s.updates
-    const waitingForAgyCatalog = engine === 'agy' && !s.adapter && !isArchived(s.record) && s.record.resumable !== false
-    const visibleOptions = waitingForAgyCatalog ? (options ?? []).filter(option => !['model','thought_level'].includes(option.category ?? option.id)) : view?.options ?? options
-    return { id, engine, title, cwd, messages, nativeConflict:Boolean(s.nativeConflict), options:visibleOptions, account:sessionAccount(s), canFork:canFork(s.record) && !isArchived(s.record), historyNotice:s.record.historyNotice, createdAt:s.record.createdAt, updatedAt:s.record.updatedAt, archived:isArchived(s.record), metrics:s.record.metrics || {}, agents:agentList(s), parentId:s.record.parentId,
+    const waitingForAgyCatalog = engine === 'agy' && !isDshProfile(engine,s.record.profileId) && !s.adapter && !isArchived(s.record) && s.record.resumable !== false
+    let visibleOptions = waitingForAgyCatalog ? (options ?? []).filter(option => !['model','thought_level'].includes(option.category ?? option.id)) : view?.options ?? options
+    if (!s.adapter && isDshProfile(engine,s.record.profileId)) {
+      const profile=dshGateway.profiles(engine).find(item=>item.id===s.record.profileId)
+      if (profile?.models.some(model=>model.id===s.record.dshModel)) {
+        visibleOptions=visibleOptions?.map(option=>option.id==='model' ? {...option,currentValue:s.record.dshModel,
+          options:profile.models.map(({id,...rest})=>({value:id,...rest}))} : option)
+      }
+    }
+    return { id, engine, title, cwd, messages, nativeConflict:Boolean(s.nativeConflict), options:visibleOptions, account:sessionAccount(s,false), canFork:canFork(s.record) && !isArchived(s.record), historyNotice:s.record.historyNotice, createdAt:s.record.createdAt, updatedAt:s.record.updatedAt, archived:isArchived(s.record), metrics:s.record.metrics || {}, agents:agentList(s), parentId:s.record.parentId,
       ...(engine === 'agy' ? {reviewArtifacts:s.reviewArtifacts ??= reviewArtifacts(s.record)} : {}),
       ...(engine === 'agy' && s.steering?.echo ? {steering:s.steering.echo} : {}),
       ...(s.openError ? { error: s.openError, ...(s.openErrorCode ? { errorCode: s.openErrorCode } : {}) }
         : s.record.lastError ? { error: s.record.lastError } : {}),
-      ...(s.busy && s.retryNotice ? { retry: s.retryNotice } : {}),
-      capabilities:{...(view?.capabilities ?? s.record.capabilitiesMedia),readOnly:s.record.resumable===false || isArchived(s.record),parallel:s.record.resumable!==false && !s.record.parentId && messages.length>0,steer:typeof s.adapter?.steer === 'function'},
-      busy: s.busy, runStartedAt: s.busy ? (s.turnStartedAt ?? undefined) : undefined, permissions: [...s.permissions.values()], elicitations: [...s.elicitations.values()], updates, queue:s.record.queue, queuePaused:s.queuePaused }
+      ...(busy && s.retryNotice ? { retry: s.retryNotice } : {}),
+      capabilities:sessionCapabilities(s),
+      busy, runStartedAt: busy ? (s.turnStartedAt ?? undefined) : undefined, permissions: [...s.permissions.values()], elicitations: [...s.elicitations.values()], updates, queue:s.record.queue, queuePaused:s.queuePaused }
   }
   function inspectForView(s, definition) {
-    if (s.inspecting || s.switchingAccount || !s.record.remoteId) return
+    if (s.inspecting || s.switchingAccount || !s.record.remoteId || isDshProfile(s.record.engine,s.record.profileId)) return
     const {remoteId,cwd,profileId}=s.record
     s.inspecting=Promise.resolve().then(()=>definition.inspect({remoteId,cwd,signal:controller.signal,
       savedOptions:s.record.options,...accountLaunch(s.record,definition)})).then(view=>{
@@ -1973,8 +2159,9 @@ export function apply(ctx, config = {}) {
       // A transcript can still be read if the native metadata service is unavailable.
     }).finally(()=>{s.inspecting=null})
   }
-  async function restoreOptions(adapter, options) {
-    for (const {id,currentValue} of options ?? []) {
+  async function restoreOptions(adapter, options, keepModelSelection = true) {
+    for (const {id,currentValue,category} of options ?? []) {
+      if (!keepModelSelection && (['model','thought_level'].includes(category ?? id) || ['reasoning_effort','dsh_title_model'].includes(id))) continue
       const option = adapter.options.find(option => option.id === id)
       if (!option || typeof currentValue !== 'string' || option.currentValue === currentValue) continue
       if (option.type === 'select' && Array.isArray(option.options) && !option.options.some(choice =>
@@ -1990,16 +2177,32 @@ export function apply(ctx, config = {}) {
     const profileId=nextProfileId ?? sessionProfileId(record)
     const separateHistory=resumeId && record.engine==='agy' && agyHistoryProfileId(record)!==profileId
     const savedOptions=record.options
-    const adapter=await definition.start({
-      forkRecipe:record.forkRecipe,replayHistory:Boolean(record.imported && definition.replayHistory && !record.messages.length),
-      ...(nextProfileId ? {switchingAccount:true} : {}),
-      ...(separateHistory ? {historyDirectory:agyHistoryDirectory(record,definition),
-        runtimeDirectory:join(agyRuntimeRoot(record),'account-'+encodeURIComponent(profileId))} : {}),
-      engine:record.engine,cwd:record.cwd,...launch,resumeId,signal:controller.signal,emit:emitUpdate,
+    let forkedForProvider = false
+    const adapter=await startAccountAdapter(launch,record.id,async options=>{
+      const params = {engine:record.engine,cwd:record.cwd,...options,signal:controller.signal,emit:emitUpdate,
+        ...(nextProfileId ? {switchingAccount:true} : {})}
+      try {
+        return await definition.start({...params,resumeId,forkRecipe:record.forkRecipe,
+          replayHistory:Boolean(record.imported && definition.replayHistory && !record.messages.length),
+          ...(separateHistory ? {historyDirectory:agyHistoryDirectory(record,definition),
+            runtimeDirectory:join(agyRuntimeRoot(record),'account-'+encodeURIComponent(profileId))} : {})})
+      } catch (error) {
+        const targetProvider = launch.dshProfile ? 'dsh-direct-chat' : launch.modelProvider
+        const providerLocked = error.code==='codex_provider_locked' || (error.code==='codex_provider_missing' &&
+          targetProvider && record.modelProvider && targetProvider!==record.modelProvider)
+        if (!nextProfileId || !resumeId || record.engine!=='codex' || !providerLocked || !definition.fork) throw error
+        forkedForProvider = true
+        return definition.fork({...params,sourceId:resumeId})
+      }
     })
     try {
-      if ((nextProfileId && !adapter.id) || (resumeId && adapter.id!==resumeId)) throw reject(409,'The selected account could not resume this conversation')
-      if (record.remoteId || record.parentId || savedOptions?.length) await restoreOptions(adapter,savedOptions)
+      if ((nextProfileId && !adapter.id) || (resumeId && (forkedForProvider ? adapter.id===resumeId : adapter.id!==resumeId))) {
+        throw reject(409,'The selected account could not continue this conversation')
+      }
+      if (record.remoteId || record.parentId || savedOptions?.length) {
+        const keepModelSelection = !launch.dshProfile && !(nextProfileId && isDshProfile(record.engine,sessionProfileId(record)))
+        await restoreOptions(adapter,savedOptions,keepModelSelection)
+      }
       return adapter
     } catch (error) {
       record.options=savedOptions
@@ -2010,6 +2213,45 @@ export function apply(ctx, config = {}) {
   function adapterFields(adapter, definition) {
     return {remoteId:adapter.id,options:adapter.options,modelProvider:adapter.modelProvider,
       capabilitiesMedia:adapter.capabilities || {},composerCapabilitiesVersion:definition.composerVersion}
+  }
+  function dshAdapterFields(launch,adapter) {
+    if (!launch.dshProfile) return {dshProfileName:undefined,dshModel:undefined,dshReasoningEffort:undefined}
+    return {
+      dshProfileName:dshGateway.profiles(launch.engine).find(item=>item.id===launch.dshProfile)?.name,
+      dshModel:adapter.options.find(option=>option.id==='model')?.currentValue,
+      dshReasoningEffort:adapter.getDshReasoningEffort(),
+    }
+  }
+  async function configureDshOption(s,adapter,id,value) {
+    const option = adapter.options.find(option=>option.id===id)
+    if (!option?.options.some(choice=>choice.value===value)) {
+      throw reject(409,id==='reasoning_effort' ? 'The selected dsh reasoning effort is unavailable' : 'The selected dsh model is unavailable')
+    }
+    if (option.currentValue===value) {
+      rememberDshOption(s.record,id,value)
+      return
+    }
+    let optionsChanged, mediaChanged
+    try {
+      await adapter.configure(id,value)
+      requireWritable(s)
+      const options = adapter.options
+      const capabilitiesMedia = adapter.capabilities
+      optionsChanged = !isDeepStrictEqual(s.record.options,options)
+      mediaChanged = !isDeepStrictEqual(s.record.capabilitiesMedia,capabilitiesMedia)
+      const next = {...s.record,options,capabilitiesMedia,...dshAdapterFields(s.adapterLaunch,adapter)}
+      save(s,next)
+      Object.assign(s.record,next)
+      s.adapterLaunch = {...s.adapterLaunch,dshModel:next.dshModel,dshReasoningEffort:next.dshReasoningEffort,dshTitleModel:savedTitleModel(next.options)}
+      rememberDshOption(next,id,value)
+    } catch (error) {
+      // A timed-out control request can still change Claude's model. Reopen with the saved selection.
+      releaseNativeAdapter(s)
+      await s.closing
+      throw error
+    }
+    if (optionsChanged) broadcast(s,'options',s.record.options)
+    if (mediaChanged) broadcast(s,'capabilities',sessionCapabilities(s))
   }
   async function switchAccount(s, profileId) {
     requireWritable(s)
@@ -2026,7 +2268,7 @@ export function apply(ctx, config = {}) {
     clearTimeout(s.idleTimer)
     let adapter, adopted=false
     try {
-      if (r.engine==='agy') {
+      if (r.engine==='agy' && !launch.dshProfile) {
         if (agySigningOut.has(profileId) || activeLogin('agy')?.profileId===profileId) {
           throw reject(409,'Finish signing in or out before switching accounts')
         }
@@ -2051,13 +2293,17 @@ export function apply(ctx, config = {}) {
       if (!isDeepStrictEqual(launch,accountLaunch(r,definition,profileId,true))) {
         throw reject(409,'The selected account changed while opening the conversation')
       }
-      const next={...r,...adapterFields(adapter,definition),profileId,capabilities:[],
+      const next={...r,...adapterFields(adapter,definition),...dshAdapterFields(launch,adapter),profileId,capabilities:[],
         ...(r.engine==='agy' && hasSessionHistory(r) ? {agyHistoryProfileId:agyHistoryProfileId(r)} : {})}
+      if (r.engine==='codex' && hasSessionHistory(r) && r.remoteId && r.remoteId!==adapter.id) {
+        next.previousRemoteIds=[...new Set([...(r.previousRemoteIds ?? []),r.remoteId])]
+        next.hasWebTurns=true
+      }
       save(s,next,s.importViewOnly)
       Object.assign(r,next)
       s.importViewOnly=false
       s.adapter=adapter
-      s.adapterLaunch=launch
+      s.adapterLaunch=launch.dshProfile ? {...launch,dshModel:r.dshModel,dshReasoningEffort:r.dshReasoningEffort,dshTitleModel:savedTitleModel(r.options)} : launch
       s.view=undefined
       s.updates=[]
       adopted=true
@@ -2093,13 +2339,20 @@ export function apply(ctx, config = {}) {
             if (starting || s.adapter===adapter) emit(s,type,data)
           })
         } finally { starting=false }
-        Object.assign(r,adapterFields(adapter,definition))
+        const next={...r,...adapterFields(adapter,definition),...(launch.dshProfile ? dshAdapterFields(launch,adapter) : {})}
+        try {
+          controller.signal.throwIfAborted()
+          save(s,next)
+        } catch (error) {
+          await Promise.resolve().then(()=>adapter.close()).catch(()=>{})
+          throw error
+        }
+        Object.assign(r,next)
         s.adapter = adapter
-        s.adapterLaunch=launch
+        s.adapterLaunch=launch.dshProfile ? {...launch,dshModel:r.dshModel,dshReasoningEffort:r.dshReasoningEffort,dshTitleModel:savedTitleModel(r.options)} : launch
         s.view = undefined
         s.openError = undefined
         s.openErrorCode = undefined
-        save(s)
         return adapter
       })().finally(() => { s.opening = null })
     }
@@ -2242,7 +2495,7 @@ export function apply(ctx, config = {}) {
     const prepared = prepareTurn(s.record,text,files)
     try { saveUserMessage(s,prepared.message,item) }
     catch (error) { prepared.discard(); throw error }
-    const turn = s.turn = { settling:false }
+    const turn = s.turn = { settling:false, userMessage:s.record.messages.at(-1) }
     s.lastText = null
     s.afterActivity = false
     s.startedAt = performance.now()
@@ -2299,9 +2552,11 @@ export function apply(ctx, config = {}) {
         s.adapter = null
         s.closing = Promise.resolve(a.close()).catch(() => {}).finally(() => { s.closing = null })
       }
+      const completed = type === 'done' && result?.stopReason !== 'cancelled' && !isChildSession(s.record)
+        ? { id: s.record.id, at: s.record.updatedAt } : undefined
       broadcast(s,'snapshot',snapshot(s))
       broadcast(s,type,result)
-      broadcastGlobalStatus()
+      broadcastGlobalStatus(completed ? { completed } : undefined)
       scheduleRelease(s)
       drainQueue(s)
     }
@@ -2437,6 +2692,7 @@ export function apply(ctx, config = {}) {
       if (!item) await provider?.resolvePrompt?.({text,attachmentCount:files.length})
       const a = await open(s)
       if (item) files = attachmentsFor(queuedFiles(s,item),a.capabilities)
+      else if (s.adapterLaunch?.dshProfile && files.some(file=>file.type==='image')) files = attachmentsFor(files,a.capabilities)
       await provider?.resolvePrompt?.({text,attachmentCount:files.length,adapter:a})
       requireWritable(s)
       if (starting.cancelled) throw reject(409,'Turn was stopped before it started')
@@ -2588,14 +2844,12 @@ export function apply(ctx, config = {}) {
         if (parent) activeKeys.add(changeKey(parent))
       }
     }
-    const knownIds = new Set(cached.map(r=>r.engine+'/'+r.remoteId))
-    const entries = [...cached.filter(r=>r.messages.length || r.queue.length || r.imported || r.forkedFrom || r.parentId),
-      ...[...native.values()].filter(r=>!knownIds.has(r.engine+'/'+r.remoteId))]
+    const entries = visibleRecords(cached,native)
     const rows=[]
     for(const r of entries) {
       const key=changeKey(r)
       if(!engines.has(r.engine) || deleted.has(r.id) || deleted.has(key)) continue
-      const indexed = native.get(r.id) || (r.remoteId && native.get(nativeId(r.engine,r.remoteId)))
+      const indexed = indexedRecord(r,native)
       // A running adapter and its terminal transcript can have different local IDs.
       if(isChild(r,indexed)) continue
       const provider=await deleteProvider(r,indexed)
@@ -2613,12 +2867,12 @@ export function apply(ctx, config = {}) {
     return rows.sort((a,b)=>b.updatedAt-a.updatedAt)
   }
   async function loadMissingMetrics(session, entry) {
-    if (!entry || session.busy ||
+    if (!entry || session.record.remoteId!==entry.remoteId || session.busy ||
         session.metricsSourceModified === entry.updatedAt) return
     session.metricsSourceModified=entry.updatedAt
     const version=session.record.updatedAt
     const metrics=await catalog.metrics(entry)
-    if (metrics && !session.busy && version===session.record.updatedAt) {
+    if (metrics && !session.busy && session.record.remoteId===entry.remoteId && version===session.record.updatedAt) {
       // Older saved snapshots predate context reporting. Preserve the live counters.
       const current=session.record.metrics || {}
       if (!Object.keys(current).length) { session.record.metrics=metrics; return }
@@ -2666,7 +2920,8 @@ export function apply(ctx, config = {}) {
     await session.historyRepair
   }
   async function lookup(id, refreshBeforePrompt = false) {
-    const existing=sessions.get(id)
+    const existing=sessions.get(id) ?? sessionForNativeAlias(id)
+    id=existing?.record.id ?? id
     if (existing?.switchingAccount) return existing
     const force = Boolean(refreshBeforePrompt && existing?.record.messages.length &&
       ['codex', 'agy'].includes(existing.record.engine) && !nativeSyncBusy(existing))
@@ -2675,14 +2930,17 @@ export function apply(ctx, config = {}) {
       if (existing?.record.remoteId) {
         const r=existing.record
         const entry=await nativeEntryFor(r, force)
+        if (entry && entry.remoteId!==r.remoteId) return existing
         if (!(await syncImportedFromEntry(existing,entry,force))) {
           await repairHistory(existing,entry)
         }
         if (!r.parentId) {
           await loadMissingMetrics(existing,entry)
           requirePresent(id,r)
+          if (entry && entry.remoteId!==r.remoteId) return existing
           syncArchived(r,entry)
-          if(entry?.nativeParent) r.parentId=localIdFor(r.engine,entry.nativeParent)
+          const nativeParentId=indexedParentId(r,entry)
+          if(nativeParentId) r.parentId=nativeParentId
           else if(entry?.nativeTitle) setNativeTitle(existing,entry.nativeTitle)
         }
       }
@@ -2690,14 +2948,15 @@ export function apply(ctx, config = {}) {
     }
     const entry=existing ? await nativeEntryFor(existing.record, force) : (await catalog.list()).get(id) ?? (await catalog.list(true)).get(id)
     requirePresent(id,entry ?? existing?.record)
-    if (!entry) return existing
+    if (!entry || (existing && entry.remoteId!==existing.record.remoteId)) return existing
     const version = transcriptVersion(entry.engine)
     if(existing && (existing.record.hasWebTurns ||
       (existing.record.sourceModified >= entry.updatedAt && existing.record.transcriptVersion === version))) {
       if (!(await syncImportedFromEntry(existing,entry,force))) await repairHistory(existing,entry)
       await loadMissingMetrics(existing,entry)
       requirePresent(id,entry)
-      existing.record.parentId=localIdFor(entry.engine,entry.nativeParent) ?? existing.record.parentId
+      if (entry.remoteId!==existing.record.remoteId) return existing
+      existing.record.parentId=indexedParentId(existing.record,entry) ?? existing.record.parentId
       syncArchived(existing.record,entry)
       existing.record.resumable=entry.resumable
       if(!existing.record.parentId) setNativeTitle(existing,entry.nativeTitle)
@@ -2712,12 +2971,13 @@ export function apply(ctx, config = {}) {
       createdAt:entry.createdAt, archived:entry.archived, resumable:entry.resumable, updatedAt:entry.updatedAt, sourceModified:entry.updatedAt, imported:true,
       transcriptVersion:version,
       ...(entry.modelProvider ? {modelProvider:entry.modelProvider} : {}),
-      parentId:localIdFor(entry.engine,entry.nativeParent),
+      parentId:indexedParentId(existing?.record ?? entry,entry),
       historyNotice:messages.length ? undefined : '本机索引没有可显示的历史消息。',
     }
     const session=sessions.get(id)
     if(session) {
-      if (!session.busy && !session.adapter && !session.opening) {
+      if (!session.busy && !session.adapter && !session.opening && !session.switchingAccount &&
+          session.record.remoteId===entry.remoteId) {
         if (!messages.length && session.record.messages.length) return session
         if (!metrics && session.importViewOnly && entry.updatedAt > session.record.sourceModified) session.record.metrics={}
         const upgraded = session.record.transcriptVersion !== version
@@ -2770,23 +3030,23 @@ export function apply(ctx, config = {}) {
       const profileId=sessionProfileId(record)
       const historyProfile=record.engine==='agy' ? agyHistoryProfileId(record) : undefined
       const separateHistory=historyProfile && historyProfile!==profileId
-      adapter=await definition.fork({
-        sourceId:record.remoteId,sourceRecipe:record.forkRecipe,cwd:record.cwd,signal:controller.signal,...launch,
+      adapter=await startAccountAdapter(launch,id,options=>definition.fork({
+        sourceId:record.remoteId,sourceRecipe:record.forkRecipe,cwd:record.cwd,signal:controller.signal,...options,
         ...(separateHistory ? {historyDirectory:agyHistoryDirectory(record,definition),
           runtimeDirectory:join(agyRuntimeRoot(record),'account-'+encodeURIComponent(profileId))} : {}),
         emit:(type,data)=>{
           if (!fork) events.push([type,data])
           else if (fork.adapter===adapter) emit(fork,type,data)
         },
-      })
+      }))
       if (!adapter?.id || adapter.id===record.remoteId) throw reject(502,'Engine did not return an independent session')
-      await restoreOptions(adapter,record.options || [])
-      fork=attach({id,remoteId:adapter.id,engine:record.engine,profileId:record.profileId,modelProvider:adapter.modelProvider,cwd:record.cwd,
+      await restoreOptions(adapter,record.options,!launch.dshProfile)
+      fork=attach({id,remoteId:adapter.id,engine:record.engine,profileId,...dshAdapterFields(launch,adapter),modelProvider:adapter.modelProvider,cwd:record.cwd,
         ...(separateHistory ? {agyHistoryProfileId:historyProfile} : {}),
         forkedFrom:record.id,forkRecipe:adapter.forkRecipe,title:forkTitle(record),messages:structuredClone(record.messages),
         options:adapter.options ?? [],capabilitiesMedia:adapter.capabilities ?? {},createdAt:now,updatedAt:now})
       fork.adapter=adapter
-      fork.adapterLaunch=launch
+      fork.adapterLaunch=accountLaunch(fork.record,definition)
       for(const [type,data] of events) emit(fork,type,data)
       save(fork)
       scheduleRelease(fork)
@@ -2816,7 +3076,7 @@ export function apply(ctx, config = {}) {
     if(siblings.some(child=>child.record.requestId===requestId)) return
     if (siblings.filter(child=>activeTask(child.record.taskStatus)).length+tasks.length>4) throw reject(409,'Up to four tasks may run concurrently')
     const children=tasks.map(task=>{
-      const child=attach({id:randomUUID(),engine:s.record.engine,profileId:s.record.profileId,cwd:s.record.cwd,title:task.slice(0,80),messages:[],options:structuredClone(s.record.options),parentId:s.record.id,requestId,taskStatus:'queued',createdAt:Date.now(),updatedAt:Date.now()})
+      const child=attach({id:randomUUID(),engine:s.record.engine,profileId:s.record.profileId,dshProfileName:s.record.dshProfileName,dshModel:s.record.dshModel,dshReasoningEffort:s.record.dshReasoningEffort,cwd:s.record.cwd,title:task.slice(0,80),messages:[],options:structuredClone(s.record.options),parentId:s.record.id,requestId,taskStatus:'queued',createdAt:Date.now(),updatedAt:Date.now()})
       child.busy=true
       save(child)
       return child
@@ -2844,9 +3104,11 @@ export function apply(ctx, config = {}) {
     const url = new URL(req.url, 'http://localhost')
     const path = url.pathname
     if (path === '/api/direct-chat/engines' && req.method === 'GET') {
-      await Promise.all(engines.list()
+      const checks = engines.list()
         .filter(provider => provider.cliInfo && !engineAdmin.get(provider.id)?.checkedAt)
-        .map(provider => inspectEngineAdmin(provider)))
+        .map(provider => inspectEngineAdmin(provider))
+      if (engines.list().some(provider=>supportsDsh(provider.id))) checks.push(dshGateway.refresh().catch(()=>{}))
+      await Promise.all(checks)
       const agy = engines.get('agy')
       if (agy?.authStatus && agy.readOAuthAccount) await profileAuthStatus(agy, 'default').catch(() => {})
       return json(res, 200, {
@@ -2854,8 +3116,12 @@ export function apply(ctx, config = {}) {
           const { id, label, meta, capabilities, updateCli, checkUpdate, cliInfo, logoutCli, loginSpec, loginCommand }=provider
           const admin = engineAdmin.get(id)
           const profiles=engineProfiles(id)
+          const available=sessionProfiles(provider,profiles)
+          const defaultProfileId=availableDefaultProfileId(id,profiles.defaultProfileId,available)
+          const defaultDsh=available.find(item=>item.id===defaultProfileId && item.kind==='dsh' && !item.disabled)
+          if (defaultDsh) dshGateway.warm(id, defaultDsh.id, dshDefaults(defaultDsh).dshModel)
           const { pending: _pending, authProfileId, authenticated, account, authLabel, authIdentity: _authIdentity, loginCommand: activeLoginCommand, ...status } = admin || {}
-          if (authProfileId === profiles.defaultProfileId) {
+          if (authProfileId === defaultProfileId) {
             Object.assign(status, { authenticated, account, authLabel, loginCommand: activeLoginCommand })
           }
           return {
@@ -2868,10 +3134,18 @@ export function apply(ctx, config = {}) {
             canLogin: Boolean(loginSpec),
             canMultiOAuth: Boolean(loginSpec?.multiOAuth),
             ...(loginCommand ? { loginCommand } : {}),
-            defaultProfileId:profiles.defaultProfileId,
-            profiles:sessionProfiles(provider,profiles).map(item=>{
+            defaultProfileId,
+            profiles:available.map(item=>{
               const account=sessionProfileIdentity(provider,item)
-              return {id:item.id,name:sessionProfileName(provider,item,account),kind:item.kind,...(account ? {account} : {})}
+              const defaultModelId=item.kind==='dsh' && item.models.find(model=>model.id===item.defaults?.model)?.id
+              const override=item.kind==='dsh' ? profiles.overrides?.[item.id] : undefined
+              return {id:item.id,name:sessionProfileName(provider,item,account),kind:item.kind,...(account ? {account} : {}),
+                ...(item.disabled ? {disabled:true} : {}),
+                ...(item.kind==='dsh' ? {provider:item.provider,models:item.models,
+                  ...(defaultModelId ? {defaultModelId} : {}),
+                  ...(override?.routePolicy ? {routePolicy:override.routePolicy} : {}),
+                  ...(override?.baseUrl ? {baseUrl:override.baseUrl} : {}),
+                  ...(override?.authStyle ? {authStyle:override.authStyle} : {})} : {})}
             }),
             ...(admin ? { status } : {}),
           }
@@ -2950,7 +3224,7 @@ export function apply(ctx, config = {}) {
         if (!provider) throw reject(404, 'Unknown engine')
         if (typeof provider.logoutCli !== 'function') throw reject(400, 'This engine does not support logout')
         const data = await body(req)
-        const profileId = typeof data?.profileId === 'string' && data.profileId ? data.profileId : engineProfiles(engineId).defaultProfileId
+        const profileId = typeof data?.profileId === 'string' && data.profileId ? data.profileId : nativeDefaultProfileId(engineId)
         const selected = sessionProfiles(provider).find(profile => profile.id === profileId)
         if (!selected) throw reject(404, 'Unknown account')
         if (!['default', 'isolated'].includes(selected.kind)) throw reject(409, 'This account uses configured credentials')
@@ -2996,6 +3270,11 @@ export function apply(ctx, config = {}) {
         if (!provider) throw reject(404, 'Unknown engine')
         const data = await body(req)
         const action = data?.action
+        const dsh = isDshProfile(engineId, data?.profileId)
+        if (dsh) {
+          if (!['setDefault', 'setDisabled', 'update'].includes(action)) throw reject(400, 'DSH accounts are managed in DSH settings')
+          await dshGateway.refresh()
+        }
         const all = readProfiles()
         const cur = all[engineId] || { defaultProfileId: 'default', list: [] }
         cur.list = Array.isArray(cur.list) ? [...cur.list] : []
@@ -3014,8 +3293,9 @@ export function apply(ctx, config = {}) {
           const isConfig = (profileId.startsWith('config:') || profileId.startsWith('provider:')) &&
             typeof provider.configProfiles === 'function' &&
             provider.configProfiles().some(p => p.id === profileId)
-          if (profileId !== 'default' && !isConfig && !cur.list.some(p => p.id === profileId)) throw reject(404, 'Unknown profile')
-          if (engineId === 'agy' && profileId !== 'default' && !cur.list.some(p => p.id === profileId && p.kind === 'isolated')) {
+          const availableDsh = dsh && dshGateway.profiles(engineId).some(p => p.id === profileId)
+          if (profileId !== 'default' && !isConfig && !availableDsh && !cur.list.some(p => p.id === profileId)) throw reject(404, 'Unknown profile')
+          if (engineId === 'agy' && profileId !== 'default' && !availableDsh && !cur.list.some(p => p.id === profileId && p.kind === 'isolated')) {
             throw reject(409, 'Choose an isolated AGY account or the native default account')
           }
           cur.defaultProfileId = profileId
@@ -3033,7 +3313,8 @@ export function apply(ctx, config = {}) {
           const isConfig = (profileId.startsWith('config:') || profileId.startsWith('provider:')) &&
             typeof provider.configProfiles === 'function' &&
             provider.configProfiles().some(p => p.id === profileId)
-          if (profileId !== 'default' && !isConfig && !cur.list.some(p => p.id === profileId)) throw reject(404, 'Unknown profile')
+          const availableDsh = dsh && dshGateway.profiles(engineId).some(p => p.id === profileId)
+          if (profileId !== 'default' && !isConfig && !availableDsh && !cur.list.some(p => p.id === profileId)) throw reject(404, 'Unknown profile')
           cur.overrides = cur.overrides && typeof cur.overrides === 'object' ? { ...cur.overrides } : {}
           const nextOverride = { ...(cur.overrides[profileId] || {}) }
           if (data.disabled) nextOverride.disabled = true
@@ -3051,43 +3332,84 @@ export function apply(ctx, config = {}) {
         } else if (action === 'update') {
           const profileId = textField(data.profileId, 'profileId')
           cur.overrides = cur.overrides && typeof cur.overrides === 'object' ? { ...cur.overrides } : {}
-          const item = cur.list.find(p => p.id === profileId)
-          const renamingOAuth = item?.kind === 'isolated' && data.name !== undefined
-          if (item && item.kind === 'env') {
-            if (typeof data.name === 'string' && data.name.trim()) item.name = data.name.trim().slice(0, 60)
-            if (data.env && typeof data.env === 'object') {
-              item.env = { ...(item.env || {}), ...(sanitizeEnvMap(data.env) || {}) }
-              for (const [k, v] of Object.entries(data.env)) {
-                if (v === '') delete item.env[k]
+          if (dsh) {
+            const availableDsh = dshGateway.profiles(engineId).some(p => p.id === profileId)
+            if (!availableDsh) throw reject(404, 'Unknown profile')
+            const prev = cur.overrides[profileId] || {}
+            let routePolicy = prev.routePolicy
+            if (data.routePolicy !== undefined) {
+              if (data.routePolicy === '' || data.routePolicy === 'auto') routePolicy = undefined
+              else if (['converted', 'direct'].includes(data.routePolicy)) routePolicy = data.routePolicy
+              else throw reject(400, 'Invalid DSH route policy')
+            }
+            let baseUrl = prev.baseUrl
+            if (data.baseUrl !== undefined) {
+              const raw = typeof data.baseUrl === 'string' ? data.baseUrl.trim() : ''
+              if (!raw) baseUrl = undefined
+              else {
+                const normalized = nativeDshEndpoint(raw)
+                if (!normalized) throw reject(400, 'Enter a valid HTTPS or localhost base URL')
+                baseUrl = normalized
               }
             }
-          } else if (renamingOAuth) {
-            item.name = textField(data.name, 'name').trim().slice(0, 60)
-            if (engineId === 'agy') item.autoNamed = false
-            else delete item.autoNamed
-          } else {
-            const prev = cur.overrides[profileId] || {}
-            const nextEnv = { ...(prev.env || {}) }
-            if (data.env && typeof data.env === 'object') {
-              for (const [k, v] of Object.entries(data.env)) {
-                if (typeof k !== 'string' || !/^[A-Z_][A-Z0-9_]*$/i.test(k)) continue
-                if (typeof v === 'string' && v.trim()) nextEnv[k] = v.trim()
-                else if (v === '') delete nextEnv[k]
-              }
+            let authStyle = prev.authStyle
+            if (data.authStyle !== undefined) {
+              if (data.authStyle === '' || data.authStyle === 'default') authStyle = undefined
+              else if (['bearer', 'x-api-key'].includes(data.authStyle)) authStyle = data.authStyle
+              else throw reject(400, 'Invalid DSH authentication header style')
             }
             const nextOverride = {
               ...(prev.disabled ? { disabled: true } : {}),
-              ...(Object.keys(nextEnv).length ? { env: nextEnv } : {}),
-              ...(typeof data.baseUrl === 'string' && data.baseUrl.trim() ? { baseUrl: data.baseUrl.trim() } : {}),
+              ...(routePolicy ? { routePolicy } : {}),
+              ...(routePolicy === 'direct' && baseUrl ? { baseUrl } : {}),
+              ...(routePolicy !== 'converted' && authStyle ? { authStyle } : {}),
             }
             if (Object.keys(nextOverride).length) cur.overrides[profileId] = nextOverride
             else delete cur.overrides[profileId]
-          }
-          all[engineId] = cur
-          writeProfiles(all)
-          if (!renamingOAuth) {
-            closeIdleAdapters(engineId)
-            await inspectEngineAdmin(provider, { remote: false })
+            all[engineId] = cur
+            writeProfiles(all)
+            dshGateway.invalidateRoutes(engineId)
+            closeIdleAdapters(engineId, profileId)
+            broadcastEngineAccountSnapshots(engineId)
+          } else {
+            const item = cur.list.find(p => p.id === profileId)
+            const renamingOAuth = item?.kind === 'isolated' && data.name !== undefined
+            if (item && item.kind === 'env') {
+              if (typeof data.name === 'string' && data.name.trim()) item.name = data.name.trim().slice(0, 60)
+              if (data.env && typeof data.env === 'object') {
+                item.env = { ...(item.env || {}), ...(sanitizeEnvMap(data.env) || {}) }
+                for (const [k, v] of Object.entries(data.env)) {
+                  if (v === '') delete item.env[k]
+                }
+              }
+            } else if (renamingOAuth) {
+              item.name = textField(data.name, 'name').trim().slice(0, 60)
+              if (engineId === 'agy') item.autoNamed = false
+              else delete item.autoNamed
+            } else {
+              const prev = cur.overrides[profileId] || {}
+              const nextEnv = { ...(prev.env || {}) }
+              if (data.env && typeof data.env === 'object') {
+                for (const [k, v] of Object.entries(data.env)) {
+                  if (typeof k !== 'string' || !/^[A-Z_][A-Z0-9_]*$/i.test(k)) continue
+                  if (typeof v === 'string' && v.trim()) nextEnv[k] = v.trim()
+                  else if (v === '') delete nextEnv[k]
+                }
+              }
+              const nextOverride = {
+                ...(prev.disabled ? { disabled: true } : {}),
+                ...(Object.keys(nextEnv).length ? { env: nextEnv } : {}),
+                ...(typeof data.baseUrl === 'string' && data.baseUrl.trim() ? { baseUrl: data.baseUrl.trim() } : {}),
+              }
+              if (Object.keys(nextOverride).length) cur.overrides[profileId] = nextOverride
+              else delete cur.overrides[profileId]
+            }
+            all[engineId] = cur
+            writeProfiles(all)
+            if (!renamingOAuth) {
+              closeIdleAdapters(engineId)
+              await inspectEngineAdmin(provider, { remote: false })
+            }
           }
         } else if (action === 'delete') {
           const profileId = textField(data.profileId, 'profileId')
@@ -3112,6 +3434,7 @@ export function apply(ctx, config = {}) {
         } else {
           throw reject(400, 'Unknown profile action')
         }
+        broadcastEngineAccountSnapshots(engineId)
         return json(res, 200, { profiles: await listEngineProfilesWithStatus(provider) })
       }
       throw reject(404, 'Unknown endpoint')
@@ -3188,16 +3511,34 @@ export function apply(ctx, config = {}) {
       if (!engines.has(input.engine)) throw reject(400, 'Unknown engine')
       const path = input.cwd || homedir()
       if (typeof path !== 'string' || !isAbsolute(path) || !existsSync(path) || !statSync(path).isDirectory()) throw reject(400, 'Choose an existing absolute directory')
+      const provider=engines.get(input.engine)
+      const explicitId=input.profileId===undefined ? undefined : textField(input.profileId,'profileId')
+      const configuredId=engineProfiles(input.engine).defaultProfileId
+      if (isDshProfile(input.engine,explicitId ?? configuredId)) await dshGateway.refresh()
       const profiles=engineProfiles(input.engine)
-      const available=sessionProfiles(engines.get(input.engine),profiles)
-      const requestedId=input.profileId===undefined ? profiles.defaultProfileId : textField(input.profileId,'profileId')
-      const resolved=available.find(item=>item.id===requestedId && !item.disabled)
+      const available=sessionProfiles(provider,profiles)
+      const requestedId=explicitId ?? availableDefaultProfileId(input.engine,profiles.defaultProfileId,available)
+      const dshRequested=isDshProfile(input.engine,requestedId)
+      const legacy=dshRequested ? legacyClaudeDshBinding(requestedId) : undefined
+      const resolved=available.find(item=>item.id===(legacy?.profileId ?? requestedId) && !item.disabled)
       if (!resolved) throw reject(400,'Choose an available account')
       const profileId=resolved.id
+      let dshSelection
+      if (resolved.kind==='dsh') {
+        if (input.dshModel != null && typeof input.dshModel!=='string') throw reject(400,'Expected a dsh model ID')
+        const explicitModel=(input.dshModel?.trim() ? input.dshModel : legacy?.dshModel)
+        if (explicitModel && !resolved.models.some(model=>model.id===explicitModel)) throw reject(400,'Choose an available dsh model')
+        dshSelection=dshDefaults(resolved,explicitModel)
+      }
       const initialOptions=['model','thought_level','mode']
-        .filter(key=>typeof profiles.defaultOptions?.[key]==='string' && profiles.defaultOptions[key])
+        .filter(key=>(resolved.kind!=='dsh' || key==='mode') && typeof profiles.defaultOptions?.[key]==='string' && profiles.defaultOptions[key])
         .map(key=>({id:key,currentValue:profiles.defaultOptions[key]}))
-      const s = attach({ id: randomUUID(), engine: input.engine, profileId, cwd: realpathSync(path), title: input.engine, createdAt:Date.now(), updatedAt:Date.now(), messages: [], options: initialOptions }, input.draft === true)
+      if (input.engine==='agy' && dshSelection?.dshTitleModel) {
+        initialOptions.push({id:'dsh_title_model',currentValue:'model:'+dshSelection.dshTitleModel})
+      }
+      const s = attach({ id: randomUUID(), engine: input.engine, profileId,
+        ...(dshSelection ? {dshProfileName:resolved.name,dshModel:dshSelection.dshModel,dshReasoningEffort:dshSelection.dshReasoningEffort} : {}),
+        cwd: realpathSync(path), title: input.engine, createdAt:Date.now(), updatedAt:Date.now(), messages: [], options: initialOptions }, input.draft === true)
       try { await open(s) } catch (err) { sessions.delete(s.record.id); throw err }
       scheduleRelease(s)
       return json(res, 201, snapshot(s))
@@ -3207,12 +3548,13 @@ export function apply(ctx, config = {}) {
     if (['archive','rename','pin'].includes(action) && req.method==='POST') {
       const data=await body(req)
       const native=await catalog.list()
-      const row=sessions.get(id)?.record ?? native.get(id)
-      const entry=row?.remoteId ? native.get(nativeId(row.engine,row.remoteId)) : undefined
+      const current=sessions.get(id) ?? sessionForNativeAlias(id)
+      const row=current?.record ?? native.get(id)
+      const entry=row && indexedRecord(row,native)
       if(row) syncArchived(row,entry)
       if (!row) throw reject(404,'Unknown session')
-      requirePresent(id,row)
-      const previous=preferences.get(id) || {}
+      requirePresent(row.id,row)
+      const previous=preferences.get(row.id) || {}
       let result
       if (action==='archive') {
         if (typeof data.archived!=='boolean') throw reject(400,'Expected an archive state')
@@ -3225,12 +3567,11 @@ export function apply(ctx, config = {}) {
         if(typeof data.pinned!=='boolean') throw reject(400,'Expected a pin state')
         if(data.pinned && isArchived(row)) throw reject(409,'Restore the conversation before pinning it')
         const pinnedAt=data.pinned ? previous.pinnedAt || Date.now() : undefined
-        storePreferences(id,{...previous,pinnedAt})
+        storePreferences(row.id,{...previous,pinnedAt})
         result={pinned:data.pinned,pinnedAt}
       }
-      const current=sessions.get(id)
       if(current) broadcast(current,'snapshot',snapshot(current))
-      return json(res,200,{id,...result})
+      return json(res,200,{id:row.id,...result})
     }
     if(action==='attachment' && req.method==='GET') {
       const r=sessions.get(id)?.record
@@ -3323,13 +3664,33 @@ export function apply(ctx, config = {}) {
       const launch=accountLaunch(record,engine,profileId)
       const options = { cwd: record.cwd, signal: controller.signal, ...launch }
       const cache=accountUsage
+      const cachedOnly = url.searchParams.get('cached') === '1'
+      const force = url.searchParams.get('refresh') === '1'
+      const requireSameAccount = () => {
+        requirePresent(id,record)
+        if (session?.switchingAccount || sessionProfileId(record)!==profileId || accountUsage!==cache) throw reject(409,'The session account changed')
+      }
+      if (launch.dshProfile === 'dsh:deepseek-official') {
+        const readKey = () => resolveOfficialDeepSeekBalanceKey(ctx, 'deepseek-official')
+        const apiKey = await readKey()
+        requireSameAccount()
+        if (apiKey) {
+          const key = deepSeekBalanceCacheKey(apiKey)
+          const report = await cache(key, { kind: 'balance', cachedOnly, force,
+            query: () => queryDeepSeekBalance(apiKey, controller.signal) })
+          const current = await readKey()
+          requireSameAccount()
+          if (!current || deepSeekBalanceCacheKey(current) !== key) throw reject(409,'The session account changed')
+          return json(res,200,report)
+        }
+      }
       const effectiveEnv={...process.env,...launch.env}
-      if (excludesSubscriptionQuota(record.engine, launch.modelProvider, effectiveEnv)) {
+      if (launch.dshProfile || excludesSubscriptionQuota(record.engine, launch.modelProvider, effectiveEnv)) {
         return json(res,200,{status:'unavailable',reason:'noSubscriptionQuota',limits:[],observedAt:null,stale:false,refreshing:false,refreshFailed:false})
       }
       const report = await cache(JSON.stringify([record.engine,profileId]), {
-        cachedOnly: url.searchParams.get('cached') === '1',
-        force: url.searchParams.get('refresh') === '1',
+        cachedOnly,
+        force,
         readLocal: engine.cachedAccountUsage && (() => engine.cachedAccountUsage(options)),
         query: async () => {
           const adapter=session?.adapter?.accountUsage && isDeepStrictEqual(session.adapterLaunch?.env,launch.env) &&
@@ -3341,12 +3702,11 @@ export function apply(ctx, config = {}) {
           return engine.accountUsage?.(options)
         },
       })
-      requirePresent(id,record)
-      if (session?.switchingAccount || sessionProfileId(record)!==profileId || accountUsage!==cache) throw reject(409,'The session account changed')
+      requireSameAccount()
       return json(res,200,report)
     }
     if (action==='context' && req.method==='GET') {
-      const session=sessions.get(id)
+      const session=sessions.get(id) ?? sessionForNativeAlias(id)
       let entry=session ? undefined : (await catalog.list()).get(id) ?? (await catalog.list(true)).get(id)
       const record=session?.record ?? entry
       if (!record) throw reject(404,'Unknown session')
@@ -3363,9 +3723,14 @@ export function apply(ctx, config = {}) {
       const metrics=normalizeContext({used:record.metrics?.contextUsed,size:record.metrics?.contextSize,estimated:record.metrics?.contextEstimated})
       requirePresent(id,record)
       const report=live ?? stored ?? existing ?? metrics
-      if (!report) return json(res,200,{categories:[]})
-      const size=report.size ?? [existing,metrics].find(row=>row?.size && (!report.model || !row.model || report.model===row.model))?.size
-      return json(res,200,{...report,size})
+      const dshProfileId = isDshProfile(record.engine, sessionProfileId(record)) ? sessionProfileId(record) : undefined
+      const dshContextSize = dshProfileId
+        ? (session?.adapter?.getDshContextWindow?.() ?? dshGateway.contextWindow(dshProfileId, record.dshModel))
+        : undefined
+      if (!report && !dshContextSize) return json(res,200,{categories:[]})
+      const size=(Number.isSafeInteger(dshContextSize) && dshContextSize > 0 ? dshContextSize : undefined) ??
+        report?.size ?? [existing,metrics].find(row=>row?.size && (!report?.model || !row.model || report.model===row.model))?.size
+      return json(res,200,{...(report ?? {categories:[]}),...(size ? {size} : {})})
     }
     if ((action === 'sync-native' || action === 'native-preview') && req.method === 'POST') {
       const s = sessions.get(id) ?? await lookup(id)
@@ -3395,6 +3760,10 @@ export function apply(ctx, config = {}) {
     }
     const s = await lookup(id, action === 'prompt' && req.method === 'POST')
     if (!s) throw reject(404, 'Unknown session')
+    if (req.method==='GET' && ((!action && !s.adapter && isDshProfile(s.record.engine,s.record.profileId)) ||
+        (action==='events' && supportsDsh(s.record.engine)))) {
+      await dshGateway.refresh().catch(()=>{})
+    }
     requirePresent(id,s.record)
     if (action === 'mcp' && req.method === 'GET') {
       const adapter = s.adapter ?? await open(s).catch(() => undefined)
@@ -3688,6 +4057,7 @@ export function apply(ctx, config = {}) {
     if (!['cancel','approve','elicit','configure','prompt','queue','parallel'].includes(action)) throw reject(404, 'Unknown action')
     if (action === 'configure' && (s.busy || s.forking || s.cancelling)) throw reject(409, 'Session is busy')
     if (action === 'parallel') {
+      if (s.configuringDshOption) throw reject(409,'Session is busy')
       if (s.record.imported) await open(s)
       requireWritable(s)
       parallel(s,data)
@@ -3722,29 +4092,42 @@ export function apply(ctx, config = {}) {
     } else if (action === 'cancel') {
       await cancelTurn(s)
     } else if (action === 'configure') {
+      const optId = textField(data.id,'id')
+      const optValue = textField(data.value,'value')
+      const dshOption = ['model','reasoning_effort','dsh_title_model'].includes(optId) && isDshProfile(s.record.engine,sessionProfileId(s.record))
+      const previousAdapter = s.adapter
       s.busy = true
-    s.turnStartedAt = Date.now()
+      if (dshOption) s.configuringDshOption = true
+      else s.turnStartedAt = Date.now()
       try {
         const a = await open(s)
-        const optId = textField(data.id,'id')
-        const optValue = textField(data.value,'value')
-        s.record.options = await a.configure(optId, optValue)
-        s.record.capabilitiesMedia = a.capabilities || {}
-        s.importViewOnly=false
-        const configured = s.record.options?.find(item => item.id === optId)
-        const prefKey = ['model','thought_level','mode'].includes(optId)
-          ? optId
-          : (['model','thought_level','mode'].includes(configured?.category) ? configured.category : null)
-        if (prefKey) {
-          const all = readProfiles()
-          const cur = all[s.record.engine] && typeof all[s.record.engine] === 'object' ? { ...all[s.record.engine] } : {}
-          cur.defaultOptions = { ...(cur.defaultOptions && typeof cur.defaultOptions === 'object' ? cur.defaultOptions : {}), [prefKey]: optValue }
-          all[s.record.engine] = cur
-          writeProfiles(all)
+        if (dshOption) {
+          await configureDshOption(s,a,optId,optValue)
+        } else {
+          s.record.options = await a.configure(optId, optValue)
+          s.record.capabilitiesMedia = a.capabilities || {}
+          s.importViewOnly=false
+          const configured = s.record.options?.find(item => item.id === optId)
+          const prefKey = ['model','thought_level','mode'].includes(optId)
+            ? optId
+            : (['model','thought_level','mode'].includes(configured?.category) ? configured.category : null)
+          if (prefKey) {
+            const all = readProfiles()
+            const cur = all[s.record.engine] && typeof all[s.record.engine] === 'object' ? { ...all[s.record.engine] } : {}
+            cur.defaultOptions = { ...(cur.defaultOptions && typeof cur.defaultOptions === 'object' ? cur.defaultOptions : {}), [prefKey]: optValue }
+            all[s.record.engine] = cur
+            writeProfiles(all)
+          }
+          save(s)
+          broadcast(s,'options',s.record.options)
         }
-        save(s)
-        broadcast(s,'options',s.record.options)
-      } finally { s.busy = false; broadcast(s,'snapshot',snapshot(s)); scheduleRelease(s); drainQueue(s) }
+      } finally {
+        s.busy = false
+        s.configuringDshOption = false
+        if (!dshOption || !previousAdapter || previousAdapter!==s.adapter) broadcast(s,'snapshot',snapshot(s))
+        scheduleRelease(s)
+        drainQueue(s)
+      }
     } else if (action === 'queue') {
       if (data.action === 'resume') {
         if (s.busy || s.forking || s.cancelling) throw reject(409,'Wait for the current turn to finish')
@@ -3818,7 +4201,7 @@ export function apply(ctx, config = {}) {
         if (s.saveTimer) save(s)
         s.adapter?.close()
       }
-      return Promise.all(closingTerminals)
+      return Promise.all([...closingTerminals,dshGateway.dispose()])
     }
   })
 }

@@ -364,27 +364,63 @@ function composerAccount(bound, engine, draft, requestedId) {
   const profiles = engine?.profiles ?? [];
   if (!profiles.length) return bound;
   if (!draft) {
-    if (!bound || engine.id === "agy") return bound;
-    const withIdentity = (choice) => {
+    if (!bound) return bound;
+    const withProfile = (choice) => {
       const profile = profiles.find((item) => item.id === choice.id);
-      return { ...choice, account: choice.account || profile?.account };
+      const account = choice.account || (engine.id !== "agy" ? profile?.account : void 0);
+      return {
+        ...choice,
+        ...account ? { account } : {},
+        ...profile?.kind ? { kind: profile.kind } : {},
+        isDefault: choice.isDefault ?? choice.id === (engine.defaultProfileId ?? "default")
+      };
     };
-    return { ...withIdentity(bound), choices: bound.choices?.map(withIdentity) };
+    return { ...withProfile(bound), choices: bound.choices?.map(withProfile) };
   }
-  const id = requestedId ?? bound?.id ?? engine.defaultProfileId ?? "default";
-  const choices = profiles.map((profile) => {
-    const known = bound?.choices?.find((choice) => choice.id === profile.id);
+  const defaultId = engine.defaultProfileId ?? "default";
+  const choices = profiles.filter((profile) => !profile.disabled).map((profile) => {
+    const known = bound?.choices?.find((choice) => choice.id === profile.id) ?? (bound?.id === profile.id ? bound : void 0);
     const account = engine.id === "agy" && known ? known.account : known?.account || profile.account;
-    return { id: profile.id, label: known?.label || profile.name, account };
+    const modes = profile.models?.map((model) => model.routeMode);
+    const routeMode = known?.routeMode ?? (modes?.length && modes.every(Boolean) ? modes.every((mode) => mode === modes[0]) ? modes[0] : "mixed" : void 0);
+    return {
+      id: profile.id,
+      label: known?.label || profile.name,
+      account,
+      kind: profile.kind,
+      isDefault: profile.id === defaultId,
+      ...routeMode ? { routeMode } : {}
+    };
   });
-  const selected = choices.find((choice) => choice.id === id);
+  const preferred = requestedId ?? bound?.id ?? defaultId;
+  const selected = choices.find((choice) => choice.id === preferred) ?? choices.find((choice) => choice.id === defaultId) ?? choices[0];
+  const id = selected?.id;
   return {
+    ...id && bound?.id === id ? bound : {},
     ...selected,
-    ...bound?.id === id ? bound : {},
     id,
     choices,
     canSwitch: choices.some((choice) => choice.id !== id)
   };
+}
+function dshDraftSelection(engine, requestedId) {
+  if (!Array.isArray(engine?.profiles)) return { profileId: requestedId };
+  const profiles = engine.profiles.filter((item) => !item.disabled);
+  const defaultProfile = profiles.find((item) => item.id === (engine.defaultProfileId ?? "default")) ?? profiles[0];
+  let profileId = requestedId;
+  let profile = profileId ? profiles.find((item) => item.id === profileId) : defaultProfile;
+  let legacyModelId;
+  if (!profile) {
+    const parts = profileId?.split(":");
+    const previous = parts?.[0] === "dsh" && parts.length === 3 ? profiles.find((item) => item.kind === "dsh" && item.id === parts.slice(0, 2).join(":")) : void 0;
+    legacyModelId = previous?.models?.find((item) => encodeURIComponent(item.id) === parts[2])?.id;
+    profileId = previous?.id;
+    profile = previous ?? defaultProfile;
+  }
+  if (profile?.kind !== "dsh" || !profile.models?.length) return { profileId };
+  const options = profile.models.map(({ id, name, routeMode }) => ({ value: id, name, ...routeMode ? { routeMode } : {} }));
+  const currentValue = legacyModelId ?? options.find((option) => option.value === profile.defaultModelId)?.value ?? options[0].value;
+  return { profileId, legacyModelId, model: { id: "model", type: "select", category: "model", currentValue, options } };
 }
 function accountChoiceLabel(item, defaultLabel) {
   const name = (item.label || item.name || "").trim();
@@ -399,6 +435,7 @@ function createEngineCatalog(load = listEngines) {
   const listeners = /* @__PURE__ */ new Set();
   let snapshot = { engines: [], status: "idle" };
   let pending;
+  let invalidated = false;
   const publish = (next) => {
     snapshot = next;
     for (const listener of listeners) listener();
@@ -434,6 +471,13 @@ function createEngineCatalog(load = listEngines) {
   return {
     getSnapshot: () => snapshot,
     refresh,
+    async invalidate() {
+      if (snapshot.status === "idle" || invalidated) return;
+      invalidated = true;
+      await pending;
+      invalidated = false;
+      return refresh();
+    },
     runOperation,
     subscribe(listener) {
       listeners.add(listener);
@@ -582,8 +626,8 @@ function inlineFileReference(value) {
     return { path, line: line2 };
   }
 }
-function createSession(engine, cwd, profileId) {
-  return sendJson(sessionsUrl, "POST", { engine, cwd: cwd || void 0, ...profileId ? { profileId } : {}, draft: true });
+function createSession(engine, cwd, profileId, dshModel) {
+  return sendJson(sessionsUrl, "POST", { engine, cwd: cwd || void 0, profileId: profileId || void 0, dshModel, draft: true });
 }
 function sessionAction(id, action, data = {}) {
   return sendJson(`${sessionsUrl}/${encodeURIComponent(id)}/${action}`, "POST", data);
@@ -674,6 +718,8 @@ function applyEvent(session, { type, data }) {
       return { ...session, retry: data ?? null };
     case "options":
       return { ...session, options: data };
+    case "capabilities":
+      return { ...session, capabilities: data };
     case "metrics":
       return { ...session, metrics: data };
     case "agents":
@@ -1029,14 +1075,17 @@ function fromNativeQuestionAnswer(questions, answer) {
 }
 function createDirectStatusStore() {
   const listeners = /* @__PURE__ */ new Set();
-  let snapshot = { list: [], byId: /* @__PURE__ */ new Map() };
+  let completedSeq = 0;
+  let snapshot = { list: [], byId: /* @__PURE__ */ new Map(), lastCompleted: null };
   let source2 = null;
   let retryTimer = null;
-  const publish = (list) => {
+  const publish = (list, completed) => {
     const rows = Array.isArray(list) ? list : [];
+    const lastCompleted = completed?.id ? { id: completed.id, at: completed.at || 0, seq: ++completedSeq } : snapshot.lastCompleted;
     snapshot = {
       list: rows,
-      byId: new Map(rows.map((item) => [item.id, item]))
+      byId: new Map(rows.map((item) => [item.id, item])),
+      lastCompleted
     };
     for (const listener of listeners) listener();
   };
@@ -1047,7 +1096,7 @@ function createDirectStatusStore() {
     es.onmessage = ({ data }) => {
       try {
         const parsed = JSON.parse(data);
-        publish(parsed?.sessions);
+        publish(parsed?.sessions, parsed?.completed);
       } catch {
       }
     };
@@ -1519,6 +1568,26 @@ function EngineDropdown({ selected = null, engines, status, reload, onSelect, di
   );
 }
 
+// connection-menu.mjs
+function connectionGroup(choice) {
+  if (choice.kind === "dsh" || choice.id.startsWith("dsh:")) return "dsh";
+  if (choice.kind === "isolated" || choice.kind === "env") return choice.kind;
+  return "native";
+}
+function connectionOrder(choices, selected, key = "id") {
+  function priority3(choice) {
+    if (choice[key] === selected) return 0;
+    if (choice.isDefault) return 1;
+    return choice.routeMode === "direct" ? 2 : 3;
+  }
+  return new Map([...choices].sort((a, b) => priority3(a) - priority3(b)).map((choice, index2) => [choice[key], index2]));
+}
+function orderedChoices(choices, order, key = "id") {
+  if (!order) return choices;
+  const rank = (choice) => order.get(choice[key]) ?? order.size;
+  return [...choices].sort((a, b) => rank(a) - rank(b));
+}
+
 // login-popup.mjs
 function createLoginPopupController(openWindow = (url, target) => window.open(url, target)) {
   let popup = null;
@@ -1631,6 +1700,8 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
   const [editKeyVal, setEditKeyVal] = (0, import_react5.useState)("");
   const [editBaseUrl, setEditBaseUrl] = (0, import_react5.useState)("");
   const [editEnvText, setEditEnvText] = (0, import_react5.useState)("");
+  const [editRoutePolicy, setEditRoutePolicy] = (0, import_react5.useState)("auto");
+  const [editAuthStyle, setEditAuthStyle] = (0, import_react5.useState)("default");
   const [loginJob, setLoginJob] = (0, import_react5.useState)(null);
   const [startingLoginId, setStartingLoginId] = (0, import_react5.useState)(null);
   const loginRequested = (0, import_react5.useRef)(false);
@@ -1825,9 +1896,11 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
     try {
       const list = await mutateEngineProfile(engineId, payload);
       setProfilesByEngine((prev) => ({ ...prev, [engineId]: list }));
-      await engineSource.refresh();
+      await engineSource.invalidate();
+      return true;
     } catch (err) {
       setNotice({ text: err.message || t("request.failed"), error: true });
+      return false;
     }
   };
   const startEditProfile = (engineId, prof) => {
@@ -1836,12 +1909,18 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
     setEditKeyVal("");
     setEditBaseUrl(prof.baseUrl || prof.defaultBaseUrl || "");
     setEditEnvText("");
+    setEditRoutePolicy(prof.routePolicy || "auto");
+    setEditAuthStyle(prof.authStyle || "default");
   };
   const handleSaveEdit = async () => {
     if (!editingProfile) return;
     const { engineId, prof } = editingProfile;
     const payload = { action: "update", profileId: prof.id };
-    if (prof.kind === "isolated") {
+    if (prof.kind === "dsh") {
+      payload.routePolicy = editRoutePolicy;
+      payload.baseUrl = editRoutePolicy === "direct" ? editBaseUrl.trim() : "";
+      if (engineId === "claude") payload.authStyle = editRoutePolicy === "converted" ? "default" : editAuthStyle;
+    } else if (prof.kind === "isolated") {
       if (!editName.trim()) return;
       payload.name = editName.trim();
     } else if (prof.kind === "env") {
@@ -1851,8 +1930,7 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
       if (prof.envKey && editKeyVal.trim()) payload.env = { [prof.envKey]: editKeyVal.trim() };
       payload.baseUrl = editBaseUrl.trim();
     }
-    await handleProfileAction(engineId, payload);
-    setEditingProfile(null);
+    if (await handleProfileAction(engineId, payload)) setEditingProfile(null);
   };
   const visibleEngines = focusedEngine ? engines.filter((item) => item.id === focusedEngine) : engines;
   return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { className: "dchat-archive-settings", "aria-labelledby": focusedEngine ? void 0 : headingId, children: [
@@ -1874,7 +1952,9 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
       const s = eng.status || {};
       const isChecking = operations?.get(eng.id) === "check" || operations?.has("all");
       const isUpdating = operations?.get(eng.id) === "update";
-      const profiles = profilesByEngine[eng.id] || eng.profiles || [];
+      const catalogProfiles = eng.profiles || [];
+      const profiles = profilesByEngine[eng.id] || catalogProfiles;
+      const groupedProfiles = ["dsh", "native", "isolated", "env"].map((group) => ({ group, items: profiles.filter((profile) => connectionGroup(profile) === group) })).filter((section) => section.items.length > 0);
       const activeProfileId = eng.defaultProfileId || "default";
       const activeProfile = profiles.find((item) => item.id === activeProfileId);
       const isLoggingOut = loggingOutKey === `${eng.id}:${activeProfileId}`;
@@ -2068,137 +2148,192 @@ function EngineSettings({ engineSource, focusedEngine, t }) {
         isExpanded && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: focusedEngine ? "dchat-profile-panel dchat-profile-panel--flat" : "dchat-profile-panel", children: [
           focusedEngine && addForm,
           repeatedGoogleAccount && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "dchat-archive-meta", style: { padding: "6px 0" }, children: t("engineSettings.agySameAccount") }),
-          profiles.map((prof) => {
-            const pKey = `${eng.id}:${prof.id}`;
-            const isDefault = prof.id === activeProfileId;
-            const isNamedProfile = ["config", "env", "isolated"].includes(prof.kind);
-            const agyNative = isAgy && prof.kind === "default";
-            const displayName = agyNative ? t("engineSettings.agyNative") : isNamedProfile ? prof.name : prof.account || prof.authLabel || prof.name;
-            const secondaryAccount = (isNamedProfile || agyNative) && prof.account !== displayName && prof.account !== "Google OAuth" ? prof.account : void 0;
-            const isEditingThis = editingProfile?.engineId === eng.id && editingProfile?.prof?.id === prof.id;
-            return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-row", "data-disabled": prof.disabled || void 0, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-main", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-info", children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-title-row", children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: displayName }),
-                    isDefault && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dchat-engine-pill", children: t("engineSettings.defaultTag") }),
-                    prof.disabled && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dchat-engine-pill", "data-tone": "warn", children: t("engineSettings.disabledTag") }),
-                    prof.authenticated === false && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dchat-engine-pill", "data-tone": "warn", children: prof.kind === "snapshot" && eng.id === "agy" ? t("engineSettings.readdOAuth") : prof.envKey ? t("engineSettings.missingKey", { key: prof.envKey }) : t("engine.notLoggedIn") })
+          groupedProfiles.map(({ group, items }) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-group", children: [
+            groupedProfiles.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "dchat-profile-group-label", children: t("engine.sources." + group) }),
+            items.map((prof) => {
+              const pKey = `${eng.id}:${prof.id}`;
+              const isDefault = prof.id === activeProfileId;
+              const isDsh = prof.kind === "dsh";
+              const isNamedProfile = ["config", "env", "isolated"].includes(prof.kind);
+              const agyNative = isAgy && prof.kind === "default";
+              const displayName = agyNative ? t("engineSettings.agyNative") : isNamedProfile ? prof.name : prof.account || prof.authLabel || prof.name;
+              const secondaryAccount = (isNamedProfile || agyNative) && prof.account !== displayName && prof.account !== "Google OAuth" ? prof.account : void 0;
+              const isEditingThis = editingProfile?.engineId === eng.id && editingProfile?.prof?.id === prof.id;
+              return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-row", "data-disabled": prof.disabled || void 0, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-main", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-info", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-title-row", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: displayName }),
+                      isDefault && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Tag, { tone: "info", children: t("engineSettings.defaultTag") }),
+                      isDsh && prof.routePolicy && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Tag, { tone: prof.routePolicy === "direct" ? "info" : "neutral", children: t("engineSettings.dshRoute." + prof.routePolicy) }),
+                      prof.disabled && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Tag, { tone: "warning", children: t("engineSettings.disabledTag") }),
+                      prof.authenticated === false && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Tag, { tone: "warning", children: prof.kind === "snapshot" && eng.id === "agy" ? t("engineSettings.readdOAuth") : prof.envKey ? t("engineSettings.missingKey", { key: prof.envKey }) : t("engine.notLoggedIn") })
+                    ] }),
+                    (secondaryAccount || isAgy && prof.kind === "isolated" || isDsh && prof.baseUrl) && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-archive-meta", children: [
+                      secondaryAccount && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: secondaryAccount }),
+                      isAgy && prof.kind === "isolated" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: t("engineSettings.agyIsolated") }),
+                      isDsh && prof.baseUrl && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: prof.baseUrl })
+                    ] })
                   ] }),
-                  (secondaryAccount || isAgy && prof.kind === "isolated") && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-archive-meta", children: [
-                    secondaryAccount && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: secondaryAccount }),
-                    isAgy && prof.kind === "isolated" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: t("engineSettings.agyIsolated") })
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-actions", children: [
+                    (isNamedProfile || isDsh) && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Button,
+                      {
+                        variant: "outline",
+                        size: "sm",
+                        onClick: () => isEditingThis ? setEditingProfile(null) : startEditProfile(eng.id, prof),
+                        children: t("engineSettings.edit")
+                      }
+                    ),
+                    isOAuthProfile(prof) && eng.canLogin && prof.authenticated !== true && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Button,
+                      {
+                        variant: "primary",
+                        size: "sm",
+                        disabled: loginBusy || loggingOutKey === pKey || s.installed === false,
+                        onClick: () => void handleStartLogin(eng.id, { profileId: prof.id }),
+                        children: t("engineSettings.login")
+                      }
+                    ),
+                    prof.authenticated === true && eng.canLogout && isOAuthProfile(prof) && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Button,
+                      {
+                        variant: "outline",
+                        size: "sm",
+                        disabled: Boolean(loggingOutKey) || loginBusy,
+                        onClick: () => void handleLogout(eng.id, prof.id),
+                        children: t(loggingOutKey === pKey ? "engineSettings.loggingOut" : logoutLabel(eng.id, prof))
+                      }
+                    ),
+                    !isDefault && !prof.disabled && (!isAgy || isDsh || isOAuthProfile(prof)) && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Button,
+                      {
+                        variant: "outline",
+                        size: "sm",
+                        onClick: () => void handleProfileAction(eng.id, { action: "setDefault", profileId: prof.id }),
+                        children: t("engineSettings.setDefault")
+                      }
+                    ),
+                    (!isAgy || isDsh || isOAuthProfile(prof)) && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Button,
+                      {
+                        variant: "outline",
+                        size: "sm",
+                        onClick: () => void handleProfileAction(eng.id, { action: "setDisabled", profileId: prof.id, disabled: !prof.disabled }),
+                        children: t(prof.disabled ? "engineSettings.enable" : "engineSettings.disable")
+                      }
+                    ),
+                    !isDsh && prof.id !== "default" && prof.kind !== "config" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Button,
+                      {
+                        variant: "outline",
+                        size: "sm",
+                        className: "dchat-profile-danger",
+                        onClick: () => void handleProfileAction(eng.id, { action: "delete", profileId: prof.id }),
+                        children: t("engineSettings.deleteProfile")
+                      }
+                    )
                   ] })
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-actions", children: [
-                  isNamedProfile && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                    import_dsh_client_ui_primitives5.Button,
-                    {
-                      variant: "outline",
-                      size: "sm",
-                      onClick: () => isEditingThis ? setEditingProfile(null) : startEditProfile(eng.id, prof),
-                      children: t("engineSettings.edit")
-                    }
-                  ),
-                  isOAuthProfile(prof) && eng.canLogin && prof.authenticated !== true && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                    import_dsh_client_ui_primitives5.Button,
-                    {
-                      variant: "primary",
-                      size: "sm",
-                      disabled: loginBusy || loggingOutKey === pKey || s.installed === false,
-                      onClick: () => void handleStartLogin(eng.id, { profileId: prof.id }),
-                      children: t("engineSettings.login")
-                    }
-                  ),
-                  prof.authenticated === true && eng.canLogout && isOAuthProfile(prof) && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                    import_dsh_client_ui_primitives5.Button,
-                    {
-                      variant: "outline",
-                      size: "sm",
-                      disabled: Boolean(loggingOutKey) || loginBusy,
-                      onClick: () => void handleLogout(eng.id, prof.id),
-                      children: t(loggingOutKey === pKey ? "engineSettings.loggingOut" : logoutLabel(eng.id, prof))
-                    }
-                  ),
-                  !isDefault && !prof.disabled && (!isAgy || isOAuthProfile(prof)) && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                    import_dsh_client_ui_primitives5.Button,
-                    {
-                      variant: "outline",
-                      size: "sm",
-                      onClick: () => void handleProfileAction(eng.id, { action: "setDefault", profileId: prof.id }),
-                      children: t("engineSettings.setDefault")
-                    }
-                  ),
-                  (!isAgy || isOAuthProfile(prof)) && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                    import_dsh_client_ui_primitives5.Button,
-                    {
-                      variant: "outline",
-                      size: "sm",
-                      onClick: () => void handleProfileAction(eng.id, { action: "setDisabled", profileId: prof.id, disabled: !prof.disabled }),
-                      children: t(prof.disabled ? "engineSettings.enable" : "engineSettings.disable")
-                    }
-                  ),
-                  prof.id !== "default" && prof.kind !== "config" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                    import_dsh_client_ui_primitives5.Button,
-                    {
-                      variant: "outline",
-                      size: "sm",
-                      className: "dchat-profile-danger",
-                      onClick: () => void handleProfileAction(eng.id, { action: "delete", profileId: prof.id }),
-                      children: t("engineSettings.deleteProfile")
-                    }
-                  )
-                ] })
-              ] }),
-              isEditingThis && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-form", children: [
-                prof.kind === "isolated" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                  "input",
-                  {
-                    type: "text",
-                    className: "dchat-profile-input",
-                    "aria-label": t("engineSettings.profileName"),
-                    value: editName,
-                    onChange: (e) => setEditName(e.target.value)
-                  }
-                ) : prof.kind === "env" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                  "textarea",
-                  {
-                    rows: 3,
-                    className: "dchat-profile-input",
-                    placeholder: t("engineSettings.envVarHint"),
-                    value: editEnvText,
-                    onChange: (e) => setEditEnvText(e.target.value),
-                    style: { fontFamily: "monospace" }
-                  }
-                ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-                  prof.envKey && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                    "input",
-                    {
-                      type: "password",
-                      className: "dchat-profile-input",
-                      value: editKeyVal,
-                      onChange: (e) => setEditKeyVal(e.target.value),
-                      placeholder: prof.hasEnvKeyOverride ? t("engineSettings.apiKeySaved") : t("engineSettings.apiKey", { key: prof.envKey })
-                    }
-                  ),
-                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-                    "input",
+                isEditingThis && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-form", children: [
+                  isDsh ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-field", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dchat-profile-field-label", children: t("engineSettings.dshRoutePolicy") }),
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                        import_dsh_client_ui_primitives5.SegmentedControl,
+                        {
+                          id: `${headingId}-${eng.id}-${prof.id}-route`,
+                          label: t("engineSettings.dshRoutePolicy"),
+                          className: "dchat-profile-segmented",
+                          value: editRoutePolicy,
+                          onChange: setEditRoutePolicy,
+                          options: [
+                            { value: "auto", label: t("engineSettings.dshRoute.auto") },
+                            { value: "converted", label: t("engineSettings.dshRoute.converted") },
+                            { value: "direct", label: t("engineSettings.dshRoute.direct") }
+                          ]
+                        }
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dchat-profile-field-hint", children: t("engineSettings.dshRoute." + editRoutePolicy + ".hint") })
+                    ] }),
+                    editRoutePolicy === "direct" && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Input,
+                      {
+                        type: "text",
+                        className: "dchat-profile-input-wrap",
+                        value: editBaseUrl,
+                        onChange: (e) => setEditBaseUrl(e.target.value),
+                        placeholder: t("engineSettings.dshDirectBaseUrl"),
+                        "aria-label": t("engineSettings.dshDirectBaseUrl")
+                      }
+                    ),
+                    eng.id === "claude" && editRoutePolicy !== "converted" && /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-field", children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dchat-profile-field-label", children: t("engineSettings.dshAuthStyle") }),
+                      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                        import_dsh_client_ui_primitives5.SegmentedControl,
+                        {
+                          id: `${headingId}-${eng.id}-${prof.id}-auth`,
+                          label: t("engineSettings.dshAuthStyle"),
+                          className: "dchat-profile-segmented",
+                          value: editAuthStyle,
+                          onChange: setEditAuthStyle,
+                          options: [
+                            { value: "default", label: t("engineSettings.dshAuth.default") },
+                            { value: "x-api-key", label: t("engineSettings.dshAuth.xApiKey") },
+                            { value: "bearer", label: t("engineSettings.dshAuth.bearer"), title: "Authorization: Bearer" }
+                          ]
+                        }
+                      )
+                    ] })
+                  ] }) : prof.kind === "isolated" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                    import_dsh_client_ui_primitives5.Input,
                     {
                       type: "text",
-                      className: "dchat-profile-input",
-                      value: editBaseUrl,
-                      onChange: (e) => setEditBaseUrl(e.target.value),
-                      placeholder: prof.defaultBaseUrl || t("engineSettings.baseUrl")
+                      className: "dchat-profile-input-wrap",
+                      "aria-label": t("engineSettings.profileName"),
+                      value: editName,
+                      onChange: (e) => setEditName(e.target.value)
                     }
-                  )
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { style: { display: "flex", gap: 6 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Button, { variant: "primary", size: "sm", disabled: prof.kind === "isolated" && !editName.trim(), onClick: () => void handleSaveEdit(), children: t("engineSettings.saveProfile") }),
-                  /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Button, { variant: "outline", size: "sm", onClick: () => setEditingProfile(null), children: t("cancel") })
+                  ) : prof.kind === "env" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                    "textarea",
+                    {
+                      rows: 3,
+                      className: "dchat-profile-input",
+                      placeholder: t("engineSettings.envVarHint"),
+                      value: editEnvText,
+                      onChange: (e) => setEditEnvText(e.target.value),
+                      style: { fontFamily: "monospace" }
+                    }
+                  ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+                    prof.envKey && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Input,
+                      {
+                        type: "password",
+                        className: "dchat-profile-input-wrap",
+                        value: editKeyVal,
+                        onChange: (e) => setEditKeyVal(e.target.value),
+                        placeholder: prof.hasEnvKeyOverride ? t("engineSettings.apiKeySaved") : t("engineSettings.apiKey", { key: prof.envKey })
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+                      import_dsh_client_ui_primitives5.Input,
+                      {
+                        type: "text",
+                        className: "dchat-profile-input-wrap",
+                        value: editBaseUrl,
+                        onChange: (e) => setEditBaseUrl(e.target.value),
+                        placeholder: prof.defaultBaseUrl || t("engineSettings.baseUrl")
+                      }
+                    )
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-form-actions", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Button, { variant: "primary", size: "sm", disabled: prof.kind === "isolated" && !editName.trim(), onClick: () => void handleSaveEdit(), children: t("engineSettings.saveProfile") }),
+                    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(import_dsh_client_ui_primitives5.Button, { variant: "outline", size: "sm", onClick: () => setEditingProfile(null), children: t("cancel") })
+                  ] })
                 ] })
-              ] })
-            ] }, prof.id);
-          }),
+              ] }, prof.id);
+            })
+          ] }, group)),
           !focusedEngine && (addForm || /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dchat-profile-footer", children: [
             addButtons,
             eng.canUpdate && !s.updateAvailable && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
@@ -10446,31 +10581,50 @@ function WorkspaceDiffPane({
     };
   }, [shown, contextMenus, controller, sessionKey2, readSurface, closeTab, t]);
   const panelRef = (0, import_react20.useRef)(null);
-  const [motion, setMotion] = (0, import_react20.useState)(null);
-  const phase = motion?.key === sessionKey2 ? motion.phase : null;
+  const [openingKey, setOpeningKey] = (0, import_react20.useState)(null);
+  const opening = openingKey === sessionKey2;
+  const canRender = activeSeat && Boolean(dockLayout);
+  const wasRenderedRef = (0, import_react20.useRef)(false);
   (0, import_react20.useLayoutEffect)(() => {
-    if (!activeSeat || !dockLayout) return;
-    if (shown && (phase === null || phase === "closing")) {
-      setMotion({ key: sessionKey2, phase: "opening" });
-    } else if (!shown && phase && phase !== "closing") {
-      setMotion({ key: sessionKey2, phase: "closing" });
-    }
-  }, [activeSeat, Boolean(dockLayout), shown, sessionKey2, phase]);
-  (0, import_react20.useLayoutEffect)(() => {
-    if (!activeSeat || !panelRef.current || !["opening", "closing"].includes(phase)) return;
-    let current = true;
-    const slides = panelRef.current.getAnimations({ subtree: true }).filter((a) => a.transitionProperty === "transform");
-    void Promise.allSettled(slides.map((a) => a.finished)).then(() => {
-      if (current) setMotion(phase === "opening" ? { key: sessionKey2, phase: "open" } : null);
-    });
-    return () => {
-      current = false;
-    };
-  }, [activeSeat, phase, sessionKey2]);
+    const justMountedOpen = canRender && shown && !wasRenderedRef.current;
+    wasRenderedRef.current = canRender;
+    if (justMountedOpen) setOpeningKey(sessionKey2);
+    else if (!canRender || !shown) setOpeningKey(null);
+  }, [canRender, shown, sessionKey2]);
   (0, import_react20.useEffect)(() => {
-    if (!shown && (!phase || !activeSeat)) setExpanded(false);
-  }, [shown, phase, activeSeat]);
-  if (!activeSeat || !dockLayout || !phase) return null;
+    if (!opening) return;
+    const node2 = panelRef.current;
+    const settle = () => setOpeningKey(null);
+    const onEnd = (event2) => {
+      if (event2.propertyName === "transform") settle();
+    };
+    node2?.addEventListener("transitionend", onEnd);
+    const timer = setTimeout(settle, 450);
+    return () => {
+      node2?.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+    };
+  }, [opening]);
+  (0, import_react20.useEffect)(() => {
+    if (!expanded) return;
+    if (!activeSeat || !dockLayout) {
+      setExpanded(false);
+      return;
+    }
+    if (shown) return;
+    const node2 = panelRef.current;
+    const settle = () => setExpanded(false);
+    const onEnd = (event2) => {
+      if (event2.propertyName === "transform") settle();
+    };
+    node2?.addEventListener("transitionend", onEnd);
+    const timer = setTimeout(settle, 450);
+    return () => {
+      node2?.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+    };
+  }, [expanded, activeSeat, Boolean(dockLayout), shown]);
+  if (!canRender) return null;
   const close = controller.close;
   const detailsFor = (tabId2) => tabDetails[tabId2] ?? {};
   const duplicateTab = (tabId2) => {
@@ -10643,7 +10797,7 @@ function WorkspaceDiffPane({
       id: "dchat-workspace-diff",
       className: SidebarRight_default.panel + " dchat-diff-pane",
       "data-sidebar-right-open": shown || void 0,
-      "data-sidebar-right-opening": phase === "opening" || void 0,
+      "data-sidebar-right-opening": opening || void 0,
       "data-sidebar-right-panel": fullscreen ? "fullscreen" : "push",
       "aria-hidden": !shown || void 0,
       "data-fullscreen": fullscreen || void 0,
@@ -10657,7 +10811,7 @@ function WorkspaceDiffPane({
       },
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("h2", { id: titleId, className: "dchat-diff-visually-hidden", children: t("files.sidebar") }),
-        terminalError?.sessionKey === sessionKey2 && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("p", { className: "dchat-preview-status", role: "alert", children: t("guide.terminalFailed", { message: terminalError.message }) }),
+        shown && terminalError?.sessionKey === sessionKey2 && /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("p", { className: "dchat-preview-status", role: "alert", children: t("guide.terminalFailed", { message: terminalError.message }) }),
         /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: SidebarRight_default.panelBody, children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
           import_dsh_client_ui_dockkit4.DockLayout,
           {
@@ -10770,20 +10924,49 @@ function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onRep
     const snap = (0, import_react20.useSyncExternalStore)(model.subscribe, model.getSnapshot);
     return typeof selector === "function" ? selector(snap) : snap;
   }, [model]);
-  const useTheme = (0, import_react20.useMemo)(() => (selector) => {
+  const themeCache = (0, import_react20.useRef)(null);
+  const themeSubscribe = (0, import_react20.useCallback)((listener) => {
+    if (typeof terminalHost?.subscribeTheme === "function") return terminalHost.subscribeTheme(listener);
+    if (typeof MutationObserver === "undefined" || typeof document === "undefined" || !document.body) return () => {
+    };
+    const observer = new MutationObserver(listener);
+    observer.observe(document.body, { attributes: true, attributeFilter: ["data-ds-dark-theme"] });
+    return () => observer.disconnect();
+  }, [terminalHost]);
+  const readThemeSnapshot = (0, import_react20.useCallback)(() => {
     let hostTheme;
     try {
       hostTheme = terminalHost?.getTheme?.();
     } catch {
     }
-    if (hostTheme && hostTheme.fontFamilies && hostTheme.fontSizes) return selector(hostTheme);
-    const dark = typeof document !== "undefined" && document.body?.hasAttribute("data-ds-dark-theme");
-    return selector({
-      mode: dark ? "dark" : "light",
-      fontFamilies: { terminal: hostTheme?.fontFamilies?.terminal ?? "" },
-      fontSizes: { terminal: hostTheme?.fontSizes?.terminal ?? 13 }
-    });
+    const hasBody = typeof document !== "undefined" && Boolean(document.body);
+    const mode = hasBody ? document.body.hasAttribute("data-ds-dark-theme") ? "dark" : "light" : hostTheme?.mode ?? "light";
+    const terminalFont = hostTheme?.fontFamilies?.terminal ?? "";
+    const terminalSize = hostTheme?.fontSizes?.terminal ?? 13;
+    const prev = themeCache.current;
+    if (hostTheme && hostTheme.fontFamilies && hostTheme.fontSizes) {
+      if (prev && prev === hostTheme && prev.mode === mode) return prev;
+      if (hostTheme.mode === mode) {
+        themeCache.current = hostTheme;
+        return hostTheme;
+      }
+    }
+    if (prev && prev.mode === mode && prev.fontFamilies?.terminal === terminalFont && prev.fontSizes?.terminal === terminalSize) {
+      return prev;
+    }
+    const next = {
+      ...hostTheme || {},
+      mode,
+      fontFamilies: { ...hostTheme?.fontFamilies || {}, terminal: terminalFont },
+      fontSizes: { ...hostTheme?.fontSizes || {}, terminal: terminalSize }
+    };
+    themeCache.current = next;
+    return next;
   }, [terminalHost]);
+  const useTheme = (0, import_react20.useMemo)(() => (selector) => {
+    const snap = (0, import_react20.useSyncExternalStore)(themeSubscribe, readThemeSnapshot, readThemeSnapshot);
+    return typeof selector === "function" ? selector(snap) : snap;
+  }, [themeSubscribe, readThemeSnapshot]);
   const terminalT = (0, import_react20.useMemo)(() => (key, params) => {
     switch (key) {
       case "new":
@@ -11744,7 +11927,7 @@ function ProjectRow({
     "div",
     {
       className: clsx_default(Rows_default.projectRow, menuOpen && Rows_default.menuOpen),
-      "data-row-key": `workspace:${group.key}`,
+      "data-row-key": group.directCwd !== void 0 ? group.key : `workspace:${group.key}`,
       role: "treeitem",
       "aria-expanded": row.expanded,
       "data-dchat-row-state": group.liveState,
@@ -12589,7 +12772,7 @@ function SessionTree({
     const collapsed = watermarkRows(group.sessions, baselines.get(group.key) ?? SESSION_WATERMARK_BASE);
     const visible = watermarkRows(group.sessions, watermark);
     const sessionsExpanded = visible.hiddenCount === 0;
-    rowKeys.push(`workspace:${group.key}`);
+    rowKeys.push(group.directCwd !== void 0 ? group.key : `workspace:${group.key}`);
     const childRows = group.expanded ? children.map((child) => renderGroup(child, depth + 1)) : [];
     const sessions = visible.rows;
     for (const node2 of sessions) if (!node2.directChat) rowKeys.push(`session:${node2.id}`);
@@ -14928,6 +15111,10 @@ async function fetchUsage(sessionId, mode, profileId) {
 function hasAccountLimits(report) {
   return report?.status === "available" && Array.isArray(report.limits) && report.limits.length > 0;
 }
+function hasAccountBalance(report) {
+  return report?.kind === "balance" && report.status === "available" && typeof report.balance?.available === "boolean";
+}
+var hasAccountReading = (report) => hasAccountLimits(report) || hasAccountBalance(report);
 function accountObservedAt(report) {
   return Number.isSafeInteger(report?.observedAt) && report.observedAt > 0 && report.observedAt <= 864e13 ? report.observedAt : void 0;
 }
@@ -14941,7 +15128,7 @@ function accountExpiresAt(report) {
   return expiresAt;
 }
 function accountUsageStale(report, now = Date.now()) {
-  return hasAccountLimits(report) && (report.stale === true || now >= accountExpiresAt(report));
+  return hasAccountReading(report) && (report.stale === true || now >= accountExpiresAt(report));
 }
 function createAccountReportStore(load = fetchUsage) {
   const entries = /* @__PURE__ */ new Map();
@@ -14978,7 +15165,7 @@ function createAccountReportStore(load = fetchUsage) {
         const { report: previous, failed } = entry.snapshot;
         const newer = (accountObservedAt(response) ?? 0) >= (accountObservedAt(previous) ?? 0);
         const refreshFailed = response?.refreshFailed === true;
-        const keepPrevious = response?.reason !== "noSubscriptionQuota" && hasAccountLimits(previous) && (!hasAccountLimits(response) || !newer);
+        const keepPrevious = response?.kind !== "balance" && response?.reason !== "noSubscriptionQuota" && hasAccountLimits(previous) && (!hasAccountLimits(response) || !newer);
         entry.pending = null;
         publish(entry, {
           report: keepPrevious ? previous : response,
@@ -15012,12 +15199,12 @@ function observeAccountUsage(visibility, open, request3, getReport) {
       if (current !== generation || visibility.hidden) return;
       const report = getReport();
       if (accountUsageStale(report)) void request3("revalidate");
-      else if (report?.reason !== "noSubscriptionQuota" && !hasAccountLimits(report)) initialLoad = setTimeout(() => {
-        if (!visibility.hidden && !hasAccountLimits(getReport())) void request3("background");
+      else if (report?.reason !== "noSubscriptionQuota" && !hasAccountReading(report)) initialLoad = setTimeout(() => {
+        if (!visibility.hidden && !hasAccountReading(getReport())) void request3("background");
       }, INITIAL_LOAD_DELAY);
     });
     interval = setInterval(() => {
-      if (!visibility.hidden && getReport()?.reason !== "noSubscriptionQuota" && (open || hasAccountLimits(getReport()))) void request3("refresh");
+      if (!visibility.hidden && getReport()?.reason !== "noSubscriptionQuota" && (open || hasAccountReading(getReport()))) void request3("refresh");
     }, ACCOUNT_REFRESH_MS);
   };
   visibility.addEventListener("visibilitychange", sync);
@@ -15214,7 +15401,14 @@ function AccountReport({ account, t }) {
   const { report, refreshing, failed, observedAt, canRefresh, refresh } = account;
   const date = observedAt === void 0 ? void 0 : new Date(observedAt);
   const hasLimits = hasAccountLimits(report);
-  const status = refreshing ? "status.accountRefreshing" : failed ? hasLimits ? "status.accountShowingOld" : "status.accountFailed" : report?.reason === "noSubscriptionQuota" ? "status.noSubscriptionQuota" : !hasLimits ? report ? "status.accountUnavailable" : "status.accountLoading" : void 0;
+  const hasBalance = hasAccountBalance(report);
+  const isBalance = report?.kind === "balance";
+  const hasReading = hasLimits || hasBalance;
+  let status;
+  if (refreshing) status = "status.accountRefreshing";
+  else if (failed) status = hasReading ? "status.accountShowingOld" : isBalance ? "status.balanceFailed" : "status.accountFailed";
+  else if (report?.reason === "noSubscriptionQuota") status = "status.noSubscriptionQuota";
+  else if (!hasReading) status = !report ? "status.accountLoading" : isBalance ? "status.balanceUnavailable" : "status.accountUnavailable";
   return /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)(import_jsx_runtime33.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)("div", { className: "dchat-quota-observation", children: [
       date && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("time", { className: "dchat-quota-meta", dateTime: date.toISOString(), children: t("status.accountObserved", { time: date.toLocaleString() }) }),
@@ -15233,7 +15427,39 @@ function AccountReport({ account, t }) {
       ) })
     ] }),
     status && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("p", { className: "dchat-quota-status", role: "status", children: t(status) }),
+    hasBalance && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)(AccountBalance, { balance: report.balance, t }),
     hasLimits && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)(AccountLimits, { limits: report.limits, t })
+  ] });
+}
+function AccountBalance({ balance, t }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)(import_jsx_runtime33.Fragment, { children: [
+    !balance.available && /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("p", { className: "dchat-quota-status", role: "status", children: t("status.balanceApiUnavailable") }),
+    /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("div", { className: "dchat-quota-list", children: balance.currencies.map(({ currency, total, granted, toppedUp }) => /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)("div", { className: "dchat-quota-item", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)("div", { className: "dchat-quota-header", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("span", { className: "dchat-quota-name", children: t("status.balanceTotal") }),
+        /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)("strong", { className: "dchat-balance-amount", children: [
+          total,
+          " ",
+          currency
+        ] })
+      ] }),
+      granted !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)("div", { className: "dchat-quota-header", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("span", { children: t("status.balanceGranted") }),
+        /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)("span", { className: "dchat-balance-amount", children: [
+          granted,
+          " ",
+          currency
+        ] })
+      ] }),
+      toppedUp !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)("div", { className: "dchat-quota-header", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime33.jsx)("span", { children: t("status.balanceToppedUp") }),
+        /* @__PURE__ */ (0, import_jsx_runtime33.jsxs)("span", { className: "dchat-balance-amount", children: [
+          toppedUp,
+          " ",
+          currency
+        ] })
+      ] })
+    ] }, currency)) })
   ] });
 }
 function AccountLimits({ limits, t }) {
@@ -15301,9 +15527,12 @@ function SessionStatus({ sessionId, engine, profileId, engineCapabilities, messa
   const account = useAccountReport(sessionId, engine, profileId, open === "account" || open === "summary");
   const accountWindows = modelAccountWindows(engine, model, modelName, account.report?.limits);
   const accountRemaining = accountWindows.reduce((min, row) => min === void 0 || row.remaining < min ? row.remaining : min, void 0);
-  const accountReadings = accountWindows.length === 0 ? [t("status.account")] : accountWindows.length === 1 ? [t("status.accountSummary", { value: accountWindows[0].remaining })] : accountWindows.slice(0, 2).map((row) => row.window ? `${row.window} ${t("status.accountSummary", { value: row.remaining })}` : t("status.accountSummary", { value: row.remaining }));
-  const accountTitle = accountWindows.length === 0 ? void 0 : accountWindows.map((row) => [row.pool, row.window, t("status.accountRemaining", { value: row.remaining })].filter(Boolean).join(" \xB7 ")).join(" / ");
-  const accountLabel = [t("status.account"), accountTitle].filter(Boolean).join(" \xB7 ");
+  const isBalance = account.report?.kind === "balance";
+  const accountHeading = t(isBalance ? "status.accountBalance" : "status.account");
+  const balances = account.report?.balance?.currencies.map(({ total, currency }) => `${total} ${currency}`) ?? [];
+  const accountReadings = balances.length > 0 ? balances.slice(0, 2) : accountWindows.length === 0 ? [accountHeading] : accountWindows.length === 1 ? [t("status.accountSummary", { value: accountWindows[0].remaining })] : accountWindows.slice(0, 2).map((row) => row.window ? `${row.window} ${t("status.accountSummary", { value: row.remaining })}` : t("status.accountSummary", { value: row.remaining }));
+  const accountTitle = balances.length > 0 ? balances.join(" / ") : accountWindows.length === 0 ? void 0 : accountWindows.map((row) => [row.pool, row.window, t("status.accountRemaining", { value: row.remaining })].filter(Boolean).join(" \xB7 ")).join(" / ");
+  const accountLabel = [accountHeading, accountTitle].filter(Boolean).join(" \xB7 ");
   const status = sessionStatus(metrics, usage, engine, engineCapabilities);
   const speed = status.tps === void 0 ? void 0 : t("status.tps", { value: status.tps >= 10 ? Math.round(status.tps) : Math.round(status.tps * 10) / 10 });
   const history = (0, import_react30.useMemo)(() => transcriptCounts(messages), [messages]);
@@ -15357,12 +15586,13 @@ function SessionStatus({ sessionId, engine, profileId, engineCapabilities, messa
     mobile.addEventListener("change", resized);
     return () => mobile.removeEventListener("change", resized);
   }, [open]);
-  if (!hasActivity && !showUsage && !showContext && !sessionId) return null;
+  const showAccount = Boolean(sessionId) && account.report?.reason !== "noSubscriptionQuota";
+  if (!hasActivity && !showUsage && !showContext && !showAccount) return null;
   const select = (key) => ({
     open: open === key,
     onOpenChange: (value) => setOpen((current) => value ? key : current === key ? null : current)
   });
-  const summary = [speed, accountRemaining === void 0 ? void 0 : t("status.accountRemaining", { value: accountRemaining })].filter(Boolean);
+  const summary = [speed, balances[0] ?? (accountRemaining === void 0 ? void 0 : t("status.accountRemaining", { value: accountRemaining }))].filter(Boolean);
   return /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)(import_jsx_runtime34.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)(
       "button",
@@ -15397,8 +15627,8 @@ function SessionStatus({ sessionId, engine, profileId, engineCapabilities, messa
         /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("h3", { children: t("status.context") }),
         /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(ContextDetails, { context: status.context, report: contextReport, t })
       ] }),
-      sessionId && /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("section", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("h3", { children: t("status.account") }),
+      showAccount && /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("section", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("h3", { children: accountHeading }),
         /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(AccountReport, { account, t })
       ] })
     ] }) }),
@@ -15416,7 +15646,7 @@ function SessionStatus({ sessionId, engine, profileId, engineCapabilities, messa
           children: activityDialog && /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(StatDetails, { rows: timeRows, t })
         }
       ),
-      nativeUsage ? /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("span", { className: "dchat-native-usage", "data-composer-stat": "usage", onClickCapture: () => setOpen(null), children: /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(TurnUsagePanel, { usage: nativeUsage, t: (key, params) => turnUsageTranslate(t, cacheSummary, key, params) }) }) : showUsage && /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(
+      nativeUsage ? /* @__PURE__ */ (0, import_jsx_runtime34.jsx)("span", { className: "dchat-native-usage", "data-dchat-stat": "usage", onClickCapture: () => setOpen(null), children: /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(TurnUsagePanel, { usage: nativeUsage, t: (key, params) => turnUsageTranslate(t, cacheSummary, key, params) }) }) : showUsage && /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(
         StatusPill,
         {
           stat: "usage",
@@ -15436,14 +15666,14 @@ function SessionStatus({ sessionId, engine, profileId, engineCapabilities, messa
         }
       ),
       showContext && /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(ContextPill, { context: status.context, report: contextReport, ...select("context"), t }),
-      sessionId && /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(
+      showAccount && /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(
         StatusPill,
         {
           stat: "account",
           icon: /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(import_dsh_client_ui_primitives32.IconGaugeOutlineRegular, {}),
           readings: accountReadings,
           fullLabel: accountLabel,
-          heading: t("status.account"),
+          heading: accountHeading,
           t,
           ...select("account"),
           children: /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(AccountReport, { account, t })
@@ -15652,7 +15882,7 @@ function StatusPill({ stat, icon: icon2, readings, fullLabel, heading, titleValu
       ] })
     ] })
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("span", { className: `${StatsPills_default.anchor} dchat-stat-anchor`, "data-composer-stat": stat, ...hover, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime34.jsxs)("span", { className: `${StatsPills_default.anchor} dchat-stat-anchor`, "data-dchat-stat": stat, ...hover, children: [
     /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(import_dsh_client_ui_primitives32.Tooltip, { label, side: "top", delayMs: 200, portal: true, onlyWhenClipped: !hoverable, openOnClick: !hasDialog, disabled: expanded, children: hasDialog ? /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(
       "button",
       {
@@ -15709,6 +15939,13 @@ var sessionStatusCopy = {
     "status.account": "Account usage",
     "status.accountLoading": "Loading\u2026",
     "status.accountFailed": "Could not read usage.",
+    "status.accountBalance": "Account balance",
+    "status.balanceTotal": "Total balance",
+    "status.balanceGranted": "Granted credit",
+    "status.balanceToppedUp": "Paid credit",
+    "status.balanceUnavailable": "No balance reading yet.",
+    "status.balanceFailed": "Could not read the DeepSeek balance.",
+    "status.balanceApiUnavailable": "DeepSeek reports that API requests are unavailable for this account.",
     "status.noSubscriptionQuota": "This authentication configuration does not provide a CLI subscription quota.",
     "status.accountUnavailable": "The CLI has no account quota to report for this session.",
     "status.accountRemaining": "{value}% left",
@@ -15780,6 +16017,13 @@ var sessionStatusCopy = {
     "status.account": "\u8D26\u6237\u7528\u91CF",
     "status.accountLoading": "\u8BFB\u53D6\u4E2D\u2026",
     "status.accountFailed": "\u7528\u91CF\u8BFB\u53D6\u5931\u8D25\u3002",
+    "status.accountBalance": "\u8D26\u6237\u4F59\u989D",
+    "status.balanceTotal": "\u603B\u4F59\u989D",
+    "status.balanceGranted": "\u8D60\u9001\u4F59\u989D",
+    "status.balanceToppedUp": "\u5145\u503C\u4F59\u989D",
+    "status.balanceUnavailable": "\u6682\u65E0\u4F59\u989D\u8BFB\u6570\u3002",
+    "status.balanceFailed": "DeepSeek \u4F59\u989D\u8BFB\u53D6\u5931\u8D25\u3002",
+    "status.balanceApiUnavailable": "DeepSeek \u62A5\u544A\u6B64\u8D26\u6237\u6682\u65E0\u6CD5\u53D1\u8D77 API \u8BF7\u6C42\u3002",
     "status.noSubscriptionQuota": "\u5F53\u524D\u8BA4\u8BC1\u914D\u7F6E\u4E0D\u63D0\u4F9B CLI \u8BA2\u9605\u989D\u5EA6\u3002",
     "status.accountUnavailable": "\u6B64\u4F1A\u8BDD\u7684 CLI \u672A\u63D0\u4F9B\u8D26\u6237\u989D\u5EA6\u3002",
     "status.accountRemaining": "\u5269\u4F59 {value}%",
@@ -15788,7 +16032,7 @@ var sessionStatusCopy = {
     "status.accountObserved": "\u91C7\u96C6\u4E8E {time}",
     "status.accountRefresh": "\u5237\u65B0",
     "status.accountRefreshing": "\u5237\u65B0\u4E2D\u2026",
-    "status.accountShowingOld": "\u5237\u65B0\u5931\u8D25\uFF0C\u663E\u793A\u4E0A\u6B21\u91C7\u96C6\u7684\u7528\u91CF\u3002",
+    "status.accountShowingOld": "\u5237\u65B0\u5931\u8D25\uFF0C\u663E\u793A\u4E0A\u6B21\u91C7\u96C6\u7684\u6570\u636E\u3002",
     "status.accountResetInMinutes": "{minutes} \u5206\u949F\u540E\u91CD\u7F6E ({time})",
     "status.accountResetInHours": "{hours} \u5C0F\u65F6 {minutes} \u5206\u540E\u91CD\u7F6E ({time})",
     "status.accountResetInDays": "{days} \u5929 {hours} \u5C0F\u65F6\u540E\u91CD\u7F6E ({time})",
@@ -15882,12 +16126,12 @@ var session_status_default = `.dchat-session-status {
   height: 14px;
 }
 
-.dchat-stat-anchor[data-composer-stat='context'] {
+.dchat-stat-anchor[data-dchat-stat='context'] {
   flex-shrink: 0;
   font-size: var(--dsh-content-font-size-secondary, 13px);
 }
 
-.dchat-stat-anchor[data-composer-stat='account'] {
+.dchat-stat-anchor[data-dchat-stat='account'] {
   flex-shrink: 0;
 }
 
@@ -16019,6 +16263,10 @@ button.dchat-stat-pill:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.dchat-balance-amount {
+  font-variant-numeric: tabular-nums;
 }
 
 .dchat-quota-item {
@@ -18832,13 +19080,14 @@ function TodoPanel({ todos, t }) {
 function createWorktreePrompt(cwd, from, api = { createSession, createWorktree, sessionAction }) {
   let path;
   let destination;
-  return async ({ engine, profileId, options, payload, navigation, target }) => {
+  return async ({ engine, profileId, dshModel, options, payload, navigation, target }) => {
     if (!path) path = (await api.createWorktree(cwd, from)).path;
-    if (!destination || destination.engine !== engine || destination.profileId !== profileId) {
-      const session = await api.createSession(engine, path, profileId);
-      destination = { engine, profileId, session };
+    if (!destination || destination.engine !== engine || destination.profileId !== profileId || destination.dshModel !== dshModel) {
+      const session = await api.createSession(engine, path, profileId, dshModel);
+      destination = { engine, profileId, dshModel, session };
     }
     for (const { id, currentValue } of options) {
+      if (id === "model" && dshModel !== void 0) continue;
       if (typeof currentValue !== "string") continue;
       const current = destination.session.options?.find((option) => option.id === id);
       if (current?.currentValue === currentValue) continue;
@@ -18881,7 +19130,7 @@ function avoidComposerOverlap(region) {
       }
     }
     if (!stack) return;
-    const nextCard = region.querySelector("[data-composer-card]");
+    const nextCard = region.querySelector("[data-composer-card], .dchat-composer");
     if (nextCard !== card) {
       if (card) resize.unobserve(card);
       card = nextCard;
@@ -18900,7 +19149,7 @@ function avoidComposerOverlap(region) {
   const theme = new win.MutationObserver(schedule);
   theme.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-eva-magi"] });
   const mounts = new win.MutationObserver((records) => {
-    if (records.some((record3) => [...record3.addedNodes, ...record3.removedNodes].some((node2) => node2.nodeType === 1 && (node2.matches(".eva-corner-stack, [data-composer-card]") || node2.querySelector(".eva-corner-stack, [data-composer-card]"))))) schedule();
+    if (records.some((record3) => [...record3.addedNodes, ...record3.removedNodes].some((node2) => node2.nodeType === 1 && (node2.matches(".eva-corner-stack, [data-composer-card], .dchat-composer") || node2.querySelector(".eva-corner-stack, [data-composer-card], .dchat-composer"))))) schedule();
   });
   mounts.observe(doc.body, { childList: true, subtree: true });
   resize.observe(region);
@@ -19935,20 +20184,66 @@ function clearFailuresOnNativeNavigation(sessions, panelInfo, failures) {
 }
 
 // attention-sounds.mjs
-function createAttentionSounds(events) {
+function createNativeApprovalBridge(publish) {
+  const active = /* @__PURE__ */ new Map();
+  return {
+    sync(items) {
+      const live = /* @__PURE__ */ new Set();
+      for (const item of items ?? []) {
+        if (item.state !== "attention" || !Array.isArray(item.permissions)) continue;
+        for (const permission of item.permissions) {
+          if (!permission?.id || !permission.options?.length) continue;
+          const key = `direct-chat:approval:${item.id}:${permission.id}`;
+          live.add(key);
+          if (active.has(key)) continue;
+          const remove = publish({
+            key,
+            kind: "approval",
+            sessionId: `direct-chat:${item.id}:${permission.id}`,
+            answerable: true
+          }, async () => {
+          });
+          active.set(key, remove);
+        }
+      }
+      for (const [key, remove] of active) {
+        if (live.has(key)) continue;
+        active.delete(key);
+        try {
+          remove();
+        } catch {
+        }
+      }
+    },
+    dispose() {
+      for (const remove of active.values()) {
+        try {
+          remove();
+        } catch {
+        }
+      }
+      active.clear();
+    }
+  };
+}
+function createAttentionSounds(events, { nativeApprovalClaimed } = {}) {
   const pending = /* @__PURE__ */ new Map();
+  const activeCompletes = /* @__PURE__ */ new Map();
   let previous = /* @__PURE__ */ new Map();
-  return (tasks) => {
+  let lastCompletedSeq = 0;
+  return (tasks, { completed } = {}) => {
     const current = /* @__PURE__ */ new Map();
     const live = /* @__PURE__ */ new Set();
     let fallback = null;
-    const notify = (item, kind, requestId) => {
-      const key = JSON.stringify([item.id, kind, requestId]);
+    const notify = (id, kind, requestId) => {
+      const key = JSON.stringify([id, kind, requestId]);
       live.add(key);
       if (pending.has(key)) return;
       const controller = new AbortController();
       pending.set(key, controller);
-      const detail = { source: "direct-chat", sessionId: item.id, kind, requestId, signal: controller.signal };
+      if (kind === "complete") activeCompletes.set(id, key);
+      if (kind === "approval" && nativeApprovalClaimed?.()) return;
+      const detail = { source: "direct-chat", sessionId: id, kind, requestId, signal: controller.signal };
       if (events.dispatchEvent(new CustomEvent("direct-chat:attention-sound", { detail, cancelable: true }))) {
         if (kind === "approval") fallback = "attention";
         else fallback ??= "done";
@@ -19960,14 +20255,24 @@ function createAttentionSounds(events) {
       current.set(item.id, item.state);
       if (item.state === "attention") {
         for (const permission of item.permissions) {
-          if (permission.options?.length) notify(item, "approval", permission.id);
+          if (permission.options?.length) notify(item.id, "approval", permission.id);
         }
         if (item.elicitations.length && !item.permissions.length && last !== "attention") fallback = "attention";
       }
       if (item.state === "done") {
-        if (last === "running" || last === "attention") notify(item, "complete", item.updatedAt);
+        if (last === "running" || last === "attention") notify(item.id, "complete", item.updatedAt);
         else if (last === "done") live.add(JSON.stringify([item.id, "complete", item.updatedAt]));
       }
+    }
+    if (completed?.id && completed.seq > lastCompletedSeq) {
+      lastCompletedSeq = completed.seq;
+      const state = current.get(completed.id);
+      if (state !== "running" && state !== "attention") notify(completed.id, "complete", completed.at);
+    }
+    for (const [id, key] of activeCompletes) {
+      const state = current.get(id);
+      if (state === "running" || state === "attention") activeCompletes.delete(id);
+      else live.add(key);
     }
     for (const [key, controller] of pending) {
       if (live.has(key)) continue;
@@ -20150,7 +20455,9 @@ function playAlertSound(kind, { force = false } = {}) {
     trigger();
   }
 }
-var directAttentionSounds = createAttentionSounds(window);
+var nativeApprovalBridgeCheck = () => false;
+var isNativeApprovalClaimed = () => nativeApprovalBridgeCheck() && typeof document !== "undefined" && document.documentElement.hasAttribute("data-eva-magi");
+var directAttentionSounds = createAttentionSounds(window, { nativeApprovalClaimed: isNativeApprovalClaimed });
 var petAlertStore = {
   subscribe: (listener) => {
     petAlertListeners.add(listener);
@@ -20187,7 +20494,7 @@ var petAlertStore = {
     }
     if (changed) emitPetAlert();
   },
-  syncTasks: (tasks) => {
+  syncTasks: (tasks, options) => {
     const currentStates = /* @__PURE__ */ new Map();
     for (const item of tasks) currentStates.set(item.key, item.state);
     const currentTerminalKeys = new Set(tasks.map(petTerminalKey));
@@ -20198,7 +20505,7 @@ var petAlertStore = {
         pruned = true;
       }
     }
-    const directAlert = directAttentionSounds(tasks);
+    const directAlert = directAttentionSounds(tasks, options);
     if (!hydratedTasks) {
       for (const [k, v] of currentStates) prevTaskStates.set(k, v);
       hydratedTasks = true;
@@ -20585,6 +20892,7 @@ var noopSnapshot2 = () => void 0;
 function SessionPet({
   variant = "floating",
   statusStore,
+  nativeApprovalBridge,
   nativeFailures = emptyFailures,
   nativeSessions = emptyNativeStore,
   useSessions = useEmptyNativeSessions,
@@ -20599,6 +20907,7 @@ function SessionPet({
   openNative,
   t
 }) {
+  if (typeof nativeApprovalBridge === "function") nativeApprovalBridgeCheck = nativeApprovalBridge;
   const directSnap = (0, import_react44.useSyncExternalStore)(statusStore.subscribe, statusStore.getSnapshot);
   const failures = (0, import_react44.useSyncExternalStore)(nativeFailures.subscribe, nativeFailures.getSnapshot);
   const nativeSnap = (0, import_react44.useSyncExternalStore)(nativeSessions.subscribe, nativeSessions.getSnapshot);
@@ -20709,8 +21018,8 @@ function SessionPet({
     return { running, attention, error, unseenError, done, unseenDone };
   }, [tasks, seenRevision]);
   (0, import_react44.useEffect)(() => {
-    petAlertStore.syncTasks(tasks);
-  }, [tasks]);
+    petAlertStore.syncTasks(tasks, { completed: directSnap.lastCompleted });
+  }, [tasks, directSnap.lastCompleted]);
   (0, import_react44.useEffect)(() => {
     if (open) petAlertStore.markTerminalSeen(tasks);
   }, [open, tasks]);
@@ -22462,6 +22771,32 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
   const engine = engineStatus === "ready" && !engines.some((item) => item.id === target.engine && item.status?.installed !== false) ? void 0 : target.engine;
   const engineMeta = engines.find((item) => item.id === engine)?.meta;
   const showSplitPane = canShowSplit && Boolean(diffState?.open);
+  const [animatingSplit, setAnimatingSplit] = (0, import_react49.useState)(0);
+  const prevShowSplitRef = (0, import_react49.useRef)(showSplitPane);
+  const prevShellWidthRef = (0, import_react49.useRef)(shellWidth);
+  (0, import_react49.useLayoutEffect)(() => {
+    const widthChanged = prevShellWidthRef.current !== shellWidth;
+    prevShellWidthRef.current = shellWidth;
+    if (prevShowSplitRef.current === showSplitPane) return;
+    prevShowSplitRef.current = showSplitPane;
+    if (widthChanged) return;
+    setAnimatingSplit((token) => token + 1);
+  }, [showSplitPane, shellWidth]);
+  (0, import_react49.useEffect)(() => {
+    if (animatingSplit === 0) return;
+    const node2 = shellRef.current;
+    if (!node2) return;
+    const settle = () => setAnimatingSplit(0);
+    const onEnd = (event2) => {
+      if (event2.target === node2 && event2.propertyName === "grid-template-columns") settle();
+    };
+    node2.addEventListener("transitionend", onEnd);
+    const timer = setTimeout(settle, 600);
+    return () => {
+      node2.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+    };
+  }, [animatingSplit]);
   const headerTitle = /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-title", children: target.id && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
     current?.parentId && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
       import_dsh_client_ui_primitives46.Button,
@@ -22477,7 +22812,7 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
         ]
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("h1", { title: current?.title, children: current?.title || t("panel") }),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-title-text", title: current?.title, children: current?.title || t("panel") }),
     current && (() => {
       const engInfo = engines.find((item) => item.id === current.engine);
       const engStatus = engInfo?.status;
@@ -22528,77 +22863,86 @@ function DirectChat({ bloomSwitcher, navigation, startNative, renderFactorySlot,
       }
     )
   ] });
-  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: shellRef, className: "dchat-shell", "data-dragging-split": draggingSplit || void 0, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
-      "section",
-      {
-        className: ConversationRoot_default.root + " dchat",
-        "data-blank": !target.id || void 0,
-        "data-hero-engine": !target.id ? engine : void 0,
-        style: !target.id && engineMeta?.accentColor ? { "--dchat-hero-accent": engineMeta.accentColor } : void 0,
-        "aria-label": t("panel"),
-        children: [
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-            ConversationHeader,
-            {
-              sessionId: target.id || void 0,
-              useSession: (select) => select(target.id ? { blank: false } : void 0),
-              useConversation: (select) => select(target.id ? current ?? target : void 0),
-              renderSlot: (name) => {
-                if (name === "conversation.header.leading") return target.id ? headerTitle : headerActions;
-                if (name === "conversation.session.header") return headerActions;
-                return null;
-              }
-            }
-          ),
-          /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: setColumn, className: ConversationRoot_default.body, "data-conversation-region": "chat", "data-conversation-content": "", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: ConversationRoot_default.scrollBody + " dchat-scroll-body", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-              SessionPane,
-              {
-                target,
-                navigation,
-                startNative,
-                performanceSettings,
-                submissionSettings,
-                engine,
-                engines,
-                engineStatus,
-                engineSource,
-                reloadEngines: engineSource.refresh,
-                diffController,
-                canAutoOpenPlan: canShowSplit,
-                queueDock,
-                questionComposer,
-                onAgentSummary: setAgentSummary,
-                onRuntimeSummary: setRuntimeSummary,
-                onSession: setMetadata,
-                renderFactorySlot,
-                workspaceSource,
-                t
-              },
-              target.key ?? target.id ?? target.engine
-            ) }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(ConversationWidthControls, { container: column, phase: target.id ? "active" : "hero" })
-          ] })
-        ]
-      }
-    ),
-    showSplitPane && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-        "div",
-        {
-          className: "dchat-split-handle",
-          role: "separator",
-          "aria-orientation": "vertical",
-          onPointerDown: startSplitDrag,
-          onPointerMove: moveSplitDrag,
-          onPointerUp: endSplitDrag,
-          onPointerCancel: endSplitDrag
-        }
-      ),
-      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("aside", { className: "dchat-split-rightbar", style: { width: `${resolvedRightbarWidth}px` }, children: renderRightbar({ useContextMenu, width: resolvedRightbarWidth, viewportWidth, canShow: true, layout: noopRightbarLayout }) })
-    ] })
-  ] });
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+    "div",
+    {
+      ref: shellRef,
+      className: "dchat-shell",
+      style: canShowSplit ? { gridTemplateColumns: `minmax(0, 1fr) ${showSplitPane ? resolvedRightbarWidth : 0}px` } : void 0,
+      "data-animating-split": animatingSplit > 0 || void 0,
+      "data-dragging-split": draggingSplit || void 0,
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
+          "section",
+          {
+            className: ConversationRoot_default.root + " dchat",
+            "data-blank": !target.id || void 0,
+            "data-hero-engine": !target.id ? engine : void 0,
+            style: !target.id && engineMeta?.accentColor ? { "--dchat-hero-accent": engineMeta.accentColor } : void 0,
+            "aria-label": t("panel"),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                ConversationHeader,
+                {
+                  sessionId: target.id || void 0,
+                  useSession: (select) => select(target.id ? { blank: false } : void 0),
+                  useConversation: (select) => select(target.id ? current ?? target : void 0),
+                  renderSlot: (name) => {
+                    if (name === "conversation.header.leading") return target.id ? headerTitle : headerActions;
+                    if (name === "conversation.session.header") return headerActions;
+                    return null;
+                  }
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("div", { ref: setColumn, className: ConversationRoot_default.body, "data-conversation-region": "chat", "data-conversation-content": "", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: ConversationRoot_default.scrollBody + " dchat-scroll-body", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                  SessionPane,
+                  {
+                    target,
+                    navigation,
+                    startNative,
+                    performanceSettings,
+                    submissionSettings,
+                    engine,
+                    engines,
+                    engineStatus,
+                    engineSource,
+                    reloadEngines: engineSource.refresh,
+                    diffController,
+                    canAutoOpenPlan: canShowSplit,
+                    queueDock,
+                    questionComposer,
+                    onAgentSummary: setAgentSummary,
+                    onRuntimeSummary: setRuntimeSummary,
+                    onSession: setMetadata,
+                    renderFactorySlot,
+                    workspaceSource,
+                    t
+                  },
+                  target.key ?? target.id ?? target.engine
+                ) }),
+                /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(ConversationWidthControls, { container: column, phase: target.id ? "active" : "hero" })
+              ] })
+            ]
+          }
+        ),
+        canShowSplit && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-split-rightbar", "data-open": showSplitPane || void 0, children: renderRightbar({ useContextMenu, width: resolvedRightbarWidth, viewportWidth, canShow: true, layout: noopRightbarLayout }) }),
+        showSplitPane && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+          "div",
+          {
+            className: "dchat-split-handle",
+            role: "separator",
+            "aria-orientation": "vertical",
+            style: { right: `${resolvedRightbarWidth}px` },
+            onPointerDown: startSplitDrag,
+            onPointerMove: moveSplitDrag,
+            onPointerUp: endSplitDrag,
+            onPointerCancel: endSplitDrag
+          }
+        )
+      ]
+    }
+  );
 }
 function NativeSyncAction({ id, summary, refreshHistory, t }) {
   const [syncing, setSyncing] = (0, import_react49.useState)(false);
@@ -22727,7 +23071,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   });
   const selectDraftProfile = (targetEngine, profileId2) => {
     setDraftProfiles((prev) => {
-      const next = { ...prev, [targetEngine]: profileId2 };
+      const defaultId2 = engines.find((item) => item.id === targetEngine)?.defaultProfileId ?? "default";
+      const next = { ...prev, [targetEngine]: { profileId: profileId2, defaultId: defaultId2 } };
       try {
         sessionStorage.setItem("dsh-direct-chat.draft-profiles", JSON.stringify(next));
       } catch {
@@ -22735,7 +23080,14 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       return next;
     });
   };
-  const profileId = engine && typeof draftProfiles[engine] === "string" ? draftProfiles[engine] : void 0;
+  const draftEngineInfo = blank ? engines.find((item) => item.id === engine) : void 0;
+  const defaultId = draftEngineInfo?.defaultProfileId ?? "default";
+  const savedSource = draftProfiles[engine];
+  const requestedProfileId = typeof savedSource === "string" ? defaultId === "default" ? savedSource : void 0 : savedSource?.defaultId === defaultId ? savedSource.profileId : void 0;
+  const draftSelection = dshDraftSelection(draftEngineInfo, requestedProfileId);
+  const { model: draftModel, legacyModelId } = draftSelection;
+  const profileId = draftSelection.profileId ?? draftEngineInfo?.defaultProfileId;
+  const waitingForDraftProfile = !draftEngineInfo && (engineStatus === "idle" || engineStatus === "loading");
   const [prepared, setPrepared] = (0, import_react49.useState)(null);
   const [prepareAttempt, setPrepareAttempt] = (0, import_react49.useState)(0);
   const [gitBranches, setGitBranches] = (0, import_react49.useState)(null);
@@ -22745,7 +23097,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const worktreeFrom = worktreeDraft.cwd === cwd ? worktreeDraft.from : void 0;
   const worktreeBase = worktreeFrom === void 0 ? gitInfo?.current : worktreeFrom;
   const sendWorktree = (0, import_react49.useMemo)(() => createWorktreePrompt(cwd, worktreeBase), [cwd, worktreeBase]);
-  const preparation = prepared?.engine === engine && prepared?.cwd === cwd && prepared.profileId === profileId && prepared.attempt === prepareAttempt ? prepared : null;
+  const preparation = prepared?.engine === engine && prepared?.cwd === cwd && prepared.profileId === profileId && prepared.legacyModelId === legacyModelId && prepared.attempt === prepareAttempt ? prepared : null;
   const id = target.id ?? preparation?.session?.id;
   const [feed, setFeed] = (0, import_react49.useState)(null);
   const session = feed?.id === id ? feed : preparation?.session ?? null;
@@ -22759,6 +23111,10 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const fileDragDepth = (0, import_react49.useRef)(0);
   const [error, setError] = (0, import_react49.useState)("");
   const [invalidEvent, setInvalidEvent] = (0, import_react49.useState)(false);
+  const modelSave = (0, import_react49.useRef)(null);
+  (0, import_react49.useLayoutEffect)(() => () => {
+    modelSave.current = null;
+  }, [id]);
   const [pendingAction, setPending] = (0, import_react49.useState)(null);
   const pending = sending ? "prompt" : pendingAction;
   const [steerEcho, setSteerEcho] = (0, import_react49.useState)(null);
@@ -22830,17 +23186,17 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     }
   }, [cwd]);
   (0, import_react49.useEffect)(() => {
-    if (!blank || !engine) return;
+    if (!blank || !engine || waitingForDraftProfile) return;
     let current = true;
-    createSession(engine, cwd, profileId).then((session2) => {
-      if (current) setPrepared({ engine, profileId, cwd, attempt: prepareAttempt, session: session2 });
+    createSession(engine, cwd, profileId, legacyModelId).then((session2) => {
+      if (current) setPrepared({ engine, profileId, legacyModelId, cwd, attempt: prepareAttempt, session: session2 });
     }, (error2) => {
-      if (current) setPrepared({ engine, profileId, cwd, attempt: prepareAttempt, error: error2.message });
+      if (current) setPrepared({ engine, profileId, legacyModelId, cwd, attempt: prepareAttempt, error: error2.message });
     });
     return () => {
       current = false;
     };
-  }, [blank, engine, cwd, profileId, prepareAttempt]);
+  }, [blank, engine, cwd, profileId, legacyModelId, prepareAttempt, waitingForDraftProfile]);
   (0, import_react49.useEffect)(() => {
     if (!id) return;
     setStream({ id, phase: "connecting" });
@@ -22921,7 +23277,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     setPending(action);
     setError("");
     try {
-      const payload = typeof data === "function" ? await data() : data;
+      const savedModel = modelSave.current && await modelSave.current;
+      const payload = typeof data === "function" ? await data(savedModel?.capabilities) : data;
       if (session?.engine === "agy") {
         if (action === "prompt" && payload?.delivery === "steer") {
           setSteerEcho({ id, text: payload.text, start: session.messages.length });
@@ -22952,6 +23309,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     if (!ok) throw new Error(failure || t("request.failed"));
   };
   const busy = Boolean(session?.busy);
+  const promptBusy = busy && pendingAction !== "configure";
   const [fallbackStartedAt, setFallbackStartedAt] = (0, import_react49.useState)(void 0);
   (0, import_react49.useEffect)(() => {
     setFallbackStartedAt(busy && !session?.runStartedAt ? Date.now() : void 0);
@@ -23022,9 +23380,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   (0, import_react49.useEffect)(() => {
     if (!canSteerDraft || !hasDraft) setDeliveryMenuOpen(false);
   }, [canSteerDraft, hasDraft]);
+  const imageIssue = (files, media) => {
+    if (!dshProvider) return "";
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    if (images.length && !media.image) return "attachment.visionRequired";
+    if (images.some((file) => media.imageMimeTypes && !media.imageMimeTypes.includes(file.type))) return "attachment.imageFormat";
+    return "";
+  };
   const stage = (files) => {
     if (!files.length || pending === "prompt") return;
-    const issue = attachmentIssue([...attachments.map((item) => item.file), ...files]);
+    const issue = attachmentIssue([...attachments.map((item) => item.file), ...files]) || !modelSave.current && imageIssue(files, capabilities);
     if (issue) {
       setError(t(issue));
       return;
@@ -23041,8 +23406,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       setPending("prompt");
       setError("");
       try {
-        const payload = typeof data === "function" ? await data() : data;
-        await sendWorktree({ engine, profileId, options: configOptions, payload, navigation, target });
+        const savedModel = modelSave.current && await modelSave.current;
+        const options = savedModel?.options ?? configOptions;
+        const payload = typeof data === "function" ? await data(savedModel?.capabilities) : data;
+        const boundProfileId = session?.account?.id ?? profileId;
+        const dshModel = boundProfileId?.startsWith("dsh:") ? options.find((option) => option.category === "model")?.currentValue : void 0;
+        await sendWorktree({ engine, profileId: boundProfileId, dshModel, options, payload, navigation, target });
         settle(true, "");
         const editor = input.current;
         if (editor?.form && editor.ownerDocument.activeElement === editor && (0, import_dsh_client_ui_primitives46.isMobileDevice)()) {
@@ -23086,7 +23455,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     if (!canSendPrompt) return;
     const effectiveText = stagedCommand ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ""}` : draft.trim() ? draft : "";
     const promptCommand = codexPromptCommand(effectiveText);
-    const hasCommandDialog = currentCapabilities?.commandDialogs?.includes(promptCommand);
+    const commandDialogs = capabilities.commandDialogs ?? currentCapabilities?.commandDialogs;
+    const hasCommandDialog = commandDialogs?.includes(promptCommand);
     if (hasCommandDialog && promptCommand === "review" && effectiveText.trim() === "/review") {
       if (entries.some((entry) => entry.name === "review")) setCommandDialog("review");
       else setError(t("composer.reviewUnavailable"));
@@ -23100,12 +23470,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     const files = attachments.map((item) => item.file);
     const echo = delivery === "queue" ? pendingQueueSubmission(effectiveText, files, capabilities) : null;
     if (echo) setQueueEcho(echo);
-    await submitPrompt(async () => {
+    await submitPrompt(async (media = capabilities) => {
       const payload = { text: effectiveText, delivery, clientRequestId: echo?.requestId };
       if (!files.length) return payload;
-      const issue = attachmentIssue(files);
+      const issue = attachmentIssue(files) || imageIssue(files, media);
       if (issue) throw new Error(t(issue));
-      return { ...payload, attachments: await Promise.all(files.map((file) => encodeAttachment(file, capabilities))) };
+      return { ...payload, attachments: await Promise.all(files.map((file) => encodeAttachment(file, media))) };
     });
     if (echo) {
       setQueueEcho(null);
@@ -23156,10 +23526,37 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     () => Array.isArray(session?.options) ? session.options.filter((item) => item?.type === "select" && configGroups(item).length > 0) : [],
     [session?.options]
   );
-  const model = configOptions.find((option) => option.category === "model");
+  const sessionModel = configOptions.find((option) => option.category === "model");
+  const model = sessionModel ?? draftModel;
   const effort = configOptions.find((option) => option.category === "thought_level");
-  const otherOptions = configOptions.filter((option) => option !== model && option !== effort);
+  const titleModel = configOptions.find((option) => option.id === "dsh_title_model");
+  const otherOptions = configOptions.filter((option) => option !== sessionModel && option !== effort && option !== titleModel);
   const changeConfig = (id2, value) => perform("configure", { id: id2, value });
+  const dshProvider = displayedAccount?.id?.startsWith("dsh:");
+  const changeModel = async (optionId2, value) => {
+    if (!dshProvider) return changeConfig(optionId2, value);
+    if (!id || !ready || pending || busy || modelSave.current) return false;
+    setError("");
+    const save = sessionAction(id, "configure", { id: optionId2, value });
+    modelSave.current = save;
+    try {
+      const result = await save;
+      if (modelSave.current !== save) return false;
+      setFeed((previous) => {
+        if (previous?.id !== id) return previous;
+        const hasLiveSelection = previous.options !== session?.options && previous.options?.some((option) => option.id === optionId2 && option.currentValue === value);
+        const options = hasLiveSelection ? previous.options : result.options;
+        const capabilities2 = previous.capabilities === session?.capabilities ? result.capabilities ?? previous.capabilities : previous.capabilities;
+        return options === previous.options && capabilities2 === previous.capabilities ? previous : { ...previous, options, capabilities: capabilities2 };
+      });
+      return true;
+    } catch (error2) {
+      if (modelSave.current === save) setError(error2.message || t("request.failed"));
+      return false;
+    } finally {
+      if (modelSave.current === save) modelSave.current = null;
+    }
+  };
   const configDisabled = !ready || busy || Boolean(pending);
   const canStartParallel = !blank && capabilities.parallel === true;
   const commands = session?.updates?.some((item) => item.update?.sessionUpdate === "available_commands_update") ? activity.commands : projectActivity(preparation?.session?.updates ?? []).commands;
@@ -23426,46 +23823,49 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 tools: (message.tools || []).map(settleTool),
                 steps: message.steps?.map(settleStep)
               } : null;
-              return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+              return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
                 "article",
                 {
                   className: "dchat-message",
                   "data-role": message.role,
                   "data-message-index": i,
                   "aria-label": message.role === "user" ? t("you") : engineLabel(engines, session.engine),
-                  children: message.role === "assistant" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-                    savedActivity && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-                      TranscriptActivity,
-                      {
-                        activity: savedActivity,
-                        openFile,
-                        markdown: reasoningMarkdown,
-                        expandedTools: activeExpandedTools,
-                        toggleExecution,
-                        t
-                      }
-                    ),
-                    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-                      AssistantMessage,
-                      {
-                        message,
-                        labels: markdownLabels,
-                        fileMentions,
-                        streaming: busy && isLastAssistant && !hasLiveActivity
-                      }
-                    ),
-                    diffController && agyPlacement.byMessage.get(i)?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(AgyArtifactCards, { artifacts: agyPlacement.byMessage.get(i), onOpen: (file) => openFile(file.path), t })
-                  ] }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(MessageBubble, { children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(UserMessage, { text: message.text, structuredReply: Boolean(currentCapabilities?.structuredUserReply) }),
-                    message.attachments?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
-                      Attachments,
-                      {
-                        items: message.attachments,
-                        t,
-                        open: diffController && ((item) => diffController.openFile(id, { path: item.name, attachmentId: item.previewId }))
-                      }
-                    )
-                  ] })
+                  children: [
+                    message.role === "assistant" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+                      savedActivity && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                        TranscriptActivity,
+                        {
+                          activity: savedActivity,
+                          openFile,
+                          markdown: reasoningMarkdown,
+                          expandedTools: activeExpandedTools,
+                          toggleExecution,
+                          t
+                        }
+                      ),
+                      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                        AssistantMessage,
+                        {
+                          message,
+                          labels: markdownLabels,
+                          fileMentions,
+                          streaming: busy && isLastAssistant && !hasLiveActivity
+                        }
+                      ),
+                      diffController && agyPlacement.byMessage.get(i)?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(AgyArtifactCards, { artifacts: agyPlacement.byMessage.get(i), onOpen: (file) => openFile(file.path), t })
+                    ] }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(MessageBubble, { children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(UserMessage, { text: message.text, structuredReply: Boolean(currentCapabilities?.structuredUserReply) }),
+                      message.attachments?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                        Attachments,
+                        {
+                          items: message.attachments,
+                          t,
+                          open: diffController && ((item) => diffController.openFile(id, { path: item.name, attachmentId: item.previewId }))
+                        }
+                      )
+                    ] }),
+                    message.dshRoutes?.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(MessageRouteDetails, { routes: message.dshRoutes, t })
+                  ]
                 },
                 i
               );
@@ -23832,7 +24232,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                               commandPicker.inputProps.onBlur?.(event2);
                             },
                             onPaste: (event2) => {
-                              if (!capabilities.image) return;
+                              if (!capabilities.image && !dshProvider) return;
                               const files = Array.from(event2.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                               stage(files);
                             },
@@ -23923,12 +24323,15 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                           model || effort ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
                             ModelConfigMenu,
                             {
+                              titleModel,
+                              engine: currentEngine,
+                              dshProvider,
                               nativeComposerHooks,
                               model,
                               effort,
                               commands: teamCommands,
                               chooseCommand: commandPicker.stageNative,
-                              change: changeConfig,
+                              change: changeModel,
                               triggerRef: modelTriggerRef,
                               disabled: configDisabled,
                               t
@@ -23951,7 +24354,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                             /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }),
                             t("connecting")
                           ] })),
-                          busy && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
+                          promptBusy && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
                             "button",
                             {
                               type: "button",
@@ -23964,7 +24367,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                               children: import_dsh_client_ui_primitives46.IconStopFillRegular ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconStopFillRegular, { size: 16 }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { "aria-hidden": "true", children: "\u25A0" })
                             }
                           ),
-                          (!busy || hasDraft) && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
+                          (!promptBusy || hasDraft) && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
                             canSteerDraft && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
                               import_dsh_client_ui_primitives46.Menu,
                               {
@@ -24201,6 +24604,23 @@ function Attachments({ items, open, remove, disabled, t }) {
     }
   ) });
 }
+function MessageRouteDetails({ routes, t }) {
+  const error = routes.findLast((route) => route.lastHttpError)?.lastHttpError;
+  const converted = routes.some((route) => route.routeMode === "converted");
+  if (!error && !converted) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("details", { className: "dchat-message-route", "data-tone": error ? "danger" : "neutral", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("summary", { title: t("model.route.used"), children: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_dsh_client_ui_primitives46.Tag, { tone: error ? "danger" : "neutral", className: "dchat-message-route-tag", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: error ? t("model.route.httpError", { status: error }) : t("model.route.converted") }),
+      /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 11, className: "dchat-message-route-chevron" })
+    ] }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-message-route-list", children: routes.map((route, index2) => /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-message-route-item", children: [
+      route.provider,
+      route.model,
+      t("model.route." + route.routeMode),
+      route.lastHttpError && t("model.route.httpError", { status: route.lastHttpError })
+    ].filter(Boolean).join(" \xB7 ") }, index2)) })
+  ] });
+}
 function SessionAccount({ engine, account, disabled, change, manage, t }) {
   const [open, setOpen] = (0, import_react49.useState)(false);
   const canSwitch = account.canSwitch && !disabled && account.choices?.some((choice) => choice.id !== account.id);
@@ -24221,19 +24641,21 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
   const label = profileLabel(account);
   const reason = ["busy", "history", "readOnly", "unavailable"].includes(blocked) ? t("engine.switch." + blocked) : "";
   const title = [t("engine.profileLabel") + " \xB7 " + label, reason].filter(Boolean).join(" \u2014 ");
-  const content = /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconUsersOutlineRegular, { size: 14 }),
-    /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: label })
-  ] });
-  if (!selectable) {
-    return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Button, { type: "button", size: "sm", className: "dchat-session-account", disabled: true, title, "aria-label": title, children: content });
-  }
   const choices = account.choices?.length ? account.choices : [account];
-  const items = choices.map((choice) => ({
-    id: choice.id,
-    label: profileLabel(choice),
-    disabled: !canSwitch && choice.id !== account.id
-  }));
+  const order = (0, import_react49.useRef)(null);
+  const items = [];
+  for (const group of ["dsh", "native", "isolated", "env"]) {
+    const rows = orderedChoices(choices.filter((choice) => connectionGroup(choice) === group), order.current);
+    if (!rows.length) continue;
+    items.push({ type: "label", id: "group-" + group, text: t("engine.sources." + group) }, ...rows.map((choice) => ({
+      id: choice.id,
+      label: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("span", { className: "dchat-menu-item-row", title: choice.routeMode === "converted" ? t("model.route.note." + engine) : void 0, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-menu-item-name", children: profileLabel(choice) }),
+        choice.routeMode === "converted" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tag, { tone: "neutral", className: "dchat-route-tag", children: t("model.route.converted") })
+      ] }),
+      disabled: !canSwitch && choice.id !== account.id
+    })));
+  }
   if (canManage) {
     items.push(
       { type: "separator", id: "manage-sep" },
@@ -24243,7 +24665,7 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
   return /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(
     import_dsh_client_ui_primitives46.Menu,
     {
-      open,
+      open: selectable && open,
       portal: true,
       side: "top",
       align: "start",
@@ -24262,15 +24684,21 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
       anchor: /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
         import_dsh_client_ui_primitives46.Button,
         {
+          type: "button",
           size: "sm",
           className: "dchat-session-account",
+          disabled: !selectable,
           title,
           "aria-label": title,
-          "aria-haspopup": "menu",
-          "aria-expanded": open,
-          onClick: () => setOpen((value) => !value),
+          "aria-haspopup": selectable ? "menu" : void 0,
+          "aria-expanded": selectable ? open : void 0,
+          onClick: () => {
+            if (!open) order.current = connectionOrder(choices, account.id);
+            setOpen(!open);
+          },
           children: [
-            content,
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconLinkOutlineRegular, { size: 14 }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: label }),
             /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { size: 12 })
           ]
         }
@@ -24336,7 +24764,7 @@ function ConfigMenu({ nativeComposerHooks, option, change, open: controlledOpen,
   );
   return option.category === "mode" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { "data-slot": nativeComposerHooks ? "conversation.input.permission" : void 0, children: menu }) : menu;
 }
-function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
+function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks, model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
   const [pane, setPane] = (0, import_react49.useState)(null);
   const [query, setQuery] = (0, import_react49.useState)("");
   const [highlight, setHighlight] = (0, import_react49.useState)(null);
@@ -24357,20 +24785,34 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
   const modelGroups = (0, import_react49.useMemo)(() => configGroups(model), [model]);
   const effortGroups = (0, import_react49.useMemo)(() => configGroups(effort), [effort]);
   const models = (0, import_react49.useMemo)(() => modelGroups.flatMap((group) => group.choices), [modelGroups]);
-  const currentModel = models.find((choice) => choice.value === model?.currentValue)?.name;
-  const currentEffort = effortGroups.flatMap((group) => group.choices).find((choice) => choice.value === effort?.currentValue)?.name;
+  const titleGroups = (0, import_react49.useMemo)(() => configGroups(titleModel).map((group) => ({
+    ...group,
+    choices: group.choices.map((choice) => choice.value === "session" ? { ...choice, name: t("model.titleDefault") } : choice)
+  })), [titleModel, t]);
+  const selectedValue = (option) => dshProvider && selection2 && selection2.id === option?.id ? selection2.value : option?.currentValue;
+  const currentChoice = models.find((choice) => choice.value === selectedValue(model));
+  const currentModel = currentChoice?.name;
+  const routeLabel = currentChoice?.routeMode === "converted" && t("model.route.converted");
+  const routeHint = currentChoice?.routeMode && t("model.route." + currentChoice.routeMode);
+  const currentEffort = effortGroups.flatMap((group) => group.choices).find((choice) => choice.value === selectedValue(effort))?.name;
   const modelLabel = model && (currentModel ?? t("model.choose"));
   const effortLabel = effort && (currentEffort ?? t("model.effort"));
   const label = currentModel && currentEffort ? t("model.currentEffort", { model: currentModel, effort: currentEffort }) : currentModel ? t("model.current", { model: currentModel }) : modelLabel ?? effortLabel;
-  const showSearch = pane === "model" && models.length > 4;
+  const titleChoice = titleGroups.flatMap((group) => group.choices).find((choice) => choice.value === selectedValue(titleModel));
+  const showSearch = (pane === "model" || pane === "title") && models.length > 4;
+  const menuOrder = (0, import_react49.useRef)(null);
   const groups = (0, import_react49.useMemo)(() => {
     if (pane === "effort") return effortGroups;
-    if (pane !== "model") return [];
-    if (!showSearch || !query.trim()) return modelGroups;
-    return modelGroups.map((group) => ({ ...group, choices: (0, import_dsh_client_ui_primitives46.rankByName)(group.choices, query.trim()) })).filter((group) => group.choices.length > 0);
-  }, [pane, effortGroups, modelGroups, showSearch, query]);
+    if (pane !== "model" && pane !== "title") return [];
+    const source2 = (pane === "title" ? titleGroups : modelGroups).map((group) => ({
+      ...group,
+      choices: orderedChoices(group.choices, menuOrder.current?.[pane], "value")
+    }));
+    if (!showSearch || !query.trim()) return source2;
+    return source2.map((group) => ({ ...group, choices: (0, import_dsh_client_ui_primitives46.rankByName)(group.choices, query.trim()) })).filter((group) => group.choices.length > 0);
+  }, [pane, effortGroups, modelGroups, titleGroups, showSearch, query]);
   const choices = (0, import_react49.useMemo)(() => groups.flatMap((group) => group.choices), [groups]);
-  const activeOption = pane === "effort" ? effort : model;
+  const activeOption = pane === "effort" ? effort : pane === "title" ? titleModel : model;
   const selectedIndex = choices.findIndex((choice) => choice.value === activeOption?.currentValue);
   const activeIndex = Math.min(highlight ?? Math.max(0, selectedIndex), choices.length - 1);
   const open = pane !== null;
@@ -24380,6 +24822,10 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
     setPane(null);
   };
   const show = (next) => {
+    if (!pane) menuOrder.current = dshProvider ? {
+      model: connectionOrder(models, model?.currentValue, "value"),
+      title: connectionOrder(titleGroups.flatMap((group) => group.choices), titleModel?.currentValue, "value")
+    } : null;
     setQuery("");
     setHighlight(null);
     returnTo.current = null;
@@ -24434,9 +24880,11 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
       return;
     }
     (0, import_dsh_client_ui_primitives46.focusWithoutRing)(trigger.current, { preventScroll: true });
-    setSelection(choice.value);
+    setSelection({ id: activeOption.id, value: choice.value });
+    if (dshProvider) close(true);
     try {
-      if (await change(activeOption.id, choice.value)) close(true);
+      const applied = await change(activeOption.id, choice.value);
+      if (!dshProvider && applied) close(true);
     } finally {
       setSelection(null);
     }
@@ -24502,8 +24950,8 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
         disabled: disabled && !selecting,
         "aria-disabled": selecting || void 0,
         "aria-busy": selecting,
-        "aria-label": label,
-        title: [modelLabel, effortLabel].filter(Boolean).join(" \xB7 "),
+        "aria-label": [label, routeLabel].filter(Boolean).join(" \xB7 "),
+        title: [modelLabel, effortLabel, routeHint].filter(Boolean).join(" \xB7 "),
         "aria-haspopup": "menu",
         "aria-expanded": open,
         "aria-controls": open ? `dchat-model-menu-${id}` : void 0,
@@ -24516,8 +24964,9 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconDataOutlineRegular, { className: "dchat-model-icon", size: 16 }),
           modelLabel && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-model-name", children: modelLabel }),
+          routeLabel && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tag, { tone: "neutral", className: "dchat-route-mode", children: routeLabel }),
           effortLabel && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { className: "dchat-model-effort", children: effortLabel }),
-          selecting ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { className: "dchat-model-chevron", size: 12 })
+          selecting && !dshProvider ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronDownOutlineRegular, { className: "dchat-model-chevron", size: 12 })
         ]
       }
     ),
@@ -24534,7 +24983,7 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
         children: pane === "root" ? /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(import_jsx_runtime54.Fragment, { children: [
           model && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "model", onClick: () => show("model"), children: [
             /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model") }),
-            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: modelLabel }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: [modelLabel, routeLabel].filter(Boolean).join(" \xB7 ") }),
             /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
           ] }),
           effort && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "effort", onClick: () => show("effort"), children: [
@@ -24542,6 +24991,12 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
             /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: effortLabel }),
             /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
           ] }),
+          titleModel && /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)("button", { className: "dchat-model-cell", type: "button", role: "menuitem", "data-pane": "title", onClick: () => show("title"), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: t("model.titleModel") }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { children: titleChoice?.name }),
+            /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconChevronRightOutlineRegular, { size: 12 })
+          ] }),
+          currentChoice?.routeMode === "converted" && ["claude", "codex", "agy"].includes(engine) && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("p", { className: "dchat-route-note", children: t("model.route.note." + engine) }),
           commands.map((command) => /* @__PURE__ */ (0, import_jsx_runtime54.jsxs)(
             "button",
             {
@@ -24617,8 +25072,9 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
                       onMouseMove: showSearch ? () => setHighlight(index2) : void 0,
                       onClick: () => choose(choice),
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { title: choice.description || choice.name, children: choice.name }),
-                        selection2 === choice.value ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : selected && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCheckOutlineRegular, { size: 14 })
+                        /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("span", { title: [choice.description || choice.name, choice.routeMode && t("model.route." + choice.routeMode)].filter(Boolean).join(" \xB7 "), children: choice.name }),
+                        pane !== "effort" && choice.routeMode === "converted" && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.Tag, { tone: "neutral", className: "dchat-route-mode", children: t("model.route." + choice.routeMode) }),
+                        selection2?.value === choice.value ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.StateDot, { state: "ongoing" }) : selected && /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.IconCheckOutlineRegular, { size: 14 })
                       ]
                     },
                     choice.value
@@ -25291,7 +25747,7 @@ function UserMessage({ text, structuredReply }) {
 }
 function AssistantMessage({ message, ...props }) {
   const normalized = (0, import_react49.useMemo)(() => normalizeMarkdownFileUrls(message.text), [message.text]);
-  return normalized ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MarkdownText, { text: normalized, ...props }) : null;
+  return normalized ? /* @__PURE__ */ (0, import_jsx_runtime54.jsx)("div", { className: "dchat-response", "data-chat-group-part": "response", children: /* @__PURE__ */ (0, import_jsx_runtime54.jsx)(import_dsh_client_ui_primitives46.MarkdownText, { text: normalized, ...props }) }) : null;
 }
 
 // composer-draft.mjs
@@ -25513,7 +25969,7 @@ var session_pet_default = `.dchat-pet-root {
   position: fixed;
   top: var(--dchat-pet-y, 56px);
   right: 16px;
-  z-index: 1200;
+  z-index: 900;
   pointer-events: auto;
   user-select: none;
 }
@@ -25730,7 +26186,7 @@ var session_pet_default = `.dchat-pet-root {
 }
 
 .dchat-pet-badge[data-mood='running'] {
-  background: var(--dsw-alias-state-info-primary, #2563eb);
+  background: var(--dsw-alias-state-business-primary, #2563eb);
   color: #fff;
 }
 
@@ -25745,7 +26201,7 @@ var session_pet_default = `.dchat-pet-root {
 }
 
 .dchat-pet-badge[data-mood='error'] {
-  background: var(--dsw-alias-state-error, #dc2626);
+  background: var(--dsw-alias-state-error-primary, #dc2626);
   color: #fff;
 }
 
@@ -26113,11 +26569,11 @@ var session_pet_default = `.dchat-pet-root {
 }
 
 .dchat-pet-item[data-live-state="error"] {
-  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 80%, transparent);
+  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 80%, transparent);
 }
 
 .dchat-pet-item[data-live-state="error"]::before {
-  background: color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 10%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 10%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -26749,6 +27205,16 @@ var en4 = {
   "model.choose": "Select model",
   "model.reload": "Reload model options",
   "model.pending": "Model list pending",
+  "model.route.direct": "Direct",
+  "model.route.auto": "Auto-detect",
+  "model.route.converted": "Compatibility mode",
+  "model.route.used": "Request route",
+  "model.route.httpError": "Last error HTTP {status}",
+  "model.titleModel": "Title model",
+  "model.titleDefault": "Use conversation model",
+  "model.route.note.agy": "DSH translates Gemini requests. Provider-specific Gemini fields may be unavailable.",
+  "model.route.note.claude": "Prompt caching follows the provider\u2019s policy. Forcing a specific tool is unavailable.",
+  "model.route.note.codex": "Local tools are available. Hosted web search, /compact, and server-side history are unavailable.",
   "model.current": "Select model, current {model}",
   "model.currentEffort": "Select model, current {model}, reasoning effort {effort}",
   "model.menu": "Model and reasoning effort",
@@ -26842,6 +27308,8 @@ var en4 = {
   "attachment.add": "Add attachments",
   "attachment.scrollLeft": "Scroll attachments left",
   "attachment.scrollRight": "Scroll attachments right",
+  "attachment.visionRequired": "Select a model with image input to send images.",
+  "attachment.imageFormat": "Choose a supported image format for this model.",
   "attachment.directory": "Drop individual files to attach them.",
   "plus.title": "Add files or run commands",
   "plus.file": "File",
@@ -26909,7 +27377,7 @@ var en4 = {
   "engine.copyLogin": "Copy login cmd",
   "engine.copiedLogin": "Copied",
   "engineSettings.title": "Direct CLI engines",
-  "engineSettings.pluginSummary": "Manage CLI accounts and updates.",
+  "engineSettings.pluginSummary": "Manage CLI connection sources and updates.",
   "engineSettings.pluginLabel": "Direct Chat (CLI)",
   "engineSettings.checkAll": "Check updates",
   "engineSettings.loggedIn": "Signed in",
@@ -26924,7 +27392,19 @@ var en4 = {
   "engineSettings.agyLogoutManual": "Open AGY in a terminal and run /logout to sign out of the terminal login.",
   "engineSettings.agyLogoutStorage": "AGY could not clear all local credentials for this profile.",
   "engineSettings.account": "Account: {account}",
-  "engineSettings.profiles": "Accounts ({count})",
+  "engineSettings.profiles": "Connection sources ({count})",
+  "engineSettings.dshRoutePolicy": "Routing",
+  "engineSettings.dshRoute.auto": "Auto",
+  "engineSettings.dshRoute.auto.hint": "Prefer declared native routes or low-impact discovery; fall back to compatibility when unsupported.",
+  "engineSettings.dshRoute.converted": "Compatible",
+  "engineSettings.dshRoute.converted.hint": "Always convert through DSH with zero protocol probes (best for strict relays).",
+  "engineSettings.dshRoute.direct": "Direct",
+  "engineSettings.dshRoute.direct.hint": "Try native protocol on the first real request and fall back seamlessly on 404/405/501.",
+  "engineSettings.dshDirectBaseUrl": "Optional direct base URL (e.g. https://gateway.example/anthropic)",
+  "engineSettings.dshAuthStyle": "Auth header",
+  "engineSettings.dshAuth.default": "Default",
+  "engineSettings.dshAuth.xApiKey": "x-api-key",
+  "engineSettings.dshAuth.bearer": "Bearer",
   "engineSettings.addProfile": "Add profile",
   "engineSettings.profileName": "Profile name (e.g. Work / Relay)",
   "engineSettings.profileKindIsolated": "Isolated login directory (OAuth)",
@@ -26937,14 +27417,18 @@ var en4 = {
   "engineSettings.enable": "Enable",
   "engineSettings.deleteProfile": "Delete",
   "engineSettings.saveProfile": "Save",
-  "engine.profileLabel": "Session account",
-  "engine.defaultAccount": "Default account profile",
-  "engine.manageAccounts": "Add / manage accounts\u2026",
-  "engine.manageAccountsTitle": "Manage accounts",
-  "engine.switch.busy": "Switch accounts once the current work finishes.",
-  "engine.switch.history": "The other accounts cannot resume this CLI history.",
-  "engine.switch.readOnly": "Account switching is unavailable for this conversation.",
-  "engine.switch.unavailable": "No compatible account is available.",
+  "engine.profileLabel": "Connection source",
+  "engine.sources.dsh": "DSH providers",
+  "engine.sources.native": "Native CLI configurations",
+  "engine.sources.isolated": "OAuth accounts",
+  "engine.sources.env": "Custom environments",
+  "engine.defaultAccount": "Default CLI configuration",
+  "engine.manageAccounts": "Manage connection sources\u2026",
+  "engine.manageAccountsTitle": "Manage connection sources",
+  "engine.switch.busy": "Switch connection sources once the current work finishes.",
+  "engine.switch.history": "The other connection sources cannot resume this CLI history.",
+  "engine.switch.readOnly": "Connection source switching is unavailable for this conversation.",
+  "engine.switch.unavailable": "No compatible connection source is available.",
   "engineSettings.login": "Sign in",
   "engineSettings.addOAuth": "Add OAuth",
   "engineSettings.addEnv": "Add env",
@@ -27175,6 +27659,16 @@ var zh4 = {
   "model.choose": "\u8BF7\u9009\u62E9\u6A21\u578B",
   "model.reload": "\u91CD\u65B0\u52A0\u8F7D\u6A21\u578B\u9009\u9879",
   "model.pending": "\u7B49\u5F85\u6A21\u578B\u5217\u8868",
+  "model.route.direct": "\u76F4\u8FDE",
+  "model.route.auto": "\u81EA\u52A8\u8BC6\u522B",
+  "model.route.converted": "\u517C\u5BB9\u6A21\u5F0F",
+  "model.route.used": "\u8BF7\u6C42\u8DEF\u7531",
+  "model.route.httpError": "\u6700\u8FD1\u9519\u8BEF HTTP {status}",
+  "model.titleModel": "\u6807\u9898\u6A21\u578B",
+  "model.titleDefault": "\u8DDF\u968F\u4F1A\u8BDD\u6A21\u578B",
+  "model.route.note.agy": "DSH \u4F1A\u8F6C\u6362 Gemini \u8BF7\u6C42\uFF0C\u90E8\u5206 Gemini \u4E13\u6709\u5B57\u6BB5\u53EF\u80FD\u4E0D\u53EF\u7528\u3002",
+  "model.route.note.claude": "\u63D0\u793A\u8BCD\u7F13\u5B58\u6309\u4E0A\u6E38\u7B56\u7565\u5904\u7406\uFF1B\u517C\u5BB9\u6A21\u5F0F\u4E0D\u652F\u6301\u5F3A\u5236\u6307\u5B9A\u5355\u4E2A\u5DE5\u5177\u3002",
+  "model.route.note.codex": "\u652F\u6301\u672C\u5730\u5DE5\u5177\uFF1B\u517C\u5BB9\u6A21\u5F0F\u4E0D\u652F\u6301\u6258\u7BA1\u7F51\u9875\u641C\u7D22\u3001/compact \u548C\u670D\u52A1\u7AEF\u5386\u53F2\u7EED\u63A5\u3002",
   "model.current": "\u9009\u62E9\u6A21\u578B\uFF0C\u5F53\u524D {model}",
   "model.currentEffort": "\u9009\u62E9\u6A21\u578B\uFF0C\u5F53\u524D {model}\uFF0C\u63A8\u7406\u7B49\u7EA7 {effort}",
   "model.menu": "\u6A21\u578B\u4E0E\u63A8\u7406\u7B49\u7EA7",
@@ -27268,6 +27762,8 @@ var zh4 = {
   "attachment.add": "\u6DFB\u52A0\u9644\u4EF6",
   "attachment.scrollLeft": "\u5411\u5DE6\u6EDA\u52A8\u9644\u4EF6",
   "attachment.scrollRight": "\u5411\u53F3\u6EDA\u52A8\u9644\u4EF6",
+  "attachment.visionRequired": "\u8BF7\u9009\u62E9\u652F\u6301\u56FE\u7247\u8F93\u5165\u7684\u6A21\u578B\u540E\u518D\u53D1\u9001\u56FE\u7247\u3002",
+  "attachment.imageFormat": "\u8BF7\u9009\u62E9\u5F53\u524D\u6A21\u578B\u652F\u6301\u7684\u56FE\u7247\u683C\u5F0F\u3002",
   "attachment.directory": "\u8BF7\u62D6\u5165\u8981\u6DFB\u52A0\u7684\u6587\u4EF6\u3002",
   "attachment.remove": "\u79FB\u9664 {name}",
   "attachment.count": "\u6BCF\u6761\u6D88\u606F\u6700\u591A\u53EF\u9644\u52A0 16 \u4E2A\u6587\u4EF6\u3002",
@@ -27311,7 +27807,7 @@ var zh4 = {
   "engine.copyLogin": "\u590D\u5236\u767B\u5F55\u547D\u4EE4",
   "engine.copiedLogin": "\u5DF2\u590D\u5236",
   "engineSettings.title": "\u76F4\u8FDE CLI \u5F15\u64CE",
-  "engineSettings.pluginSummary": "\u7BA1\u7406 CLI \u8D26\u53F7\u548C\u66F4\u65B0\u3002",
+  "engineSettings.pluginSummary": "\u7BA1\u7406 CLI \u8FDE\u63A5\u6E90\u548C\u66F4\u65B0\u3002",
   "engineSettings.pluginLabel": "\u76F4\u8FDE CLI \u4F1A\u8BDD",
   "engineSettings.checkAll": "\u68C0\u67E5\u66F4\u65B0",
   "engineSettings.loggedIn": "\u5DF2\u767B\u5F55",
@@ -27326,7 +27822,19 @@ var zh4 = {
   "engineSettings.agyLogoutManual": "\u8BF7\u5728\u7EC8\u7AEF\u6253\u5F00 AGY\uFF0C\u8F93\u5165 /logout \u9000\u51FA\u7EC8\u7AEF\u767B\u5F55\u3002",
   "engineSettings.agyLogoutStorage": "AGY \u672A\u80FD\u6E05\u9664\u8BE5\u914D\u7F6E\u6863\u7684\u5168\u90E8\u672C\u673A\u51ED\u636E\u3002",
   "engineSettings.account": "\u5F53\u524D\u8D26\u53F7\uFF1A{account}",
-  "engineSettings.profiles": "\u8D26\u53F7 ({count})",
+  "engineSettings.profiles": "\u8FDE\u63A5\u6E90\uFF08{count}\uFF09",
+  "engineSettings.dshRoutePolicy": "\u8DEF\u7531\u6A21\u5F0F",
+  "engineSettings.dshRoute.auto": "\u81EA\u52A8",
+  "engineSettings.dshRoute.auto.hint": "\u4F18\u5148\u4F7F\u7528\u5DF2\u58F0\u660E\u7684\u539F\u751F\u76F4\u8FDE\u6216\u4F4E\u9891\u63A2\u6D4B\uFF0C\u4E0D\u652F\u6301\u65F6\u81EA\u52A8\u9000\u56DE\u517C\u5BB9\u8F6C\u6362\u3002",
+  "engineSettings.dshRoute.converted": "\u4EC5\u517C\u5BB9",
+  "engineSettings.dshRoute.converted.hint": "\u59CB\u7EC8\u8D70 DSH \u517C\u5BB9\u8F6C\u6362\u4E14\u96F6\u63A2\u6D4B\uFF0C\u9002\u5408\u4E25\u683C\u9650\u6D41\u6216\u9632\u98CE\u63A7\u4E2D\u8F6C\u7AD9\u3002",
+  "engineSettings.dshRoute.direct": "\u76F4\u8FDE\u4F18\u5148",
+  "engineSettings.dshRoute.direct.hint": "\u9996\u6761\u771F\u5B9E\u8BF7\u6C42\u76F4\u63A5\u5C1D\u8BD5\u539F\u751F\u534F\u8BAE\uFF0C\u9047 404/405/501 \u65E0\u611F\u56DE\u9000\u517C\u5BB9\u6A21\u5F0F\u3002",
+  "engineSettings.dshDirectBaseUrl": "\u53EF\u9009\u76F4\u8FDE\u57FA\u5740\uFF08\u5982 https://gateway.example/anthropic\uFF09",
+  "engineSettings.dshAuthStyle": "\u9274\u6743\u5934",
+  "engineSettings.dshAuth.default": "\u9ED8\u8BA4",
+  "engineSettings.dshAuth.xApiKey": "x-api-key",
+  "engineSettings.dshAuth.bearer": "Bearer",
   "engineSettings.addProfile": "\u6DFB\u52A0\u914D\u7F6E\u6863",
   "engineSettings.profileName": "\u540D\u79F0\uFF08\u5982\uFF1A\u5DE5\u4F5C\u53F7 / API \u4E2D\u8F6C\uFF09",
   "engineSettings.profileKindIsolated": "\u72EC\u7ACB\u767B\u5F55\u76EE\u5F55 (OAuth \u591A\u8D26\u53F7)",
@@ -27339,14 +27847,18 @@ var zh4 = {
   "engineSettings.enable": "\u542F\u7528",
   "engineSettings.deleteProfile": "\u5220\u9664",
   "engineSettings.saveProfile": "\u4FDD\u5B58",
-  "engine.profileLabel": "\u672C\u4F1A\u8BDD\u8D26\u53F7",
-  "engine.defaultAccount": "\u9ED8\u8BA4\u8D26\u53F7\u914D\u7F6E",
-  "engine.manageAccounts": "\u6DFB\u52A0 / \u7BA1\u7406\u8D26\u53F7\u2026",
-  "engine.manageAccountsTitle": "\u7BA1\u7406\u8D26\u53F7",
-  "engine.switch.busy": "\u5F53\u524D\u4EFB\u52A1\u7ED3\u675F\u540E\u53EF\u4EE5\u5207\u6362\u8D26\u53F7\u3002",
-  "engine.switch.history": "\u5176\u4ED6\u8D26\u53F7\u65E0\u6CD5\u7EED\u63A5\u8FD9\u6761 CLI \u5386\u53F2\u3002",
-  "engine.switch.readOnly": "\u8FD9\u6761\u4F1A\u8BDD\u65E0\u6CD5\u5207\u6362\u8D26\u53F7\u3002",
-  "engine.switch.unavailable": "\u6CA1\u6709\u53EF\u5207\u6362\u7684\u517C\u5BB9\u8D26\u53F7\u3002",
+  "engine.profileLabel": "\u8FDE\u63A5\u6E90",
+  "engine.sources.dsh": "DSH \u63D0\u4F9B\u5546",
+  "engine.sources.native": "CLI \u539F\u751F\u914D\u7F6E",
+  "engine.sources.isolated": "OAuth \u8D26\u53F7",
+  "engine.sources.env": "\u81EA\u5B9A\u4E49\u73AF\u5883",
+  "engine.defaultAccount": "\u9ED8\u8BA4 CLI \u914D\u7F6E",
+  "engine.manageAccounts": "\u7BA1\u7406\u8FDE\u63A5\u6E90\u2026",
+  "engine.manageAccountsTitle": "\u7BA1\u7406\u8FDE\u63A5\u6E90",
+  "engine.switch.busy": "\u5F53\u524D\u4EFB\u52A1\u7ED3\u675F\u540E\u53EF\u4EE5\u5207\u6362\u8FDE\u63A5\u6E90\u3002",
+  "engine.switch.history": "\u5176\u4ED6\u8FDE\u63A5\u6E90\u65E0\u6CD5\u7EED\u63A5\u8FD9\u6761 CLI \u5386\u53F2\u3002",
+  "engine.switch.readOnly": "\u8FD9\u6761\u4F1A\u8BDD\u65E0\u6CD5\u5207\u6362\u8FDE\u63A5\u6E90\u3002",
+  "engine.switch.unavailable": "\u6CA1\u6709\u53EF\u5207\u6362\u7684\u517C\u5BB9\u8FDE\u63A5\u6E90\u3002",
   "engineSettings.login": "\u767B\u5F55",
   "engineSettings.addOAuth": "\u6DFB\u52A0 OAuth",
   "engineSettings.addEnv": "\u6DFB\u52A0\u73AF\u5883\u53D8\u91CF",
@@ -27548,6 +28060,21 @@ var archive_settings_default = `.dchat-archive-settings {
   background: var(--dsw-alias-bg-module-platform);
 }
 
+.dchat-profile-group + .dchat-profile-group {
+  margin-top: 8px;
+}
+
+.dchat-profile-group-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+  padding: 4px 0 2px;
+}
+
+.dchat-profile-panel--flat .dchat-profile-group + .dchat-profile-group {
+  margin-top: 12px;
+}
+
 .dchat-profile-row {
   display: flex;
   flex-direction: column;
@@ -27605,11 +28132,48 @@ var archive_settings_default = `.dchat-archive-settings {
 .dchat-profile-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   padding: 10px;
   border-radius: var(--dsw-radius-md, 8px);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
   border: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.dchat-profile-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dchat-profile-field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dchat-profile-segmented {
+  max-width: 100%;
+}
+
+.dchat-profile-field-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dchat-profile-input-wrap {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.dchat-profile-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .dchat-login-code-form {
@@ -27738,7 +28302,7 @@ var archive_settings_default = `.dchat-archive-settings {
 `;
 
 // engine-hero.css
-var engine_hero_default = ".dchat[data-blank] {\n  --dchat-hero-accent: #6c81b8;\n  background:\n    radial-gradient(ellipse 68% 43% at 50% 43%, color-mix(in srgb, var(--dchat-hero-accent) 13%, transparent), transparent 88%),\n    var(--dsw-alias-bg-base);\n}\n\n.dchat[data-hero-engine='agy'] { --dchat-hero-accent: #7396ec; }\n.dchat[data-hero-engine='codex'] { --dchat-hero-accent: #8a74f4; }\n.dchat[data-hero-engine='claude'] { --dchat-hero-accent: #d88167; }\n\n.dchat-engine-hero {\n  position: relative;\n  display: grid;\n  gap: 8px;\n  width: 100%;\n  min-width: 0;\n  justify-items: center;\n}\n\n.dchat-engine-headline {\n  max-width: 100%;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: clamp(25px, 4vw, 34px);\n  line-height: 1.15;\n  font-weight: 600;\n  letter-spacing: -0.025em;\n  text-align: center;\n  overflow-wrap: anywhere;\n}\n\n.dchat-engine-headline-button {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 11px;\n  max-width: 100%;\n  border: 0;\n  border-radius: 9px;\n  padding: 3px 8px;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  letter-spacing: inherit;\n  cursor: pointer;\n}\n\n.dchat-engine-headline-button:hover,\n.dchat-engine-headline-button[aria-expanded='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dchat-engine-headline-button[aria-disabled='true'] {\n  cursor: wait;\n}\n\n.dchat-engine-popover {\n  position: absolute;\n  z-index: 12;\n  top: calc(100% + 8px);\n  width: min(570px, 100%);\n  display: grid;\n  gap: 8px;\n  max-height: min(320px, 45dvh);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 10px;\n  box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 16px;\n  background: var(--dsw-alias-bg-base);\n  box-shadow: 0 12px 32px #131e3724;\n}\n\n.dchat-engine-headline img,\n.dchat-engine-headline svg {\n  flex: none;\n  object-fit: contain;\n}\n\n.dchat-engine-cards {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: stretch;\n  justify-content: center;\n  gap: 8px;\n  width: 100%;\n  max-width: 620px;\n  padding-inline: 4px;\n  box-sizing: border-box;\n}\n\n.dchat-engine-card {\n  --dchat-card-accent: #6c81b8;\n  display: flex;\n  flex: 1 1 115px;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 7px;\n  min-width: min(104px, 100%);\n  max-width: 132px;\n  min-height: 72px;\n  padding: 9px 8px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 12px;\n  color: var(--dsw-alias-label-primary);\n  background: color-mix(in srgb, var(--dsw-alias-bg-base) 92%, transparent);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 1.25;\n  text-align: center;\n  overflow-wrap: anywhere;\n  cursor: pointer;\n}\n\n.dchat-engine-card[data-engine='cli:agy'] { --dchat-card-accent: #7396ec; }\n.dchat-engine-card[data-engine='cli:codex'] { --dchat-card-accent: #8a74f4; }\n.dchat-engine-card[data-engine='cli:claude'] { --dchat-card-accent: #d88167; }\n\n.dchat-engine-card:hover {\n  border-color: color-mix(in srgb, var(--dchat-card-accent) 55%, var(--dsw-alias-border-l2));\n}\n\n.dchat-engine-card[aria-pressed='true'] {\n  border-color: color-mix(in srgb, var(--dchat-card-accent) 70%, var(--dsw-alias-border-l2));\n  background: color-mix(in srgb, var(--dchat-card-accent) 12%, var(--dsw-alias-bg-base));\n}\n\n.dchat-engine-card:focus-visible,\n.dchat-engine-headline-button:focus-visible,\n.dchat-engine-availability button:focus-visible {\n  outline: 2px solid var(--dsw-alias-state-business-primary, currentColor);\n  outline-offset: 3px;\n}\n\n.dchat-engine-card img {\n  object-fit: contain;\n}\n\n.dchat-engine-version {\n  font-size: 11px;\n  line-height: 1.2;\n  color: var(--dsw-alias-label-tertiary);\n  font-variant-numeric: tabular-nums;\n}\n\n.dchat-engine-pill {\n  padding: 1px 6px;\n  border-radius: 999px;\n  font-size: 10px;\n  line-height: 15px;\n  font-weight: 500;\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dchat-engine-pill[data-tone='update'] {\n  background: color-mix(in srgb, var(--dsw-alias-state-info-primary, #2563eb) 14%, transparent);\n  color: var(--dsw-alias-state-info-primary, #2563eb);\n}\n\n.dchat-engine-pill[data-tone='warn'] {\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #d97706) 14%, transparent);\n  color: var(--dsw-alias-state-warn-label, #d97706);\n}\n\n.dchat-engine-admin-bar,\n.dchat-engine-notice-strip {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n}\n\n.dchat-engine-admin-bar {\n  padding-top: 4px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n}\n\n.dchat-engine-admin-btn {\n  padding: 3px 10px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  cursor: pointer;\n}\n\n.dchat-engine-admin-btn:hover:not(:disabled) {\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dchat-engine-admin-btn[data-primary] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-info-primary, #2563eb) 40%, transparent);\n  color: var(--dsw-alias-state-info-primary, #2563eb);\n}\n\n.dchat-engine-admin-btn:disabled {\n  opacity: 0.55;\n  cursor: wait;\n}\n\n.dchat-engine-initial {\n  display: grid;\n  place-items: center;\n  flex: none;\n  border-radius: 0.4em;\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n  font-weight: 600;\n}\n\n.dchat-engine-availability {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: center;\n  gap: 4px 8px;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n}\n\n.dchat-engine-availability button {\n  border: 0;\n  padding: 2px 4px;\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-decoration: underline;\n  cursor: pointer;\n}\n";
+var engine_hero_default = ".dchat[data-blank] {\n  --dchat-hero-accent: #6c81b8;\n  background:\n    radial-gradient(ellipse 68% 43% at 50% 43%, color-mix(in srgb, var(--dchat-hero-accent) 13%, transparent), transparent 88%),\n    var(--dsw-alias-bg-base);\n}\n\n.dchat[data-hero-engine='agy'] { --dchat-hero-accent: #7396ec; }\n.dchat[data-hero-engine='codex'] { --dchat-hero-accent: #8a74f4; }\n.dchat[data-hero-engine='claude'] { --dchat-hero-accent: #d88167; }\n\n.dchat-engine-hero {\n  position: relative;\n  display: grid;\n  gap: 8px;\n  width: 100%;\n  min-width: 0;\n  justify-items: center;\n}\n\n.dchat-engine-headline {\n  max-width: 100%;\n  margin: 0;\n  color: var(--dsw-alias-label-primary);\n  font-size: clamp(25px, 4vw, 34px);\n  line-height: 1.15;\n  font-weight: 600;\n  letter-spacing: -0.025em;\n  text-align: center;\n  overflow-wrap: anywhere;\n}\n\n.dchat-engine-headline-button {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 11px;\n  max-width: 100%;\n  border: 0;\n  border-radius: 9px;\n  padding: 3px 8px;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  letter-spacing: inherit;\n  cursor: pointer;\n}\n\n.dchat-engine-headline-button:hover,\n.dchat-engine-headline-button[aria-expanded='true'] {\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dchat-engine-headline-button[aria-disabled='true'] {\n  cursor: wait;\n}\n\n.dchat-engine-popover {\n  position: absolute;\n  z-index: 12;\n  top: calc(100% + 8px);\n  width: min(570px, 100%);\n  display: grid;\n  gap: 8px;\n  max-height: min(320px, 45dvh);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 10px;\n  box-sizing: border-box;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 16px;\n  background: var(--dsw-alias-bg-base);\n  box-shadow: var(--dsw-elevation-prominent, 0 12px 32px rgb(0 0 0 / 16%));\n}\n\n.dchat-engine-headline img,\n.dchat-engine-headline svg {\n  flex: none;\n  object-fit: contain;\n}\n\n.dchat-engine-cards {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: stretch;\n  justify-content: center;\n  gap: 8px;\n  width: 100%;\n  max-width: 620px;\n  padding-inline: 4px;\n  box-sizing: border-box;\n}\n\n.dchat-engine-card {\n  --dchat-card-accent: #6c81b8;\n  display: flex;\n  flex: 1 1 115px;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 7px;\n  min-width: min(104px, 100%);\n  max-width: 132px;\n  min-height: 72px;\n  padding: 9px 8px;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 12px;\n  color: var(--dsw-alias-label-primary);\n  background: color-mix(in srgb, var(--dsw-alias-bg-base) 92%, transparent);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 1.25;\n  text-align: center;\n  overflow-wrap: anywhere;\n  cursor: pointer;\n}\n\n.dchat-engine-card[data-engine='cli:agy'] { --dchat-card-accent: #7396ec; }\n.dchat-engine-card[data-engine='cli:codex'] { --dchat-card-accent: #8a74f4; }\n.dchat-engine-card[data-engine='cli:claude'] { --dchat-card-accent: #d88167; }\n\n.dchat-engine-card:hover {\n  border-color: color-mix(in srgb, var(--dchat-card-accent) 55%, var(--dsw-alias-border-l2));\n}\n\n.dchat-engine-card[aria-pressed='true'] {\n  border-color: color-mix(in srgb, var(--dchat-card-accent) 70%, var(--dsw-alias-border-l2));\n  background: color-mix(in srgb, var(--dchat-card-accent) 12%, var(--dsw-alias-bg-base));\n}\n\n.dchat-engine-card:focus-visible,\n.dchat-engine-headline-button:focus-visible,\n.dchat-engine-availability button:focus-visible {\n  outline: 2px solid var(--dsw-alias-state-business-primary, currentColor);\n  outline-offset: 3px;\n}\n\n.dchat-engine-card img {\n  object-fit: contain;\n}\n\n.dchat-engine-version {\n  font-size: 11px;\n  line-height: 1.2;\n  color: var(--dsw-alias-label-tertiary);\n  font-variant-numeric: tabular-nums;\n}\n\n.dchat-engine-pill {\n  padding: 1px 6px;\n  border-radius: 999px;\n  font-size: 10px;\n  line-height: 15px;\n  font-weight: 500;\n  background: var(--dsw-alias-interactive-bg-hover);\n  color: var(--dsw-alias-label-secondary);\n}\n\n.dchat-engine-pill[data-tone='update'] {\n  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 14%, transparent);\n  color: var(--dsw-alias-state-business-primary, #2563eb);\n}\n\n.dchat-engine-pill[data-tone='warn'] {\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #d97706) 14%, transparent);\n  color: var(--dsw-alias-state-warn-label, #d97706);\n}\n\n.dchat-engine-admin-bar,\n.dchat-engine-notice-strip {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n}\n\n.dchat-engine-admin-bar {\n  padding-top: 4px;\n  border-top: 0.5px solid var(--dsw-alias-border-l2);\n}\n\n.dchat-engine-admin-btn {\n  padding: 3px 10px;\n  border: 0.5px solid var(--dsw-alias-border-l2);\n  border-radius: 999px;\n  background: var(--dsw-alias-bg-base);\n  color: var(--dsw-alias-label-secondary);\n  font: inherit;\n  font-size: 11px;\n  line-height: 16px;\n  cursor: pointer;\n}\n\n.dchat-engine-admin-btn:hover:not(:disabled) {\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n}\n\n.dchat-engine-admin-btn[data-primary] {\n  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 40%, transparent);\n  color: var(--dsw-alias-state-business-primary, #2563eb);\n}\n\n.dchat-engine-admin-btn:disabled {\n  opacity: 0.55;\n  cursor: wait;\n}\n\n.dchat-engine-initial {\n  display: grid;\n  place-items: center;\n  flex: none;\n  border-radius: 0.4em;\n  color: var(--dsw-alias-label-primary);\n  background: var(--dsw-alias-interactive-bg-hover);\n  font-weight: 600;\n}\n\n.dchat-engine-availability {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: center;\n  gap: 4px 8px;\n  margin: 0;\n  color: var(--dsw-alias-label-secondary);\n  font-size: 12px;\n}\n\n.dchat-engine-availability button {\n  border: 0;\n  padding: 2px 4px;\n  background: transparent;\n  color: var(--dsw-alias-label-primary);\n  font: inherit;\n  text-decoration: underline;\n  cursor: pointer;\n}\n";
 
 // sidebar.css
 var sidebar_default = `.dchat-sidebar-slot {
@@ -27766,7 +28330,7 @@ var sidebar_default = `.dchat-sidebar-slot {
   gap: 4px;
 }
 
-[class*="groupSection"] [role="treeitem"][data-row-key^="session:"] {
+[class*="groupSection"] :where([role="treeitem"][data-row-key^="session:"]) {
   padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 12px + var(--dsh-workspace-indent, 0px));
 }
 
@@ -27822,11 +28386,11 @@ var sidebar_default = `.dchat-sidebar-slot {
 }
 
 [data-dchat-row-state="error"] {
-  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 80%, transparent);
+  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 80%, transparent);
 }
 
 [data-dchat-row-state="error"]::before {
-  background: color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 9%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 9%, transparent);
 }
 
 @keyframes dchat-row-flow {
@@ -27869,16 +28433,16 @@ var sidebar_default = `.dchat-sidebar-slot {
 }
 
 [data-direct-row][aria-selected="true"][data-dchat-row-state="error"] {
-  box-shadow: inset 3px 0 0 var(--dsw-alias-state-error, #dc2626), inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 45%, transparent);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-state-error-primary, #dc2626), inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 45%, transparent);
 }
 
 /* The native folder actions otherwise disappear as the pointer enters the portal. */
-[data-row-key^="workspace:direct-chat:cwd:"] > span:has([data-direct-menu-trigger][aria-expanded="true"]) {
+[data-row-key^="direct-chat:cwd:"] > span:has([data-direct-menu-trigger][aria-expanded="true"]) {
   display: inline-flex;
 }
 
 @media (hover: none) {
-  [data-row-key^="workspace:direct-chat:cwd:"][aria-expanded] > span:has([data-direct-menu-trigger]) {
+  [data-row-key^="direct-chat:cwd:"][aria-expanded] > span:has([data-direct-menu-trigger]) {
     display: inline-flex;
   }
 
@@ -28013,7 +28577,7 @@ var styles_default = `.dchat {
   padding: 8px var(--dchat-padding);
   padding-inline-start: max(var(--dchat-padding), var(--dsh-frame-leading-clearance, 0px));
   padding-inline-end: max(var(--dchat-padding), var(--dsh-frame-trailing-clearance, 0px));
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 html[data-platform='darwin'] .dchat > header[data-window-drag] {
@@ -28073,7 +28637,7 @@ html [data-sidebar-drawer] .dchat-title {
   gap: 12px;
 }
 
-.dchat-title h1 {
+.dchat-title-text {
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
@@ -28385,7 +28949,7 @@ html [data-sidebar-drawer] .dchat-title {
 .dchat-transcript-content {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--dsh-chat-flow-gap, 20px);
   padding-block: 24px;
 }
 
@@ -28465,7 +29029,7 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 .dchat-flow { min-width: 0; }
-.dchat-flow-command { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--dsw-font-mono, monospace); }
+.dchat-flow-command { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--ds-font-family-code, monospace); }
 
 .dchat-flow .dchat-flow-terminal {
   --dsl-terminal-font: var(--dsw-font-markdown-code-block-small);
@@ -29088,6 +29652,105 @@ html [data-sidebar-drawer] .dchat-title {
   }
 }
 
+.dchat-route-note {
+  margin: 4px 4px 2px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.dchat-route-mode,
+.dchat-route-tag {
+  flex: none;
+}
+
+.dchat-model-trigger .dchat-route-mode {
+  padding-inline: 6px;
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.dchat-menu-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.dchat-menu-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dchat-message-route {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.dchat-message-route summary {
+  list-style: none;
+  cursor: pointer;
+  border-radius: 999px;
+}
+
+.dchat-message-route summary::-webkit-details-marker {
+  display: none;
+}
+
+.dchat-message-route summary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+.dchat-message-route-tag {
+  gap: 3px;
+}
+
+.dchat-message-route-chevron {
+  flex: none;
+  transition: transform 120ms ease;
+}
+
+.dchat-message-route[open] .dchat-message-route-chevron {
+  transform: rotate(90deg);
+}
+
+.dchat-message-route-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  line-height: 16px;
+  text-align: start;
+}
+
+.dchat-message-route-item {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dchat-message-route-chevron {
+    transition: none;
+  }
+}
+
 .dchat-model-option:disabled {
   color: var(--dsw-alias-label-dimmed);
   cursor: default;
@@ -29199,7 +29862,7 @@ html [data-sidebar-drawer] .dchat-title {
   border: none;
   border-radius: 50%;
   background: var(--dsw-alias-button-info-fill);
-  color: var(--dsw-alias-label-on-color);
+  color: #fff;
   cursor: pointer;
 }
 
@@ -29272,7 +29935,7 @@ html [data-sidebar-drawer] .dchat-title {
   padding: 10px 12px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-card-fill, var(--dsw-specific-input-major));
+  background: var(--dsw-specific-input-major);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
 }
@@ -29606,7 +30269,7 @@ html [data-sidebar-drawer] .dchat-title {
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
-  border-radius: var(--dsw-radius-full, 999px);
+  border-radius: 999px;
   background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent);
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
@@ -29828,7 +30491,7 @@ html [data-sidebar-drawer] .dchat-title {
 .dchat-error {
   max-height: 90px;
   overflow: auto;
-  color: var(--dsw-alias-state-error, #bf3232);
+  color: var(--dsw-alias-state-error-primary, #bf3232);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -29970,7 +30633,8 @@ html [data-sidebar-drawer] .dchat-title {
   }
 
   .dchat-model-name,
-  .dchat-model-effort {
+  .dchat-model-effort,
+  .dchat-model-trigger .dchat-route-mode {
     display: none;
   }
 }
@@ -30008,8 +30672,10 @@ html [data-sidebar-drawer] .dchat-title {
 .dchat-composer > .dchat-staged-commands { margin-inline: 8px; }
 
 .dchat-shell {
-  display: flex;
-  flex-direction: row;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 100%;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -30017,37 +30683,56 @@ html [data-sidebar-drawer] .dchat-title {
   overflow: hidden;
 }
 
+.dchat-shell[data-animating-split] {
+  transition: grid-template-columns var(--ds-transition-duration-slow, 0.3s) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
+}
+
 .dchat-shell > .dchat {
-  flex: 1 1 auto;
   min-width: 0;
 }
 
 .dchat-shell[data-dragging-split] {
   user-select: none;
   cursor: col-resize;
+  transition: none;
 }
 
 .dchat-split-handle {
-  flex: 0 0 4px;
-  margin-inline-start: -2px;
-  margin-inline-end: -2px;
-  z-index: 3;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  margin-inline-end: -4px;
+  z-index: 11;
   cursor: col-resize;
+  touch-action: none;
   background: transparent;
-  transition: background-color 120ms ease;
 }
 
-.dchat-split-handle:hover,
+.dchat-shell[data-animating-split] .dchat-split-handle {
+  transition: right var(--ds-transition-duration-slow, 0.3s) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
+}
+
 .dchat-shell[data-dragging-split] .dchat-split-handle {
-  background: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.35));
+  transition: none;
 }
 
 .dchat-split-rightbar {
-  flex: 0 0 auto;
+  position: relative;
   min-width: 0;
   height: 100%;
-  position: relative;
-  border-inline-start: 1px solid var(--dsw-alias-border-l2);
+  pointer-events: none;
+}
+
+.dchat-split-rightbar[data-open] {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dchat-shell[data-animating-split],
+  .dchat-shell[data-animating-split] .dchat-split-handle {
+    transition: none;
+  }
 }
 
 .dchat-native-hero-dock {
@@ -30065,8 +30750,8 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 .dchat-agy-card {
-  --dchat-agy-card-fill: var(--dsw-static-neutral-50, var(--dsw-alias-bg-module-platform));
-  --dchat-agy-card-hover: var(--dsw-static-neutral-100, var(--dsw-alias-interactive-bg-hover));
+  --dchat-agy-card-fill: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-module-platform));
+  --dchat-agy-card-hover: var(--dsw-alias-interactive-bg-hover);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -30084,11 +30769,6 @@ html [data-sidebar-drawer] .dchat-title {
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms ease;
-}
-
-body[data-ds-dark-theme] .dchat-agy-card {
-  --dchat-agy-card-fill: var(--dsw-static-neutral-850, var(--dsw-alias-bg-module-platform));
-  --dchat-agy-card-hover: var(--dsw-static-neutral-800, var(--dsw-alias-interactive-bg-hover));
 }
 
 .dchat-agy-card:hover {
@@ -30330,8 +31010,19 @@ body[data-bloom-variant] .dchat-input-region[data-composer-seat] {
   isolation: isolate;
 }
 
+body[data-bloom-variant] .dchat-message-route-list {
+  background-color: color-mix(in oklch, var(--dsw-alias-bg-layer-1) var(--bloom-surface-opacity, 78%), transparent);
+  backdrop-filter: var(--bloom-surface-filter);
+}
+
 html[data-eva-magi] .eva-corner-stack[style*="--dchat-eva-offset"] {
   translate: 0 var(--dchat-eva-offset);
+}
+
+html[data-eva-magi] .dchat-model-trigger .dchat-route-mode {
+  border: 0.5px solid color-mix(in srgb, var(--eva-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--eva-accent) 12%, transparent);
+  color: var(--eva-accent);
 }
 `;
 
@@ -30442,6 +31133,27 @@ function apply(ctx) {
         return void 0;
       }
     },
+    subscribeTheme: (listener) => {
+      const cleanups = [];
+      try {
+        const off = ctx.on?.("theme/change", listener);
+        if (typeof off === "function") cleanups.push(off);
+      } catch {
+      }
+      if (typeof MutationObserver !== "undefined" && typeof document !== "undefined" && document.body) {
+        const observer = new MutationObserver(listener);
+        observer.observe(document.body, { attributes: true, attributeFilter: ["data-ds-dark-theme"] });
+        cleanups.push(() => observer.disconnect());
+      }
+      return () => {
+        for (const stop of cleanups) {
+          try {
+            stop();
+          } catch {
+          }
+        }
+      };
+    },
     getModules: () => {
       try {
         return ctx.modules?.manifest?.modules ?? ctx.get?.("modules")?.manifest?.modules;
@@ -30461,6 +31173,8 @@ function apply(ctx) {
   };
   const nativeFailures = createNativeFailures();
   ctx.inject(["remote"], (child) => {
+    child.remote.$on("llm/adapters-updated", engineSource.invalidate);
+    child.remote.$on("settings/document-updated", engineSource.invalidate);
     child.remote.$on("api-session/error", (id, message) => nativeFailures.fail(id, message));
     child.remote.$on("api-session/status", (id, running) => {
       if (running) nativeFailures.clear(id);
@@ -30470,9 +31184,27 @@ function apply(ctx) {
   ctx.inject(["sessions"], (child) => {
     child.effect(() => clearFailuresOnNativeNavigation(child.sessions.list, ctx.layout.panelInfo, nativeFailures));
   });
+  let nativeApprovalBridgeActive = false;
+  ctx.inject(["uiSession"], (child) => {
+    if (typeof child.uiSession?.registerPendingInteraction !== "function") return;
+    child.effect(() => {
+      const publish = child.uiSession.registerPendingInteraction(() => 0);
+      const bridge = createNativeApprovalBridge(publish);
+      nativeApprovalBridgeActive = true;
+      const sync = () => bridge.sync(statusStore.getSnapshot().list);
+      const unsubscribe = statusStore.subscribe(sync);
+      sync();
+      return () => {
+        unsubscribe();
+        bridge.dispose();
+        nativeApprovalBridgeActive = false;
+      };
+    }, "direct-chat: native pending approvals");
+  });
   const sessionPetProps = () => ({
     nativeFailures,
     statusStore,
+    nativeApprovalBridge: () => nativeApprovalBridgeActive,
     nativeSessions: (() => {
       try {
         return ctx.get?.("sessions")?.list;

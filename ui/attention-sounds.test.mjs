@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createAttentionSounds } from './attention-sounds.mjs'
+import { createAttentionSounds, createNativeApprovalBridge } from './attention-sounds.mjs'
 
 test('EVA claims each actionable approval once, and resolving it invalidates queued audio', () => {
   const events = new EventTarget()
@@ -31,4 +31,61 @@ test('pet handles questions and unclaimed approvals; history and cancellation st
   sync([{ ...item, state: 'running' }])
   assert.equal(sync([{ ...item, state: 'done' }]), 'done')
   assert.equal(sync([{ ...item, state: 'done' }]), null)
+})
+
+test('native approval bridge publishes actionable approvals into uiSession and cleans them up on resolve or dispose', () => {
+  const published = new Map()
+  const bridge = createNativeApprovalBridge(interaction => {
+    published.set(interaction.key, interaction)
+    return () => { published.delete(interaction.key) }
+  })
+  bridge.sync([
+    { id: 's1', state: 'attention', permissions: [{ id: 'p1', options: [{}] }, { id: 'p2', options: [] }] },
+    { id: 's2', state: 'running', permissions: [{ id: 'p3', options: [{}] }] },
+  ])
+  assert.deepEqual([...published.values()], [{
+    key: 'direct-chat:approval:s1:p1',
+    kind: 'approval',
+    sessionId: 'direct-chat:s1:p1',
+    answerable: true,
+  }])
+  bridge.sync([{ id: 's1', state: 'running', permissions: [] }])
+  assert.equal(published.size, 0)
+  bridge.sync([{ id: 's1', state: 'attention', permissions: [{ id: 'p4', options: [{}] }] }])
+  assert.equal(published.size, 1)
+  bridge.dispose()
+  assert.equal(published.size, 0)
+})
+
+test('foreground completion dispatches once, survives idle ticks, aborts on next turn, and deduplicates with background done', () => {
+  const events = new EventTarget()
+  const notices = []
+  events.addEventListener('direct-chat:attention-sound', e => { notices.push(e.detail); e.preventDefault() })
+  const sync = createAttentionSounds(events, { nativeApprovalClaimed: () => true })
+
+  // Approval claimed natively does not double-dispatch the custom event.
+  assert.equal(sync([{ kind: 'direct', id: 's1', state: 'attention', elicitations: [], permissions: [{ id: 'p1', options: [{}] }] }]), null)
+  assert.equal(notices.length, 0)
+
+  // Foreground turn finishes: session leaves tasks (no unreadDone), explicit completed triggers complete once.
+  sync([{ kind: 'direct', id: 's1', state: 'running', elicitations: [], permissions: [] }])
+  assert.equal(sync([], { completed: { id: 's1', at: 100, seq: 1 } }), null)
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].kind, 'complete')
+  assert.equal(notices[0].sessionId, 's1')
+  assert.equal(notices[0].signal.aborted, false)
+
+  // Subsequent idle ticks keep the completion signal alive without re-dispatching.
+  sync([], { completed: { id: 's1', at: 100, seq: 1 } })
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].signal.aborted, false)
+
+  // Starting a new turn aborts the previous completion signal.
+  sync([{ kind: 'direct', id: 's1', state: 'running', elicitations: [], permissions: [] }], { completed: { id: 's1', at: 100, seq: 1 } })
+  assert.equal(notices[0].signal.aborted, true)
+
+  // Background turn finishes with BOTH state='done' and completed event: deduplicated into one notification.
+  sync([{ kind: 'direct', id: 's1', state: 'done', updatedAt: 200, elicitations: [], permissions: [] }], { completed: { id: 's1', at: 200, seq: 2 } })
+  assert.equal(notices.length, 2)
+  assert.equal(notices[1].requestId, 200)
 })

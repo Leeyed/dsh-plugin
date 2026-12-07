@@ -46,6 +46,7 @@ test('web and imported sessions synchronize terminal history and resume the same
   await Promise.all([
     'index.mjs', 'engines/cli-admin.mjs',
     'server/agy-session-history.mjs', 'server/account-usage-cache.mjs', 'server/tool-activity.mjs', 'server/terminal-retention.mjs',
+    'server/dsh-gateway.mjs', 'server/dsh-native-route.mjs', 'server/dsh-explicit-routes.mjs', 'server/dsh-protocol-discovery.mjs', 'server/agy-title-route.mjs','server/codex-dsh-responses.mjs','server/agy-dsh-gemini.mjs', 'server/claude-dsh-messages.mjs',
     'server/workspace-file.mjs', 'server/workspace-worktree.mjs', 'server/native-merge.mjs', 'server/workspace-diff.mjs', 'server/codex-commands.mjs',
   ].map(name => copyFile(new URL('../' + name, import.meta.url), join(temp, name))))
 
@@ -106,6 +107,20 @@ test('web and imported sessions synchronize terminal history and resume the same
   const terminalEntry = { ...entry, engine: 'claude', remoteId: claudeRemote,
     messages: [{ role: 'user', text: 'terminal follow-up' }] }
   historyMod.entries.set(nativeId('claude', claudeRemote), terminalEntry)
+  const originalCodexThread = randomUUID()
+  const switchedCodexId = nativeId('codex', originalCodexThread)
+  const currentCodexThread = randomUUID()
+  const currentCodexId = nativeId('codex', currentCodexThread)
+  const currentCodexMessages = [...initialMessages, { role: 'user', text: 'current thread prompt' },
+    { role: 'assistant', text: 'current thread answer' }]
+  await writeFile(join(store, switchedCodexId + '.json'), JSON.stringify({
+    ...webRecord, id: switchedCodexId, remoteId: currentCodexThread, engine: 'codex',
+    previousRemoteIds: [originalCodexThread], imported: true, hasWebTurns: true, messages: initialMessages,
+  }))
+  historyMod.entries.set(switchedCodexId, { ...entry, engine: 'codex', id: switchedCodexId, remoteId: originalCodexThread,
+    messages: [{ role: 'user', text: 'unrelated continuation in original CLI thread' }] })
+  historyMod.entries.set(currentCodexId, { ...entry, engine: 'codex', id: currentCodexId, remoteId: currentCodexThread,
+    nativeParent: originalCodexThread, parentId: switchedCodexId, nativeTitle: 'Current Codex title', messages: currentCodexMessages })
   const saved = {}
   const isolated = 'isolated-fixture'
   const remoteByEngine = {}
@@ -128,6 +143,20 @@ test('web and imported sessions synchronize terminal history and resume the same
   await writeFile(join(store, 'profiles.json'), JSON.stringify({ agy: { list: [{ id: isolated, kind: 'isolated', name: 'Work' }] } }))
   const { call, openEvents, dispose } = mount(apply)
   t.after(dispose)
+
+  await t.test('a switched Codex import merges the current native thread without becoming its own child', async () => {
+    const view = await call('GET', '/' + switchedCodexId)
+    assert.equal(view.status, 200)
+    assert.equal(view.data.id, switchedCodexId)
+    assert.deepEqual(view.data.messages, currentCodexMessages)
+    assert.equal(view.data.parentId, undefined)
+    assert.equal(view.data.title, 'Current Codex title')
+    assert.equal((await call('GET', '/' + currentCodexId)).data.id, switchedCodexId)
+    const rows = (await call('GET')).data.sessions
+    assert.equal(rows.filter(row => [switchedCodexId, currentCodexId].includes(row.id)).length, 1)
+    assert.ok(rows.some(row => row.id === switchedCodexId))
+    assert.deepEqual((await call('POST', '/' + switchedCodexId + '/native-preview')).data.messages, currentCodexMessages)
+  })
 
   assert.deepEqual((await call('GET', '/' + webId)).data.messages, [webMessage, ...terminalEntry.messages])
   terminalEntry.messages.push({ role: 'assistant', text: 'terminal reply' })

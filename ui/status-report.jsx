@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, IconRefreshOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import { accountReportKey, accountObservedAt, createAccountReportStore, hasAccountLimits, observeAccountUsage } from './account-report.mjs'
+import { accountReportKey, accountObservedAt, createAccountReportStore, hasAccountBalance, hasAccountLimits, observeAccountUsage } from './account-report.mjs'
 import { accountLimitGroups, accountRemainingPercent } from './session-status.mjs'
 
 const accountReports = createAccountReportStore()
@@ -74,9 +74,14 @@ export function AccountReport({ account, t }) {
   const { report, refreshing, failed, observedAt, canRefresh, refresh } = account
   const date = observedAt === undefined ? undefined : new Date(observedAt)
   const hasLimits = hasAccountLimits(report)
-  const status = refreshing ? 'status.accountRefreshing' : failed ? (hasLimits ? 'status.accountShowingOld' : 'status.accountFailed')
-    : report?.reason === 'noSubscriptionQuota' ? 'status.noSubscriptionQuota'
-    : !hasLimits ? (report ? 'status.accountUnavailable' : 'status.accountLoading') : undefined
+  const hasBalance = hasAccountBalance(report)
+  const isBalance = report?.kind === 'balance'
+  const hasReading = hasLimits || hasBalance
+  let status
+  if (refreshing) status = 'status.accountRefreshing'
+  else if (failed) status = hasReading ? 'status.accountShowingOld' : isBalance ? 'status.balanceFailed' : 'status.accountFailed'
+  else if (report?.reason === 'noSubscriptionQuota') status = 'status.noSubscriptionQuota'
+  else if (!hasReading) status = !report ? 'status.accountLoading' : isBalance ? 'status.balanceUnavailable' : 'status.accountUnavailable'
   return <>
     <div className="dchat-quota-observation">
       {date && <time className="dchat-quota-meta" dateTime={date.toISOString()}>
@@ -90,7 +95,28 @@ export function AccountReport({ account, t }) {
       </Tooltip>
     </div>
     {status && <p className="dchat-quota-status" role="status">{t(status)}</p>}
+    {hasBalance && <AccountBalance balance={report.balance} t={t} />}
     {hasLimits && <AccountLimits limits={report.limits} t={t} />}
+  </>
+}
+
+function AccountBalance({ balance, t }) {
+  return <>
+    {!balance.available && <p className="dchat-quota-status" role="status">{t('status.balanceApiUnavailable')}</p>}
+    <div className="dchat-quota-list">
+      {balance.currencies.map(({ currency, total, granted, toppedUp }) => <div className="dchat-quota-item" key={currency}>
+        <div className="dchat-quota-header">
+          <span className="dchat-quota-name">{t('status.balanceTotal')}</span>
+          <strong className="dchat-balance-amount">{total} {currency}</strong>
+        </div>
+        {granted !== undefined && <div className="dchat-quota-header">
+          <span>{t('status.balanceGranted')}</span><span className="dchat-balance-amount">{granted} {currency}</span>
+        </div>}
+        {toppedUp !== undefined && <div className="dchat-quota-header">
+          <span>{t('status.balanceToppedUp')}</span><span className="dchat-balance-amount">{toppedUp} {currency}</span>
+        </div>}
+      </div>)}
+    </div>
   </>
 }
 

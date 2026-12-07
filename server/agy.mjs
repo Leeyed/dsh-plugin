@@ -7,6 +7,8 @@ import { agyCommandExecution, agyCommandResult, agyToolActivity, appendExecution
 
 const cancelledPermission = { outcome: { outcome: 'cancelled' } };
 const replayUpdates = new Set(['available_commands_update', 'config_option_update', 'session_info_update', 'usage_update']);
+const dshEffort = 'reasoning_effort';
+const preferredDshGeminiModel = 'gemini-3.1-pro';
 const forkUnavailable = () => Object.assign(new Error('Antigravity ACP does not support session forking'), {
   status: 409, code: 'AGY_FORK_UNAVAILABLE',
 });
@@ -126,7 +128,7 @@ function toolUpdate(update, executions) {
   };
 }
 
-export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, appDataDirectory, emit, signal }) {
+export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, appDataDirectory, agyDsh, emit, signal }) {
   signal?.throwIfAborted();
   if (forkFrom !== undefined && (typeof forkFrom !== 'string' || !forkFrom || resumeId !== undefined)) {
     throw new Error('Invalid Antigravity fork request');
@@ -137,6 +139,21 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     // AGY interprets --app-data-dir relative to the selected home’s .gemini directory.
     const gemini = join(env?.HOME || homedir(), '.gemini');
     args.push('--app-data-dir', relative(gemini, appDataDirectory));
+  }
+  if (agyDsh) {
+    if (!appDataDirectory || !env?.GEMINI_API_KEY || !env.GOOGLE_GEMINI_BASE_URL) {
+      throw new Error('The Antigravity DSH gateway is unavailable');
+    }
+    args.push('--disable-telemetry');
+    env = {
+      ...env,
+      ANTIGRAVITY_APP_DATA_DIR: undefined,
+      ANTIGRAVITY_GEMINI_DIR: undefined,
+      AGY_ACCOUNT: undefined,
+      AGY_ADC_AUTH: undefined,
+      GOOGLE_API_KEY: undefined,
+      GOOGLE_GENAI_USE_VERTEXAI: undefined,
+    };
   }
   const child = spawnCli('agy', args, {
     cwd: directory,
@@ -246,7 +263,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       }
       const expectedSession = sessionId ?? resumeId;
       if (expectedSession && params.sessionId !== expectedSession) return;
-      const update = toolUpdate(params.update, executions);
+      let update = toolUpdate(params.update, executions);
       if (history && !replayUpdates.has(update.sessionUpdate)) {
         historyActivity ??= { thought: '', tools: new Map(), steps: [], toolStepById: new Map() };
         if (update.sessionUpdate === 'agent_thought_chunk') {
@@ -325,6 +342,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       if (update.sessionUpdate === 'config_option_update') {
         if (!Array.isArray(update.configOptions)) return;
         options = update.configOptions;
+        if (agyDsh) update = { ...update, configOptions: visibleOptions() };
       }
       emit('update', { ...params, update });
       return;
@@ -385,6 +403,28 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     if (closing) throw new Error('AGY ACP session is closing');
   }
 
+  function visibleOptions() {
+    if (!agyDsh) return options;
+    const effort = agyDsh.effort;
+    return [
+      { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: agyDsh.model,
+        options: agyDsh.models.map(({ id, name, routeMode }) => ({ value: id, name, ...(routeMode ? {routeMode} : {}) })) },
+      ...(agyDsh.setTitleModel ? [{ id: 'dsh_title_model', name: 'Title model', type: 'select',
+        currentValue: agyDsh.titleModel ? 'model:' + agyDsh.titleModel : 'session',
+        options: [{ value: 'session', name: 'Use conversation model' },
+          ...agyDsh.models.map(({ id, name, routeMode }) => ({ value: 'model:' + id, name, ...(routeMode ? {routeMode} : {}) }))] }] : []),
+      ...(effort ? [{ id: dshEffort, name: 'Reasoning effort', category: 'thought_level', type: 'select', ...effort }] : []),
+      ...options.filter(option => !['model', 'thought_level'].includes(option.category ?? option.id)),
+    ];
+  }
+
+  function visibleCapabilities() {
+    if (!agyDsh) return capabilities;
+    const imageMimeTypes = agyDsh.imageMimeTypes;
+    return { ...capabilities, image: capabilities.image && imageMimeTypes.length > 0, audio: false,
+      imageMimeTypes: capabilities.image ? imageMimeTypes : [] };
+  }
+
   async function selectAvailable(configId, preferred) {
     const option = options.find(option => option.id === configId);
     const choices = selectableValues(option);
@@ -393,11 +433,38 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     if (value && value !== option.currentValue) await configure(configId, value);
   }
 
-  async function configure(configId, value) {
+  async function selectDshGeminiModel() {
+    // Keep the ACP session on a native Gemini model even after resuming a custom model.
+    const option = options.find(option => option.id === 'model');
+    const choices = selectableValues(option);
+    const value = choices.includes(preferredDshGeminiModel) ? preferredDshGeminiModel
+      : choices.find(choice => /^gemini-[a-z0-9][a-z0-9.-]*$/.test(choice));
+    if (!value) throw Object.assign(new Error('Antigravity did not report an available Gemini Developer API model'), { status: 409 });
+    if (option.currentValue !== value) await configure('model', value, true);
+    return value;
+  }
+
+  async function configure(configId, value, internal = false) {
     requireOpen();
-    if (turn) throw new Error('Wait for the AGY turn to finish before changing options');
+    if (turn && (!internal || turn.sent)) throw new Error('Wait for the AGY turn to finish before changing options');
     const updated = configuration.then(async () => {
       requireOpen();
+      if (agyDsh && !internal) {
+        if (configId === 'model') {
+          await agyDsh.setModel(value);
+          return visibleOptions();
+        }
+        if (configId === 'dsh_title_model') {
+          if (value !== 'session' && !value.startsWith('model:')) throw new Error('Invalid title model')
+          await agyDsh.setTitleModel(value === 'session' ? '' : value.slice(6))
+          return visibleOptions()
+        }
+        if (configId === dshEffort) {
+          agyDsh.setEffort(value);
+          return visibleOptions();
+        }
+        if (configId === 'thought_level') throw new Error('Use the DSH reasoning effort setting');
+      }
       if (configId === 'model' || configId === 'thought_level') {
         const option = options.find(option => option.id === configId);
         if (!selectableValues(option).includes(value)) {
@@ -412,7 +479,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       if (!options.some(option => option.id === configId && option.currentValue === value)) {
         throw new Error(`AGY did not confirm the ${configId} setting`);
       }
-      return options;
+      return visibleOptions();
     });
     configuration = updated.catch(() => {});
     return updated;
@@ -420,8 +487,10 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
 
   function promptContent(text, attachments) {
     const content = text ? [{ type: 'text', text }] : [];
+    const media = visibleCapabilities();
     for (const { type, mimeType, data } of attachments) {
-      if ((type !== 'image' && type !== 'audio') || !capabilities[type]) {
+      if ((type !== 'image' && type !== 'audio') || !media[type] ||
+          (type === 'image' && media.imageMimeTypes && !media.imageMimeTypes.includes(mimeType))) {
         throw new Error(`AGY ACP does not support ${type} attachments`);
       }
       content.push({ type, mimeType, data });
@@ -461,8 +530,14 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       await configuration;
       if (turn.cancelled) return { stopReason: 'cancelled' };
       requireOpen();
+      let dshModel;
+      if (agyDsh) {
+        dshModel = await selectDshGeminiModel();
+        if (turn.cancelled) return { stopReason: 'cancelled' };
+        requireOpen();
+      }
       const model = options.find(option => option.id === 'model');
-      if (!selectableValues(model).includes(model?.currentValue)) {
+      if (!selectableValues(model).includes(model?.currentValue) || (agyDsh && model?.currentValue !== dshModel)) {
         throw Object.assign(new Error('Select an AGY model available to this account before sending a message'), { status: 409 });
       }
       turn.sent = true;
@@ -587,6 +662,9 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       clientInfo: { name: 'dsh-direct-chat', version: '0.1.0' },
     });
     if (initialized?.protocolVersion !== 1) throw new Error('Unsupported AGY ACP protocol version');
+    if (agyDsh && !initialized.authMethods?.some(method => method.id === 'gemini-api-key')) {
+      throw Object.assign(new Error('This Antigravity CLI version does not support the Gemini Developer API'), { status: 409 });
+    }
     const agent = initialized.agentCapabilities;
     const promptCapabilities = agent?.promptCapabilities;
     const supportsFork = Boolean(agent?.sessionCapabilities?.fork || agent?.session_capabilities?.fork);
@@ -632,12 +710,17 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     if (Array.isArray(session?.configOptions)) options = session.configOptions;
     for (const update of forkUpdates) receive(update);
     forkUpdates.length = 0;
-    await selectAvailable('model', resumeId || forkFrom ? undefined : 'gemini-3.8-flash');
-    await selectAvailable('thought_level', resumeId || forkFrom ? undefined : 'low');
+    if (agyDsh) {
+      await selectDshGeminiModel();
+    } else {
+      await selectAvailable('model', resumeId || forkFrom ? undefined : 'gemini-3.8-flash');
+      await selectAvailable('thought_level', resumeId || forkFrom ? undefined : 'low');
+    }
     signal?.throwIfAborted();
     requireOpen();
     if (replayed) emit('history', { messages: replayed });
-    return { id: sessionId, get options() { return options; }, capabilities, prompt, steer, configure, approve, elicit, cancel, close };
+    return { id: sessionId, get options() { return visibleOptions(); }, get capabilities() { return visibleCapabilities(); },
+      prompt, steer, configure, approve, elicit, cancel, close };
   } catch (error) {
     await close().catch(() => {});
     throw startupFailure(error);

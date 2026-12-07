@@ -12,22 +12,54 @@ export function composerAccount(bound, engine, draft, requestedId) {
   const profiles = engine?.profiles ?? []
   if (!profiles.length) return bound
   if (!draft) {
-    if (!bound || engine.id === 'agy') return bound
-    const withIdentity = choice => {
+    if (!bound) return bound
+    const withProfile = choice => {
       const profile = profiles.find(item => item.id === choice.id)
-      return { ...choice, account: choice.account || profile?.account }
+      const account = choice.account || (engine.id !== 'agy' ? profile?.account : undefined)
+      return { ...choice, ...(account ? { account } : {}),
+        ...(profile?.kind ? { kind: profile.kind } : {}),
+        isDefault: choice.isDefault ?? (choice.id === (engine.defaultProfileId ?? 'default')) }
     }
-    return { ...withIdentity(bound), choices: bound.choices?.map(withIdentity) }
+    return { ...withProfile(bound), choices: bound.choices?.map(withProfile) }
   }
-  const id = requestedId ?? bound?.id ?? engine.defaultProfileId ?? 'default'
-  const choices = profiles.map(profile => {
-    const known = bound?.choices?.find(choice => choice.id === profile.id)
+  const defaultId = engine.defaultProfileId ?? 'default'
+  const choices = profiles.filter(profile => !profile.disabled).map(profile => {
+    const known = bound?.choices?.find(choice => choice.id === profile.id) ?? (bound?.id === profile.id ? bound : undefined)
     const account = engine.id === 'agy' && known ? known.account : (known?.account || profile.account)
-    return { id: profile.id, label: known?.label || profile.name, account }
+    const modes = profile.models?.map(model => model.routeMode)
+    const routeMode = known?.routeMode ?? (modes?.length && modes.every(Boolean)
+      ? (modes.every(mode => mode === modes[0]) ? modes[0] : 'mixed') : undefined)
+    return { id: profile.id, label: known?.label || profile.name, account, kind: profile.kind,
+      isDefault: profile.id === defaultId, ...(routeMode ? { routeMode } : {}) }
   })
-  const selected = choices.find(choice => choice.id === id)
-  return { ...selected, ...(bound?.id === id ? bound : {}), id, choices,
+  const preferred = requestedId ?? bound?.id ?? defaultId
+  const selected = choices.find(choice => choice.id === preferred) ?? choices.find(choice => choice.id === defaultId) ?? choices[0]
+  const id = selected?.id
+  return { ...(id && bound?.id === id ? bound : {}), ...selected, id, choices,
     canSwitch: choices.some(choice => choice.id !== id) }
+}
+
+export function dshDraftSelection(engine, requestedId) {
+  if (!Array.isArray(engine?.profiles)) return { profileId: requestedId }
+  const profiles = engine.profiles.filter(item => !item.disabled)
+  const defaultProfile = profiles.find(item => item.id === (engine.defaultProfileId ?? 'default')) ?? profiles[0]
+  let profileId = requestedId
+  let profile = profileId ? profiles.find(item => item.id === profileId) : defaultProfile
+  let legacyModelId
+  if (!profile) {
+    // Older draft preferences stored the provider and model in a single profile ID.
+    const parts = profileId?.split(':')
+    const previous = parts?.[0] === 'dsh' && parts.length === 3
+      ? profiles.find(item => item.kind === 'dsh' && item.id === parts.slice(0, 2).join(':'))
+      : undefined
+    legacyModelId = previous?.models?.find(item => encodeURIComponent(item.id) === parts[2])?.id
+    profileId = previous?.id
+    profile = previous ?? defaultProfile
+  }
+  if (profile?.kind !== 'dsh' || !profile.models?.length) return { profileId }
+  const options = profile.models.map(({ id, name, routeMode }) => ({ value: id, name, ...(routeMode ? { routeMode } : {}) }))
+  const currentValue = legacyModelId ?? options.find(option => option.value === profile.defaultModelId)?.value ?? options[0].value
+  return { profileId, legacyModelId, model: { id: 'model', type: 'select', category: 'model', currentValue, options } }
 }
 
 export function accountChoiceLabel(item, defaultLabel) {
@@ -45,6 +77,7 @@ export function createEngineCatalog(load = listEngines) {
   const listeners = new Set()
   let snapshot = { engines: [], status: 'idle' }
   let pending
+  let invalidated = false
   const publish = next => {
     snapshot = next
     for (const listener of listeners) listener()
@@ -79,6 +112,13 @@ export function createEngineCatalog(load = listEngines) {
   return {
     getSnapshot: () => snapshot,
     refresh,
+    async invalidate() {
+      if (snapshot.status === 'idle' || invalidated) return
+      invalidated = true
+      await pending
+      invalidated = false
+      return refresh()
+    },
     runOperation,
     subscribe(listener) {
       listeners.add(listener)
@@ -243,8 +283,8 @@ export function inlineFileReference(value) {
   }
 }
 
-export function createSession(engine, cwd, profileId) {
-  return sendJson(sessionsUrl, 'POST', { engine, cwd: cwd || undefined, ...(profileId ? { profileId } : {}), draft: true })
+export function createSession(engine, cwd, profileId, dshModel) {
+  return sendJson(sessionsUrl, 'POST', { engine, cwd: cwd || undefined, profileId: profileId || undefined, dshModel, draft: true })
 }
 
 export function sessionAction(id, action, data = {}) {
@@ -350,6 +390,8 @@ export function applyEvent(session, { type, data }) {
       return { ...session, retry: data ?? null }
     case 'options':
       return { ...session, options: data }
+    case 'capabilities':
+      return { ...session, capabilities: data }
     case 'metrics':
       return { ...session, metrics: data }
     case 'agents':
@@ -737,14 +779,19 @@ export function fromNativeQuestionAnswer(questions, answer) {
 
 export function createDirectStatusStore() {
   const listeners = new Set()
-  let snapshot = { list: [], byId: new Map() }
+  let completedSeq = 0
+  let snapshot = { list: [], byId: new Map(), lastCompleted: null }
   let source = null
   let retryTimer = null
-  const publish = list => {
+  const publish = (list, completed) => {
     const rows = Array.isArray(list) ? list : []
+    const lastCompleted = completed?.id
+      ? { id: completed.id, at: completed.at || 0, seq: ++completedSeq }
+      : snapshot.lastCompleted
     snapshot = {
       list: rows,
       byId: new Map(rows.map(item => [item.id, item])),
+      lastCompleted,
     }
     for (const listener of listeners) listener()
   }
@@ -755,7 +802,7 @@ export function createDirectStatusStore() {
     es.onmessage = ({ data }) => {
       try {
         const parsed = JSON.parse(data)
-        publish(parsed?.sessions)
+        publish(parsed?.sessions, parsed?.completed)
       } catch {}
     }
     es.onerror = () => {

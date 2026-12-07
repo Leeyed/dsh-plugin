@@ -119,6 +119,10 @@ const { outputFiles } = await build({
           'const renderedSessions = watermarkRows(group.sessions, sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE).rows.filter((node: any) => !node.directChat)',
           'SessionTree commitSessionDrag')
         source = replaceExact(source,
+          '    rowKeys.push(`workspace:${group.key}`)',
+          '    rowKeys.push((group as any).directCwd !== undefined ? group.key : `workspace:${group.key}`)',
+          'SessionTree group rowKey')
+        source = replaceExact(source,
           '    const sessions = visible.rows\n    for (const node of sessions) rowKeys.push(`session:${node.id}`)',
           '    const sessions = visible.rows\n    for (const node of sessions) if (!(node as any).directChat) rowKeys.push(`session:${node.id}`)',
           'SessionTree rowKeys')
@@ -209,6 +213,10 @@ const { outputFiles } = await build({
           'function ProjectRow({\n  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,',
           'function ProjectRow({\n  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions, directActions,',
           'Rows ProjectRow params')
+        source = replaceExact(source,
+          '      data-row-key={`workspace:${group.key}`}',
+          '      data-row-key={(group as any).directCwd !== undefined ? group.key : `workspace:${group.key}`}',
+          'Rows ProjectRow row-key')
         source = replaceExact(source,
           "const label = row.workspaceId === undefined ? t('group.ungrouped') : row.label",
           "const label = row.workspaceId === undefined && !(row as any).directCwd ? t('group.ungrouped') : row.label",

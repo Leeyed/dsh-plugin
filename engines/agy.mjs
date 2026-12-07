@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startAgy } from '../server/agy.mjs'
 import { lastAgyUserInputAt, listAgyReviewArtifacts } from '../server/agy-artifacts.mjs'
-import { agyDataDirectory as dataDirectory, agyIdeDataDirectory, prepareAgySessionDirectory } from '../server/agy-session-history.mjs'
+import { agyDataDirectory as dataDirectory, agyIdeDataDirectory, prepareAgyDshSessionDirectory, prepareAgySessionDirectory } from '../server/agy-session-history.mjs'
 import { agyAccountUsage } from '../server/agy-usage.mjs'
 import { agyCliAdmin } from './cli-admin.mjs'
 import { nativeUuid, openNativeDatabase } from '../server/native-history.mjs'
@@ -448,13 +448,28 @@ async function startSession(options) {
   options.signal?.throwIfAborted()
   const sourceId = options.forkFrom ?? options.resumeId
   const defaultHome = homedir()
+  const ideHistory = !options.env?.HOME && sourceId && nativeUuid.test(sourceId) &&
+    !hasAgyConversationData(dataDirectory(defaultHome), sourceId) &&
+    hasAgyConversationData(agyIdeDataDirectory(defaultHome), sourceId) ? agyIdeDataDirectory(defaultHome) : undefined
+  if (options.agyDsh) {
+    const home = options.env?.HOME || defaultHome
+    const historyDirectory = options.historyDirectory ?? ideHistory ?? dataDirectory(home)
+    const { appDataDirectory, cleanup } = prepareAgyDshSessionDirectory({ home, historyDirectory })
+    try {
+      const adapter = await startAgy({ ...options, appDataDirectory })
+      const close = adapter.close
+      let closing
+      adapter.close = () => closing ??= Promise.resolve().then(close).finally(cleanup)
+      adapter.context = async () => sessionContext({ remoteId: adapter.id, file: join(historyDirectory, 'conversation_summaries.db') })
+      return adapter
+    } catch (error) {
+      cleanup()
+      throw error
+    }
+  }
   const appDataDirectory = options.runtimeDirectory
     ? prepareAgySessionDirectory({ ...options, resumeId: sourceId })
-    : (!options.env?.HOME && sourceId && nativeUuid.test(sourceId) &&
-        !hasAgyConversationData(dataDirectory(defaultHome), sourceId) &&
-        hasAgyConversationData(agyIdeDataDirectory(defaultHome), sourceId)
-      ? agyIdeDataDirectory(defaultHome)
-      : undefined)
+    : ideHistory
   const adapter = await startAgy({ ...options, appDataDirectory })
   const contextFile = options.historyDirectory
     ? join(options.historyDirectory, 'conversation_summaries.db')

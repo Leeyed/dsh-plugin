@@ -7,8 +7,8 @@ import {
   IconDownloadOutlineRegular, IconGoalOutlineRegular, IconPaperPlaneOutlineRegular, IconPlanOutlineRegular,
   IconNewChatOutlineRegular, IconPaperclipOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSendOutlineRegular,
   IconStopFillRegular, Input, isMobileDevice, MarkdownDelegateProvider, MarkdownText,
-  IconUsersOutlineRegular, Menu, MenuGroup, MenuSurface, Modal, observeStickyMenuGroups,
-  UserMessageBubble, PermissionIconFullAccessRegular, rankByName, StateDot, TextShimmer, Toast, Tooltip,
+  IconLinkOutlineRegular, IconUsersOutlineRegular, Menu, MenuGroup, MenuSurface, Modal, observeStickyMenuGroups,
+  UserMessageBubble, PermissionIconFullAccessRegular, rankByName, StateDot, Tag, TextShimmer, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { AttachmentRail } from '@deepseek-ai/dsh-client-ui-attachment/src/AttachmentRail.tsx'
 import { TurnNavigator } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/TurnNavigator.tsx'
@@ -20,10 +20,11 @@ import inputLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skel
 import conversationLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css'
 import { TodoPanel } from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/TodoPanel.tsx'
 import {
-  accountChoiceLabel, applyEvent, attachmentIssue, buildElicitationContent, composerAccount, configGroups, createSession, elicitationQuestions, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
+  accountChoiceLabel, applyEvent, attachmentIssue, buildElicitationContent, dshDraftSelection, composerAccount, configGroups, createSession, elicitationQuestions, encodeAttachment, engineLabel, fileUriReference, getGitBranches, inlineFileReference,
   hasDraggedFiles, markdownFileReference, normalizeMarkdownFileUrls, openEvents, permissionId,
   projectActivity, pendingSteerText, promptDelivery, resolvePreviewChoice, sessionAction,
 } from './chat-state.mjs'
+import { connectionGroup, connectionOrder, orderedChoices } from './connection-menu.mjs'
 import { createWorktreePrompt } from './worktree-prompt.mjs'
 import { avoidComposerOverlap } from './eva-composer-layout.mjs'
 import { WorktreeToggle } from './WorktreeToggle.jsx'
@@ -182,6 +183,32 @@ export function DirectChat({ bloomSwitcher, navigation, startNative, renderFacto
     ? undefined : target.engine
   const engineMeta = engines.find(item => item.id === engine)?.meta
   const showSplitPane = canShowSplit && Boolean(diffState?.open)
+  const [animatingSplit, setAnimatingSplit] = useState(0)
+  const prevShowSplitRef = useRef(showSplitPane)
+  const prevShellWidthRef = useRef(shellWidth)
+  useLayoutEffect(() => {
+    const widthChanged = prevShellWidthRef.current !== shellWidth
+    prevShellWidthRef.current = shellWidth
+    if (prevShowSplitRef.current === showSplitPane) return
+    prevShowSplitRef.current = showSplitPane
+    if (widthChanged) return
+    setAnimatingSplit(token => token + 1)
+  }, [showSplitPane, shellWidth])
+  useEffect(() => {
+    if (animatingSplit === 0) return
+    const node = shellRef.current
+    if (!node) return
+    const settle = () => setAnimatingSplit(0)
+    const onEnd = event => {
+      if (event.target === node && event.propertyName === 'grid-template-columns') settle()
+    }
+    node.addEventListener('transitionend', onEnd)
+    const timer = setTimeout(settle, 600)
+    return () => {
+      node.removeEventListener('transitionend', onEnd)
+      clearTimeout(timer)
+    }
+  }, [animatingSplit])
 
   const headerTitle = <div className="dchat-title">
     {target.id && <>
@@ -190,7 +217,7 @@ export function DirectChat({ bloomSwitcher, navigation, startNative, renderFacto
         <IconChevronLeftOutlineRegular size={16} />
         <span>{parent.current?.id === current.parentId ? parent.current.title : t('agents.parent')}</span>
       </Button>}
-      <h1 title={current?.title}>{current?.title || t('panel')}</h1>
+      <span className="dchat-title-text" title={current?.title}>{current?.title || t('panel')}</span>
       {current && (() => {
         const engInfo = engines.find(item => item.id === current.engine)
         const engStatus = engInfo?.status
@@ -219,7 +246,10 @@ export function DirectChat({ bloomSwitcher, navigation, startNative, renderFacto
       engineSource={engineSource} openDirect={openDirect || (sessionId => navigation.open(sessionId))} openNative={openNative} t={t} />}
   </div>
 
-  return <div ref={shellRef} className="dchat-shell" data-dragging-split={draggingSplit || undefined}>
+  return <div ref={shellRef} className="dchat-shell"
+    style={canShowSplit ? { gridTemplateColumns: `minmax(0, 1fr) ${showSplitPane ? resolvedRightbarWidth : 0}px` } : undefined}
+    data-animating-split={animatingSplit > 0 || undefined}
+    data-dragging-split={draggingSplit || undefined}>
     <section className={conversationLayout.root + ' dchat'} data-blank={!target.id || undefined} data-hero-engine={!target.id ? engine : undefined}
       style={!target.id && engineMeta?.accentColor ? { '--dchat-hero-accent': engineMeta.accentColor } : undefined} aria-label={t('panel')}>
       <ConversationHeader sessionId={target.id || undefined}
@@ -240,13 +270,12 @@ export function DirectChat({ bloomSwitcher, navigation, startNative, renderFacto
         <ConversationWidthControls container={column} phase={target.id ? 'active' : 'hero'} />
       </div>
     </section>
-    {showSplitPane && <>
-      <div className="dchat-split-handle" role="separator" aria-orientation="vertical"
-        onPointerDown={startSplitDrag} onPointerMove={moveSplitDrag} onPointerUp={endSplitDrag} onPointerCancel={endSplitDrag} />
-      <aside className="dchat-split-rightbar" style={{ width: `${resolvedRightbarWidth}px` }}>
-        {renderRightbar({ useContextMenu, width: resolvedRightbarWidth, viewportWidth, canShow: true, layout: noopRightbarLayout })}
-      </aside>
-    </>}
+    {canShowSplit && <div className="dchat-split-rightbar" data-open={showSplitPane || undefined}>
+      {renderRightbar({ useContextMenu, width: resolvedRightbarWidth, viewportWidth, canShow: true, layout: noopRightbarLayout })}
+    </div>}
+    {showSplitPane && <div className="dchat-split-handle" role="separator" aria-orientation="vertical"
+      style={{ right: `${resolvedRightbarWidth}px` }}
+      onPointerDown={startSplitDrag} onPointerMove={moveSplitDrag} onPointerUp={endSplitDrag} onPointerCancel={endSplitDrag} />}
   </div>
 }
 
@@ -362,12 +391,23 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   })
   const selectDraftProfile = (targetEngine, profileId) => {
     setDraftProfiles(prev => {
-      const next = { ...prev, [targetEngine]: profileId }
+      const defaultId = engines.find(item => item.id === targetEngine)?.defaultProfileId ?? 'default'
+      const next = { ...prev, [targetEngine]: { profileId, defaultId } }
       try { sessionStorage.setItem('dsh-direct-chat.draft-profiles', JSON.stringify(next)) } catch {}
       return next
     })
   }
-  const profileId = engine && typeof draftProfiles[engine] === 'string' ? draftProfiles[engine] : undefined
+  const draftEngineInfo = blank ? engines.find(item => item.id === engine) : undefined
+  const defaultId = draftEngineInfo?.defaultProfileId ?? 'default'
+  const savedSource = draftProfiles[engine]
+  // A changed engine default supersedes an older tab's draft preference.
+  const requestedProfileId = typeof savedSource === 'string'
+    ? (defaultId === 'default' ? savedSource : undefined)
+    : savedSource?.defaultId === defaultId ? savedSource.profileId : undefined
+  const draftSelection = dshDraftSelection(draftEngineInfo, requestedProfileId)
+  const { model: draftModel, legacyModelId } = draftSelection
+  const profileId = draftSelection.profileId ?? draftEngineInfo?.defaultProfileId
+  const waitingForDraftProfile = !draftEngineInfo && (engineStatus === 'idle' || engineStatus === 'loading')
   const [prepared, setPrepared] = useState(null)
   const [prepareAttempt, setPrepareAttempt] = useState(0)
   const [gitBranches, setGitBranches] = useState(null)
@@ -377,7 +417,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const worktreeFrom = worktreeDraft.cwd === cwd ? worktreeDraft.from : undefined
   const worktreeBase = worktreeFrom === undefined ? gitInfo?.current : worktreeFrom
   const sendWorktree = useMemo(() => createWorktreePrompt(cwd, worktreeBase), [cwd, worktreeBase])
-  const preparation = prepared?.engine === engine && prepared?.cwd === cwd && prepared.profileId === profileId && prepared.attempt === prepareAttempt ? prepared : null
+  const preparation = prepared?.engine === engine && prepared?.cwd === cwd && prepared.profileId === profileId &&
+    prepared.legacyModelId === legacyModelId && prepared.attempt === prepareAttempt ? prepared : null
   const id = target.id ?? preparation?.session?.id
   const [feed, setFeed] = useState(null)
   const session = feed?.id === id ? feed : preparation?.session ?? null
@@ -392,6 +433,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const fileDragDepth = useRef(0)
   const [error, setError] = useState('')
   const [invalidEvent, setInvalidEvent] = useState(false)
+  const modelSave = useRef(null)
+  useLayoutEffect(() => () => { modelSave.current = null }, [id])
   const [pendingAction, setPending] = useState(null)
   const pending = sending ? 'prompt' : pendingAction
   const [steerEcho, setSteerEcho] = useState(null)
@@ -466,15 +509,15 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   }, [cwd])
 
   useEffect(() => {
-    if (!blank || !engine) return
+    if (!blank || !engine || waitingForDraftProfile) return
     let current = true
-    createSession(engine, cwd, profileId).then(session => {
-      if (current) setPrepared({ engine, profileId, cwd, attempt: prepareAttempt, session })
+    createSession(engine, cwd, profileId, legacyModelId).then(session => {
+      if (current) setPrepared({ engine, profileId, legacyModelId, cwd, attempt: prepareAttempt, session })
     }, error => {
-      if (current) setPrepared({ engine, profileId, cwd, attempt: prepareAttempt, error: error.message })
+      if (current) setPrepared({ engine, profileId, legacyModelId, cwd, attempt: prepareAttempt, error: error.message })
     })
     return () => { current = false }
-  }, [blank, engine, cwd, profileId, prepareAttempt])
+  }, [blank, engine, cwd, profileId, legacyModelId, prepareAttempt, waitingForDraftProfile])
 
   useEffect(() => {
     if (!id) return
@@ -560,7 +603,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     setPending(action)
     setError('')
     try {
-      const payload = typeof data === 'function' ? await data() : data
+      const savedModel = modelSave.current && await modelSave.current
+      const payload = typeof data === 'function' ? await data(savedModel?.capabilities) : data
       if (session?.engine === 'agy') {
         if (action === 'prompt' && payload?.delivery === 'steer') {
           setSteerEcho({ id, text: payload.text, start: session.messages.length })
@@ -592,6 +636,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   }
 
   const busy = Boolean(session?.busy)
+  const promptBusy = busy && pendingAction !== 'configure'
   const [fallbackStartedAt, setFallbackStartedAt] = useState(undefined)
   useEffect(() => {
     setFallbackStartedAt(busy && !session?.runStartedAt ? Date.now() : undefined)
@@ -655,9 +700,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const primaryDelivery = deliveryFor(false)
   const sendLabel = t(primaryDelivery ? `send.${primaryDelivery}` : 'send')
   useEffect(() => { if (!canSteerDraft || !hasDraft) setDeliveryMenuOpen(false) }, [canSteerDraft, hasDraft])
+  const imageIssue = (files, media) => {
+    if (!dshProvider) return ''
+    const images = files.filter(file => file.type.startsWith('image/'))
+    if (images.length && !media.image) return 'attachment.visionRequired'
+    if (images.some(file => media.imageMimeTypes && !media.imageMimeTypes.includes(file.type))) return 'attachment.imageFormat'
+    return ''
+  }
   const stage = files => {
     if (!files.length || pending === 'prompt') return
-    const issue = attachmentIssue([...attachments.map(item => item.file), ...files])
+    const issue = attachmentIssue([...attachments.map(item => item.file), ...files]) || (!modelSave.current && imageIssue(files, capabilities))
     if (issue) { setError(t(issue)); return }
     setError('')
     setAttachments([...attachments, ...files.map(file => ({ id: nextAttachment.current++, file }))])
@@ -671,8 +723,13 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       setPending('prompt')
       setError('')
       try {
-        const payload = typeof data === 'function' ? await data() : data
-        await sendWorktree({ engine, profileId, options: configOptions, payload, navigation, target })
+        const savedModel = modelSave.current && await modelSave.current
+        const options = savedModel?.options ?? configOptions
+        const payload = typeof data === 'function' ? await data(savedModel?.capabilities) : data
+        const boundProfileId = session?.account?.id ?? profileId
+        const dshModel = boundProfileId?.startsWith('dsh:')
+          ? options.find(option => option.category === 'model')?.currentValue : undefined
+        await sendWorktree({ engine, profileId: boundProfileId, dshModel, options, payload, navigation, target })
         settle(true, '')
         const editor = input.current
         if (editor?.form && editor.ownerDocument.activeElement === editor && isMobileDevice()) {
@@ -713,7 +770,8 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ''}`
       : (draft.trim() ? draft : '')
     const promptCommand = codexPromptCommand(effectiveText)
-    const hasCommandDialog = currentCapabilities?.commandDialogs?.includes(promptCommand)
+    const commandDialogs = capabilities.commandDialogs ?? currentCapabilities?.commandDialogs
+    const hasCommandDialog = commandDialogs?.includes(promptCommand)
     if (hasCommandDialog && promptCommand === 'review' && effectiveText.trim() === '/review') {
       if (entries.some(entry => entry.name === 'review')) setCommandDialog('review')
       else setError(t('composer.reviewUnavailable'))
@@ -727,12 +785,12 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     const files = attachments.map(item => item.file)
     const echo = delivery === 'queue' ? pendingQueueSubmission(effectiveText, files, capabilities) : null
     if (echo) setQueueEcho(echo)
-    await submitPrompt(async () => {
+    await submitPrompt(async (media = capabilities) => {
       const payload = { text: effectiveText, delivery, clientRequestId: echo?.requestId }
       if (!files.length) return payload
-      const issue = attachmentIssue(files)
+      const issue = attachmentIssue(files) || imageIssue(files, media)
       if (issue) throw new Error(t(issue))
-      return { ...payload, attachments: await Promise.all(files.map(file => encodeAttachment(file, capabilities))) }
+      return { ...payload, attachments: await Promise.all(files.map(file => encodeAttachment(file, media))) }
     })
     if (echo) {
       setQueueEcho(null)
@@ -785,10 +843,40 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const configOptions = useMemo(() =>
     Array.isArray(session?.options) ? session.options.filter(item => item?.type === 'select' && configGroups(item).length > 0) : [],
   [session?.options])
-  const model = configOptions.find(option => option.category === 'model')
+  const sessionModel = configOptions.find(option => option.category === 'model')
+  const model = sessionModel ?? draftModel
   const effort = configOptions.find(option => option.category === 'thought_level')
-  const otherOptions = configOptions.filter(option => option !== model && option !== effort)
+  const titleModel = configOptions.find(option => option.id === 'dsh_title_model')
+  const otherOptions = configOptions.filter(option => option !== sessionModel && option !== effort && option !== titleModel)
   const changeConfig = (id, value) => perform('configure', { id, value })
+  const dshProvider = displayedAccount?.id?.startsWith('dsh:')
+  const changeModel = async (optionId, value) => {
+    if (!dshProvider) return changeConfig(optionId, value)
+    if (!id || !ready || pending || busy || modelSave.current) return false
+    setError('')
+    const save = sessionAction(id, 'configure', { id: optionId, value })
+    modelSave.current = save
+    try {
+      const result = await save
+      if (modelSave.current !== save) return false
+      setFeed(previous => {
+        if (previous?.id !== id) return previous
+        const hasLiveSelection = previous.options !== session?.options &&
+          previous.options?.some(option => option.id === optionId && option.currentValue === value)
+        const options = hasLiveSelection ? previous.options : result.options
+        const capabilities = previous.capabilities === session?.capabilities
+          ? result.capabilities ?? previous.capabilities : previous.capabilities
+        return options === previous.options && capabilities === previous.capabilities
+          ? previous : { ...previous, options, capabilities }
+      })
+      return true
+    } catch (error) {
+      if (modelSave.current === save) setError(error.message || t('request.failed'))
+      return false
+    } finally {
+      if (modelSave.current === save) modelSave.current = null
+    }
+  }
   const configDisabled = !ready || busy || Boolean(pending)
   const canStartParallel = !blank && capabilities.parallel === true
   const commands = session?.updates?.some(item => item.update?.sessionUpdate === 'available_commands_update')
@@ -1039,6 +1127,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 {message.attachments?.length > 0 && <Attachments items={message.attachments} t={t}
                   open={diffController && (item => diffController.openFile(id, { path: item.name, attachmentId: item.previewId }))} />}
               </MessageBubble>}
+              {message.dshRoutes?.length > 0 && <MessageRouteDetails routes={message.dshRoutes} t={t} />}
             </article>
           })}
           {waitingText && <article className="dchat-message" data-role="user" aria-label={t('you')}>
@@ -1287,7 +1376,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
             historyIndexRef.current = null
             commandPicker.inputProps.onBlur?.(event)
           }} onPaste={event => {
-            if (!capabilities.image) return
+            if (!capabilities.image && !dshProvider) return
             const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
             stage(files)
           }} onKeyDown={event => {
@@ -1351,8 +1440,9 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
               manage={() => setAccountSettingsOpen(true)} t={t} />}
           </div>
           <div className={inputLayout.trailing + ' dchat-composer-trailing'}>
-            {model || effort ? <ModelConfigMenu nativeComposerHooks={nativeComposerHooks} model={model} effort={effort} commands={teamCommands}
-              chooseCommand={commandPicker.stageNative} change={changeConfig} triggerRef={modelTriggerRef}
+            {model || effort ? <ModelConfigMenu titleModel={titleModel} engine={currentEngine} dshProvider={dshProvider}
+              nativeComposerHooks={nativeComposerHooks} model={model} effort={effort} commands={teamCommands}
+              chooseCommand={commandPicker.stageNative} change={changeModel} triggerRef={modelTriggerRef}
               disabled={configDisabled} t={t} /> :
               !connectionError && (ready
                 ? <Button size="sm" className="dchat-option-trigger" title={t('model.reload')}
@@ -1361,10 +1451,10 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                     <IconDataOutlineRegular size={16} /><span>{t('model.pending')}</span>
                   </Button>
                 : <span className="dchat-status" role="status"><StateDot state="ongoing" />{t('connecting')}</span>)}
-            {busy && <button type="button" className={inputLayout.primary + ' dchat-send'} data-secondary={hasDraft || undefined}
+            {promptBusy && <button type="button" className={inputLayout.primary + ' dchat-send'} data-secondary={hasDraft || undefined}
               title={t('stop.current')} aria-label={t('stop.current')}
               disabled={!ready || Boolean(pending)} onClick={() => perform('cancel')}>{IconStopFillRegular ? <IconStopFillRegular size={16} /> : <span aria-hidden="true">■</span>}</button>}
-            {(!busy || hasDraft) && <>
+            {(!promptBusy || hasDraft) && <>
               {canSteerDraft && <Menu open={deliveryMenuOpen && canSendPrompt} portal side="top" align="end"
                 onClose={() => setDeliveryMenuOpen(false)} items={['queue','steer'].map(id => ({ id, label: t(`send.${id}`) }))}
                 selectedId={primaryDelivery} onSelect={delivery => { setDeliveryMenuOpen(false); void send(delivery) }}
@@ -1478,6 +1568,26 @@ function Attachments({ items, open, remove, disabled, t }) {
   </div>
 }
 
+function MessageRouteDetails({ routes, t }) {
+  const error = routes.findLast(route => route.lastHttpError)?.lastHttpError
+  const converted = routes.some(route => route.routeMode === 'converted')
+  if (!error && !converted) return null
+  return <details className="dchat-message-route" data-tone={error ? 'danger' : 'neutral'}>
+    <summary title={t('model.route.used')}>
+      <Tag tone={error ? 'danger' : 'neutral'} className="dchat-message-route-tag">
+        <span>{error ? t('model.route.httpError', { status: error }) : t('model.route.converted')}</span>
+        <IconChevronRightOutlineRegular size={11} className="dchat-message-route-chevron" />
+      </Tag>
+    </summary>
+    <div className="dchat-message-route-list">
+      {routes.map((route, index) => <div className="dchat-message-route-item" key={index}>
+        {[route.provider, route.model, t('model.route.' + route.routeMode),
+          route.lastHttpError && t('model.route.httpError', { status: route.lastHttpError })].filter(Boolean).join(' · ')}
+      </div>)}
+    </div>
+  </details>
+}
+
 function SessionAccount({ engine, account, disabled, change, manage, t }) {
   const [open, setOpen] = useState(false)
   const canSwitch = account.canSwitch && !disabled && account.choices?.some(choice => choice.id !== account.id)
@@ -1496,25 +1606,28 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
   const label = profileLabel(account)
   const reason = ['busy', 'history', 'readOnly', 'unavailable'].includes(blocked) ? t('engine.switch.' + blocked) : ''
   const title = [t('engine.profileLabel') + ' · ' + label, reason].filter(Boolean).join(' — ')
-  const content = <><IconUsersOutlineRegular size={14} /><span>{label}</span></>
-  if (!selectable) {
-    return <Button type="button" size="sm" className="dchat-session-account" disabled title={title} aria-label={title}>
-      {content}
-    </Button>
-  }
   const choices = account.choices?.length ? account.choices : [account]
-  const items = choices.map(choice => ({
-    id: choice.id,
-    label: profileLabel(choice),
-    disabled: !canSwitch && choice.id !== account.id,
-  }))
+  const order = useRef(null)
+  const items = []
+  for (const group of ['dsh','native','isolated','env']) {
+    const rows = orderedChoices(choices.filter(choice => connectionGroup(choice) === group),order.current)
+    if (!rows.length) continue
+    items.push({type:'label',id:'group-' + group,text:t('engine.sources.' + group)}, ...rows.map(choice => ({
+      id: choice.id,
+      label: <span className="dchat-menu-item-row" title={choice.routeMode === 'converted' ? t('model.route.note.' + engine) : undefined}>
+        <span className="dchat-menu-item-name">{profileLabel(choice)}</span>
+        {choice.routeMode === 'converted' && <Tag tone="neutral" className="dchat-route-tag">{t('model.route.converted')}</Tag>}
+      </span>,
+      disabled: !canSwitch && choice.id !== account.id,
+    })))
+  }
   if (canManage) {
     items.push(
       { type: 'separator', id: 'manage-sep' },
       { id: '__manage__', label: t('engine.manageAccounts'), icon: <IconPlusOutlineRegular size={14} /> },
     )
   }
-  return <Menu open={open} portal side="top" align="start" dense onClose={() => setOpen(false)}
+  return <Menu open={selectable && open} portal side="top" align="start" dense onClose={() => setOpen(false)}
     selectedId={account.id} items={items} onSelect={id => {
       setOpen(false)
       if (id === '__manage__') {
@@ -1522,9 +1635,13 @@ function SessionAccount({ engine, account, disabled, change, manage, t }) {
         return
       }
       if (canSwitch && id !== account.id) void change(id)
-    }} anchor={<Button size="sm" className="dchat-session-account" title={title} aria-label={title}
-      aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      {content}<IconChevronDownOutlineRegular size={12} />
+    }} anchor={<Button type="button" size="sm" className="dchat-session-account" disabled={!selectable}
+      title={title} aria-label={title} aria-haspopup={selectable ? 'menu' : undefined}
+      aria-expanded={selectable ? open : undefined} onClick={() => {
+        if (!open) order.current = connectionOrder(choices,account.id)
+        setOpen(!open)
+      }}>
+      <IconLinkOutlineRegular size={14} /><span>{label}</span><IconChevronDownOutlineRegular size={12} />
     </Button>} />
 }
 
@@ -1567,7 +1684,7 @@ function ConfigMenu({ nativeComposerHooks, option, change, open: controlledOpen,
     : menu
 }
 
-function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
+function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks, model, effort, commands, chooseCommand, change, triggerRef, disabled, t }) {
   const [pane, setPane] = useState(null)
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(null)
@@ -1588,22 +1705,34 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
   const modelGroups = useMemo(() => configGroups(model), [model])
   const effortGroups = useMemo(() => configGroups(effort), [effort])
   const models = useMemo(() => modelGroups.flatMap(group => group.choices), [modelGroups])
-  const currentModel = models.find(choice => choice.value === model?.currentValue)?.name
-  const currentEffort = effortGroups.flatMap(group => group.choices).find(choice => choice.value === effort?.currentValue)?.name
+  const titleGroups = useMemo(() => configGroups(titleModel).map(group => ({...group,
+    choices: group.choices.map(choice => choice.value === 'session' ? {...choice,name:t('model.titleDefault')} : choice),
+  })), [titleModel,t])
+  const selectedValue = option => dshProvider && selection && selection.id === option?.id ? selection.value : option?.currentValue
+  const currentChoice = models.find(choice => choice.value === selectedValue(model))
+  const currentModel = currentChoice?.name
+  const routeLabel = currentChoice?.routeMode === 'converted' && t('model.route.converted')
+  const routeHint = currentChoice?.routeMode && t('model.route.' + currentChoice.routeMode)
+  const currentEffort = effortGroups.flatMap(group => group.choices).find(choice => choice.value === selectedValue(effort))?.name
   const modelLabel = model && (currentModel ?? t('model.choose'))
   const effortLabel = effort && (currentEffort ?? t('model.effort'))
   const label = currentModel && currentEffort ? t('model.currentEffort', { model: currentModel, effort: currentEffort })
     : currentModel ? t('model.current', { model: currentModel }) : modelLabel ?? effortLabel
-  const showSearch = pane === 'model' && models.length > 4
+  const titleChoice = titleGroups.flatMap(group => group.choices).find(choice => choice.value === selectedValue(titleModel))
+  const showSearch = (pane === 'model' || pane === 'title') && models.length > 4
+  const menuOrder = useRef(null)
   const groups = useMemo(() => {
     if (pane === 'effort') return effortGroups
-    if (pane !== 'model') return []
-    if (!showSearch || !query.trim()) return modelGroups
-    return modelGroups.map(group => ({ ...group, choices: rankByName(group.choices, query.trim()) }))
+    if (pane !== 'model' && pane !== 'title') return []
+    const source = (pane === 'title' ? titleGroups : modelGroups).map(group => ({...group,
+      choices: orderedChoices(group.choices,menuOrder.current?.[pane],'value'),
+    }))
+    if (!showSearch || !query.trim()) return source
+    return source.map(group => ({ ...group, choices: rankByName(group.choices, query.trim()) }))
       .filter(group => group.choices.length > 0)
-  }, [pane, effortGroups, modelGroups, showSearch, query])
+  }, [pane, effortGroups, modelGroups, titleGroups, showSearch, query])
   const choices = useMemo(() => groups.flatMap(group => group.choices), [groups])
-  const activeOption = pane === 'effort' ? effort : model
+  const activeOption = pane === 'effort' ? effort : pane === 'title' ? titleModel : model
   const selectedIndex = choices.findIndex(choice => choice.value === activeOption?.currentValue)
   const activeIndex = Math.min(highlight ?? Math.max(0, selectedIndex), choices.length - 1)
   const open = pane !== null
@@ -1614,6 +1743,10 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
     setPane(null)
   }
   const show = next => {
+    if (!pane) menuOrder.current = dshProvider ? {
+      model:connectionOrder(models,model?.currentValue,'value'),
+      title:connectionOrder(titleGroups.flatMap(group => group.choices),titleModel?.currentValue,'value'),
+    } : null
     setQuery('')
     setHighlight(null)
     returnTo.current = null
@@ -1670,9 +1803,11 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
       return
     }
     focusWithoutRing(trigger.current, { preventScroll: true })
-    setSelection(choice.value)
+    setSelection({ id: activeOption.id, value: choice.value })
+    if (dshProvider) close(true)
     try {
-      if (await change(activeOption.id, choice.value)) close(true)
+      const applied = await change(activeOption.id, choice.value)
+      if (!dshProvider && applied) close(true)
     } finally {
       setSelection(null)
     }
@@ -1730,7 +1865,7 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
   }}>
     <button ref={setTriggerRef} className="dchat-model-trigger" style={anchor} type="button"
       disabled={disabled && !selecting} aria-disabled={selecting || undefined} aria-busy={selecting}
-      aria-label={label} title={[modelLabel, effortLabel].filter(Boolean).join(' · ')}
+      aria-label={[label, routeLabel].filter(Boolean).join(' · ')} title={[modelLabel, effortLabel, routeHint].filter(Boolean).join(' · ')}
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? `dchat-model-menu-${id}` : undefined}
       onClick={() => {
         if (disabled || selecting) return
@@ -1740,19 +1875,24 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
       }}>
       <IconDataOutlineRegular className="dchat-model-icon" size={16} />
       {modelLabel && <span className="dchat-model-name">{modelLabel}</span>}
+      {routeLabel && <Tag tone="neutral" className="dchat-route-mode">{routeLabel}</Tag>}
       {effortLabel && <span className="dchat-model-effort">{effortLabel}</span>}
-      {selecting ? <StateDot state="ongoing" /> : <IconChevronDownOutlineRegular className="dchat-model-chevron" size={12} />}
+      {selecting && !dshProvider ? <StateDot state="ongoing" /> : <IconChevronDownOutlineRegular className="dchat-model-chevron" size={12} />}
     </button>
     {open && createPortal(<MenuSurface ref={menu} className="dchat-model-menu" style={anchor}
       id={`dchat-model-menu-${id}`} role={showSearch ? 'group' : 'menu'} aria-label={menuLabel}
       aria-busy={selecting}>
       {pane === 'root' ? <>
         {model && <button className="dchat-model-cell" type="button" role="menuitem" data-pane="model" onClick={() => show('model')}>
-          <span>{t('model')}</span><span>{modelLabel}</span><IconChevronRightOutlineRegular size={12} />
+          <span>{t('model')}</span><span>{[modelLabel, routeLabel].filter(Boolean).join(' · ')}</span><IconChevronRightOutlineRegular size={12} />
         </button>}
         {effort && <button className="dchat-model-cell" type="button" role="menuitem" data-pane="effort" onClick={() => show('effort')}>
           <span>{t('model.effort')}</span><span>{effortLabel}</span><IconChevronRightOutlineRegular size={12} />
         </button>}
+        {titleModel && <button className="dchat-model-cell" type="button" role="menuitem" data-pane="title" onClick={() => show('title')}>
+          <span>{t('model.titleModel')}</span><span>{titleChoice?.name}</span><IconChevronRightOutlineRegular size={12} />
+        </button>}
+        {currentChoice?.routeMode === 'converted' && ['claude','codex','agy'].includes(engine) && <p className="dchat-route-note">{t('model.route.note.' + engine)}</p>}
         {commands.map(command => <button className="dchat-model-cell dchat-model-command" key={command.name}
           type="button" role="menuitem" title={command.description} onClick={() => {
             close()
@@ -1788,8 +1928,9 @@ function ModelConfigMenu({ nativeComposerHooks, model, effort, commands, chooseC
                 data-highlighted={showSearch && index === activeIndex ? '' : undefined} className="dchat-model-option"
                 disabled={disabled || selecting} tabIndex={showSearch ? -1 : 0}
                 onMouseMove={showSearch ? () => setHighlight(index) : undefined} onClick={() => choose(choice)}>
-                <span title={choice.description || choice.name}>{choice.name}</span>
-                {selection === choice.value ? <StateDot state="ongoing" /> : selected && <IconCheckOutlineRegular size={14} />}
+                <span title={[choice.description || choice.name, choice.routeMode && t('model.route.' + choice.routeMode)].filter(Boolean).join(' · ')}>{choice.name}</span>
+                {pane !== 'effort' && choice.routeMode === 'converted' && <Tag tone="neutral" className="dchat-route-mode">{t('model.route.' + choice.routeMode)}</Tag>}
+                {selection?.value === choice.value ? <StateDot state="ongoing" /> : selected && <IconCheckOutlineRegular size={14} />}
               </button>
             })
             return name ? <MenuGroup key={groupIndex} label={name}>{rows}</MenuGroup> : rows
@@ -2285,6 +2426,6 @@ function UserMessage({ text, structuredReply }) {
 
 function AssistantMessage({ message, ...props }) {
   const normalized = useMemo(() => normalizeMarkdownFileUrls(message.text), [message.text])
-  return normalized ? <MarkdownText text={normalized} {...props} /> : null
+  return normalized ? <div className="dchat-response" data-chat-group-part="response"><MarkdownText text={normalized} {...props} /></div> : null
 }
 

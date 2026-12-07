@@ -16,6 +16,31 @@
 - **增强型输入框**：支持 `/` 斜杠指令、`@` 工作区文件与目录引用（支持逐层进入与面包屑导航）、附件上传及排队/插话发送模式。
 - **跨平台与响应式适配**：兼容 Linux、macOS 与 Windows（CLI 包装器解析、PATH 回退、目录 junction 与凭据管理器 OAuth 检测），并针对桌面端与手机浏览器优化交互布局。
 
+新建 **Claude Code、Codex 或 Antigravity CLI (AGY)** 会话时，打开输入框的连接源菜单，选择 **dsh · 提供商**，再用右侧模型菜单选择该提供商下的模型。支持推理等级的模型会在同一菜单中列出可选等级。两轮对话之间可以切换模型，选择随会话保存，工具执行和审批仍由所选 CLI 处理。提供商声明支持图片输入的模型可以接收粘贴或上传的图片，也可以查看 CLI 工具返回的图片。如果会话历史含有图片，请选择支持视觉输入的模型继续。
+
+在「管理连接源」中可按引擎设置默认 DSH 提供商或停用连接源。新会话沿用该提供商保存的模型、推理等级和适用的标题模型。路由默认优先使用 CLI 原协议，需要通过 DSH 适配器时显示「兼容模式」。展开用户消息的「请求路由」可查看实际使用的提供商、模型和错误状态。DeepSeek 官方 API Key 账户可以在用量面板查看余额。
+
+pi-ai 账户优先使用配置或已安装模型目录声明的协议。选择可识别的 API Key 账户和模型后，Direct Chat 自动检查同源的其他协议端点，验证成功后使用直连；未能确认时使用 DSH 转换。
+
+如果服务商使用特殊路径，可在 Direct Chat 的 `nativeEndpoints` 中指定 SDK 基址。不同 HTTPS 域名共用同一凭据时，在该条目中将 `credentialOrigin` 设为原账户的精确源，例如 `https://gateway.example`。自动发现不会向其他域名转发凭据。Messages 基址后会追加 `/v1/messages`，Responses 基址后会追加 `/responses`。AGY 的 `google-generative-ai` 使用 Gemini SDK 基址（包含 API 版本，例如 `https://generativelanguage.googleapis.com/v1beta`）。省略 `models` 表示该协议适用于此路由的所有兼容模型。多条配置匹配同一个模型和协议时，最后一条生效。修改后重载插件。
+
+```yaml
+- id: direct-chat
+  name: dsh-direct-chat
+  config:
+    nativeEndpoints:
+      - provider: my-gateway
+        protocol: anthropic-messages
+        baseURL: https://gateway.example/anthropic
+        models: [my-model]
+      - provider: my-gateway
+        protocol: openai-responses
+        baseURL: https://gateway.example/openai/v1
+        models: [my-model]
+```
+
+AGY 的模型菜单可以单独选择同一提供商的标题模型，默认跟随会话模型。只有识别为受支持版本的标题请求才使用该选项。如果标题含有候选模型不支持的图片，会继续使用会话模型。
+
 ## 前置条件
 
 - 已安装 [DeepSeek Harness (`dsh`)](https://github.com/deepseek-ai/deepseek-harness)。

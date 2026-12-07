@@ -1,15 +1,30 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { engine } from '../engines/agy.mjs';
 import { startAgy } from '../server/agy.mjs';
 
 const mock = String.raw`#!/usr/bin/env node
 const assert = require('node:assert/strict');
-const { createReadStream, existsSync, writeSync } = require('node:fs');
+const { createReadStream, existsSync, readFileSync, writeSync } = require('node:fs');
+const { join } = require('node:path');
 const { createInterface } = require('node:readline');
-assert.deepEqual(process.argv.slice(2), ['acp']);
+const dsh = process.env.DSH_TEST_AGY_DSH;
+if (dsh) {
+  const args = process.argv.slice(2);
+  assert.deepEqual(args, ['acp', '--app-data-dir', args[2], '--disable-telemetry']);
+  const directory = join(process.env.HOME, '.gemini', args[2]);
+  assert.deepEqual(JSON.parse(readFileSync(join(directory, 'settings.json'), 'utf8')), {
+    agentMode: 'plan', permissions: { deny: ['run_command'] }, allowNonWorkspaceAccess: false, modelProvider: 'gemini',
+  });
+  assert.equal(readFileSync(join(process.env.HOME, '.gemini', 'config', 'mcp_config.json'), 'utf8'), '{}');
+  assert.equal(process.env.GEMINI_API_KEY, 'local-probe-key');
+  assert.equal(process.env.GOOGLE_GEMINI_BASE_URL, 'http://127.0.0.1:9');
+  assert.equal(process.env.ANTIGRAVITY_APP_DATA_DIR, undefined);
+  assert.equal(process.env.AGY_ADC_AUTH, undefined);
+} else assert.deepEqual(process.argv.slice(2), ['acp']);
 if (process.env.DSH_TEST_AGY_EXIT) process.exit(Number(process.env.DSH_TEST_AGY_EXIT) || 1);
 
 let sessionId;
@@ -23,6 +38,15 @@ const profile = process.env.DSH_TEST_AGY_PROFILE;
 const forkMode = process.env.DSH_TEST_AGY_FORK;
 let models = profile === 'limited' ? ['gemini-4-neon']
   : profile === 'flash-only' ? ['gemini-3.8-flash'] : ['gemini-4-neon', 'gemini-3.8-flash'];
+let dshPromptModel = 'gemini-3.1-pro';
+if (profile === 'dsh-fallback') {
+  values.model = 'custom-native-model';
+  models = ['custom-native-model', 'gemini-4-neon', 'gemini-3.8-flash'];
+  dshPromptModel = 'gemini-4-neon';
+} else if (profile === 'dsh-no-model') {
+  values.model = 'custom-native-model';
+  models = ['custom-native-model'];
+} else if (dsh) models.push('gemini-3.1-pro');
 const modes = ['default', 'plan'];
 const choices = configId => {
   if (configId === 'model') return models;
@@ -32,7 +56,7 @@ const choices = configId => {
 const configOptions = () => Object.entries(values).map(([id, currentValue]) => {
   const options = choices(id).map(value => ({ value, name: value }));
   return { id, name: id, type: 'select', currentValue,
-    options: profile === 'flash-only' && id === 'model' ? [{ name: 'Models', options }] : options,
+    options: ['flash-only', 'dsh-fallback'].includes(profile) && id === 'model' ? [{ name: 'Models', options }] : options,
   };
 });
 // Use the file descriptors directly when the sandbox prevents socket type inspection.
@@ -78,6 +102,7 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
       }
       send({ id, result: {
         protocolVersion: 1,
+        ...(dsh === 'supported' ? { authMethods: [{ id: 'gemini-api-key' }] } : {}),
         agentCapabilities: { loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: true },
           ...(forkMode ? { sessionCapabilities: { fork: {} } } : {}),
         },
@@ -143,6 +168,7 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
     }
     case 'session/prompt':
       assert.equal(params.sessionId, sessionId);
+      if (dsh) assert.equal(values.model, dshPromptModel);
       if (promptId !== undefined) {
         const text = params.prompt[0]?.text;
         if (text === 'queued follow-up') {
@@ -188,6 +214,7 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
       }
       if (promptText === 'remove the active model') {
         models = ['gemini-3.8-flash'];
+        dshPromptModel = 'gemini-3.8-flash';
         update({ sessionUpdate: 'config_option_update', configOptions: configOptions() });
       }
       if (promptText === 'file activity') update({ sessionUpdate: 'tool_call', toolCallId: 'new-write', title: 'Write fixture',
@@ -263,6 +290,60 @@ after(async () => {
 function selected(options) {
   return Object.fromEntries(options.map(option => [option.id, option.currentValue]));
 }
+
+test('DSH sessions isolate Gemini provider settings and expose DSH models and capabilities', { timeout: 5_000 }, async t => {
+  const home = await mkdtemp(join(cwd, 'dsh-home-'));
+  const gemini = join(home, '.gemini');
+  const native = join(gemini, 'antigravity-cli');
+  await mkdir(native, { recursive: true });
+  await mkdir(join(gemini, 'config'));
+  await writeFile(join(gemini, 'config', 'mcp_config.json'), '{}');
+  const nativeSettings = '\uFEFF' + JSON.stringify({ agentMode: 'plan', permissions: { deny: ['run_command'] }, allowNonWorkspaceAccess: false,
+    modelProvider: 'antigravity', model: 'custom-native-model', apiKey: 'native-fixture-key', customModels: [] });
+  await writeFile(join(native, 'settings.json'), nativeSettings);
+  const binding = {
+    model: 'dsh-chat',
+    models: [{ id: 'dsh-chat', name: 'Chat' }, { id: 'dsh-vision', name: 'Vision' }],
+    get imageMimeTypes() { return this.model === 'dsh-vision' ? ['image/png'] : []; },
+    effort: { currentValue: 'low', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+    setModel(value) { this.model = value; },
+    setEffort(value) { this.effort.currentValue = value; },
+  };
+  const updates = [];
+  const env = { HOME: home, DSH_TEST_AGY_DSH: 'supported', GEMINI_API_KEY: 'local-probe-key',
+    GOOGLE_GEMINI_BASE_URL: 'http://127.0.0.1:9', ANTIGRAVITY_APP_DATA_DIR: 'unrelated', AGY_ADC_AUTH: 'true' };
+  const options = { cwd, env, agyDsh: binding, signal: t.signal, emit: (_, params) => updates.push(params) };
+  const session = await engine.start(options);
+  t.after(() => session.close());
+  assert.deepEqual(selected(session.options), { model: 'dsh-chat', reasoning_effort: 'low', mode: 'default' });
+  assert.equal(session.capabilities.image, false);
+  assert.ok((await readdir(gemini)).some(name => name.startsWith('dsh-')));
+  await session.configure('model', 'dsh-vision');
+  await session.configure('reasoning_effort', 'high');
+  await session.configure('mode', 'plan');
+  assert.deepEqual(selected(session.options), { model: 'dsh-vision', reasoning_effort: 'high', mode: 'plan' });
+  assert.deepEqual(session.capabilities.imageMimeTypes, ['image/png']);
+  assert.ok(updates.filter(params => params.update?.configOptions).every(params =>
+    params.update.configOptions.find(option => option.id === 'model')?.options[0]?.value === 'dsh-chat'));
+  assert.equal((await session.prompt('stream')).stopReason, 'end_turn');
+  await session.close();
+  assert.deepEqual(await readdir(gemini), ['antigravity-cli', 'config']);
+  assert.equal(await readFile(join(native, 'settings.json'), 'utf8'), nativeSettings);
+
+  await assert.rejects(engine.start({ ...options, env: { ...env, DSH_TEST_AGY_DSH: 'unsupported' } }),
+    { status: 409, message: /Gemini Developer API/ });
+  assert.deepEqual(await readdir(gemini), ['antigravity-cli', 'config']);
+
+  const fallback = await engine.start({ ...options, env: { ...env, DSH_TEST_AGY_PROFILE: 'dsh-fallback' } });
+  t.after(() => fallback.close());
+  assert.equal((await fallback.prompt('remove the active model')).stopReason, 'end_turn');
+  assert.equal((await fallback.prompt('Use the next available Gemini model')).stopReason, 'end_turn');
+  await fallback.close();
+
+  await assert.rejects(engine.start({ ...options, env: { ...env, DSH_TEST_AGY_PROFILE: 'dsh-no-model' } }),
+    { status: 409, message: /did not report.*Gemini Developer API model/ });
+  assert.deepEqual(await readdir(gemini), ['antigravity-cli', 'config']);
+});
 
 test('new sessions use Flash Low and publish dependent options in configuration order', { timeout: 5_000 }, async t => {
   const updates = [];

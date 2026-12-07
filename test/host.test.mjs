@@ -41,6 +41,9 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
   `)
   await copyFile(new URL('../server/account-usage-cache.mjs',import.meta.url),join(dir,'server','account-usage-cache.mjs'))
   await copyFile(new URL('../server/terminal-retention.mjs',import.meta.url),join(dir,'server','terminal-retention.mjs'))
+  for (const name of ['dsh-gateway', 'dsh-native-route', 'dsh-explicit-routes', 'dsh-protocol-discovery', 'agy-title-route', 'codex-dsh-responses', 'agy-dsh-gemini', 'claude-dsh-messages']) {
+    await copyFile(new URL(`../server/${name}.mjs`, import.meta.url), join(dir, 'server', `${name}.mjs`))
+  }
   await mkdir(join(dir, 'engines'))
   await copyFile(new URL('../engines/cli-admin.mjs', import.meta.url), join(dir, 'engines', 'cli-admin.mjs'))
   await copyFile(new URL('../index.mjs',import.meta.url), join(dir,'index.mjs'))

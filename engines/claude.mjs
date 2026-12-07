@@ -338,7 +338,7 @@ async function context(entry) {
 export const engine = {
   id: 'claude',
   label: 'Claude Code',
-  composerVersion: 1,
+  composerVersion: 2,
   meta: { accentColor: '#d88167' },
   readableRoots: ({ home = homedir(), cwd, env } = {}) => {
     const base = cwd || home

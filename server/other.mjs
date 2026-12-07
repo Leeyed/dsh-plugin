@@ -46,6 +46,8 @@ const claudeModes = [
   { value: 'auto', name: 'Auto', description: 'Let Claude review tool permissions automatically.' },
 ]
 const codexArgs = ['app-server', '--stdio']
+const codexDshProvider = 'dsh-direct-chat'
+const codexDshTokenKey = 'DSH_CODEX_API_KEY'
 const codexImageTypes = Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const ALLOW = 'allow-once'
 const REJECT = 'reject-once'
@@ -96,6 +98,10 @@ function codexRequestError(method, { message } = {}) {
   }
   if (!['thread/resume', 'thread/read'].includes(method) || typeof message !== 'string') return
   const reasons = [
+    [/this chat uses model provider .+ which is no longer configured/i,
+      'codex_provider_missing', 409, 'The model provider used by this native thread is not configured.'],
+    [/cannot change this thread.s model provider .* on resume/i,
+      'codex_provider_locked', 409, 'Codex requires a new native thread to continue with this model provider.'],
     [/already has an active writer|already has a live local writer|is closing; retry thread\/resume/i,
       'codex_session_in_use', 409, 'This Codex conversation is open in another process. Close it there, then try again.'],
     [/\bis archived\b|\bunarchive it first\b/i,
@@ -226,6 +232,16 @@ async function initializeCodex(wire, experimentalApi = false) {
   wire.send({ method: 'initialized' })
 }
 
+function codexDshArgs(env) {
+  const url = URL.parse(env?.OPENAI_BASE_URL)
+  if (url?.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port ||
+      url.username || url.password || url.search || url.hash || !env[codexDshTokenKey]) {
+    throw new Error('Codex DSH bridge configuration is unavailable')
+  }
+  return ['-c', `model_provider="${codexDshProvider}"`, '-c',
+    `model_providers.${codexDshProvider}={name="DSH",base_url=${JSON.stringify(url.href)},wire_api="responses",env_key="${codexDshTokenKey}",requires_openai_auth=false}`]
+}
+
 async function withCodexServer({ cwd, signal, env, extraArgs = [], waitForExit = true }, use) {
   signal?.throwIfAborted()
   const wire = connect('codex', [...extraArgs,...codexArgs], { cwd, env: env ? {...process.env,...env} : process.env }, () => {}, () => {})
@@ -337,12 +353,14 @@ function codexPermissionMode({ sandbox, approvalPolicy, approvalsReviewer, activ
   return { value: 'custom', name, description: 'Use the active Codex sandbox and approval policy.' }
 }
 
-function codexOptions(catalog, model, effort, mode) {
+function codexOptions(catalog, model, effort, mode, codexDsh) {
   if (!model) return []
-  const efforts = catalog.get(model)?.efforts ?? []
+  const dshEffort = codexDsh?.effort
+  const efforts = codexDsh ? dshEffort?.options ?? [] : catalog.get(model)?.efforts ?? []
+  const models = codexDsh ? codexDsh.models.map(({id,name,routeMode}) => ({value:id,name,...(routeMode ? {routeMode} : {})})) : [...catalog.values()].map(entry => entry.choice)
   const choices = codexModes.includes(mode) ? codexModes : [mode, ...codexModes]
-  return [select(MODELS, 'Model', 'model', model, [...catalog.values()].map(entry => entry.choice)),
-    ...efforts.length ? [select(EFFORT, 'Reasoning effort', 'thought_level', effort, efforts)] : [],
+  return [select(MODELS, 'Model', 'model', model, models),
+    ...efforts.length ? [select(EFFORT, 'Reasoning effort', 'thought_level', codexDsh ? dshEffort.currentValue : effort, efforts)] : [],
     select(MODE, 'Permission', 'mode', mode.value, choices.map(({ value, name, description }) => ({ value, name, description }))),
   ]
 }
@@ -351,8 +369,8 @@ function codexCapabilities(catalog, model, goals) {
   return { steer: true, ...catalog.get(model)?.image ? { image: true, imageMimeTypes: codexImageTypes } : {}, ...goals ? { goal: true } : {} }
 }
 
-function codexCommandList(skills, goals) {
-  return [...codexCommands.filter(command => command.name !== 'goal' || goals),
+function codexCommandList(skills, goals, allowCompact = true) {
+  return [...codexCommands.filter(command => (command.name !== 'goal' || goals) && (command.name !== 'compact' || allowCompact)),
     ...[...skills.values()].map(({ name, description }) => ({ name, description })),
   ]
 }
@@ -459,7 +477,7 @@ function elicitationPrompt(emit) {
   }
 }
 
-function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingAccount, update, publish, approvals, elicitations, getTurn, emit }) {
+function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, codexDsh, switchingAccount, update, publish, approvals, elicitations, getTurn, emit }) {
   let catalog = new Map()
   const subagents = new Map()
   const runningCommands = new Map()
@@ -479,14 +497,16 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
   let tokenTotals = resumeId || forkFrom ? undefined : { counts: { ...tokenCounts(0, 0, 0, 0), reasoningTokens: 0 }, totalTokens: 0 }
 
   const effortOptions = () => catalog.get(model)?.efforts ?? []
-  const options = () => codexOptions(catalog, model, effort, mode)
+  const options = () => codexOptions(catalog, codexDsh?.model ?? model, effort, mode, codexDsh)
+  const allowsCompact = () => !codexDsh || codexDsh.routeMode !== 'converted'
+  const publishCommands = () => publish({ sessionUpdate: 'available_commands_update', availableCommands: codexCommandList(skills, goals, allowsCompact()) })
 
   async function refreshSkills() {
     const revision = ++skillsRevision
     const next = await readCodexSkills(wire, skillsCwd)
     if (revision !== skillsRevision) return
     skills = next
-    publish({ sessionUpdate: 'available_commands_update', availableCommands: codexCommandList(skills, goals) })
+    publishCommands()
   }
 
   async function listMcp() {
@@ -952,7 +972,14 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
   return {
     onMessage,
     options,
+    refreshCommands: publishCommands,
     get capabilities() {
+      if (codexDsh) {
+        const imageMimeTypes = codexImageTypes.filter(type => codexDsh.imageMimeTypes.includes(type))
+        return { steer:true, image:imageMimeTypes.length > 0, ...(imageMimeTypes.length ? {imageMimeTypes} : {}),
+          ...(goals ? {goal:true} : {}),
+          ...(!allowsCompact() ? { commandDialogs: ['review'] } : {}) }
+      }
       return codexCapabilities(catalog, model, goals)
     },
     get modelProvider() { return activeProvider },
@@ -968,11 +995,12 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
         ...sourceId ? { threadId: sourceId } : {},
         ...forkFrom ? { ephemeral: false } : {},
         ...modelProvider ? {modelProvider} : {},
+        ...codexDsh ? {model:codexDsh.model} : {},
       })
       threadId = thread?.thread?.id
-      model = thread?.model
+      model = codexDsh?.model ?? thread?.model
       activeProvider = thread?.modelProvider
-      if (!threadId || !model) throw new Error('Codex returned an invalid session')
+      if (!threadId || !thread?.model || !model) throw new Error('Codex returned an invalid session')
       if (modelProvider && activeProvider!==modelProvider) throw new Error('Codex did not select the configured model provider')
       if (forkFrom && (threadId === forkFrom || thread.thread.ephemeral === true)) {
         throw new Error('Codex did not return a durable fork')
@@ -980,19 +1008,21 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
       defaultMode = codexPermissionMode({ ...thread, collaborationMode: undefined })
       mode = thread.collaborationMode?.mode === 'plan' ? codexPermissionMode(thread) : defaultMode
       skillsCwd = thread.thread.cwd ?? cwd
-      catalog = await readCodexModels(wire, thread.modelProvider)
-      const useCatalog = switchingAccount || (resumeId && activeProvider === 'openai' && catalog.size > 0)
-      if (!catalog.has(model)) {
-        if (useCatalog) {
-          model = defaultCodexModel(catalog)
-          if (!model) throw Object.assign(new Error('Codex did not report any available models for this account'), { status: 409 })
-        } else catalog.set(model, { choice: { value: model, name: model } })
-      }
-      const defaultEffort = catalog.get(model).defaultEffort ?? effortOptions()[0]?.value
-      effort = thread.reasoningEffort ?? defaultEffort
-      if (effort && !effortOptions().some(choice => choice.value === effort)) {
-        if (useCatalog) effort = defaultEffort
-        else catalog.get(model).efforts = [...effortOptions(), effortChoice(effort)]
+      if (!codexDsh) {
+        catalog = await readCodexModels(wire, thread.modelProvider)
+        const useCatalog = switchingAccount || (resumeId && activeProvider === 'openai' && catalog.size > 0)
+        if (!catalog.has(model)) {
+          if (useCatalog) {
+            model = defaultCodexModel(catalog)
+            if (!model) throw Object.assign(new Error('Codex did not report any available models for this account'), { status: 409 })
+          } else catalog.set(model, { choice: { value: model, name: model } })
+        }
+        const defaultEffort = catalog.get(model).defaultEffort ?? effortOptions()[0]?.value
+        effort = thread.reasoningEffort ?? defaultEffort
+        if (effort && !effortOptions().some(choice => choice.value === effort)) {
+          if (useCatalog) effort = defaultEffort
+          else catalog.get(model).efforts = [...effortOptions(), effortChoice(effort)]
+        }
       }
       goals = await readCodexGoals(wire, threadId)
       await refreshSkills()
@@ -1000,8 +1030,10 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
     },
     async configure(id, value) {
       if (id === MODELS) {
+        if (codexDsh) await codexDsh.setModel(value)
         model = value
-        if (!effortOptions().some(choice => choice.value === effort)) {
+        if (codexDsh) publishCommands()
+        if (!codexDsh && !effortOptions().some(choice => choice.value === effort)) {
           effort = catalog.get(model).defaultEffort ?? effortOptions()[0]?.value
         }
       } else if (id === MODE) {
@@ -1009,6 +1041,8 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
         const choice = codexModes.find(choice => choice.value === value)
         if (!choice) throw new Error('Invalid Codex permission mode')
         await applyModeChoice(choice)
+      } else if (codexDsh) {
+        codexDsh.setEffort(value)
       } else {
         effort = value
       }
@@ -1024,6 +1058,9 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, switchingA
         return
       }
       if (native?.name === 'compact') {
+        if (!allowsCompact()) {
+          throw Object.assign(new Error('Context compaction requires a direct Codex Responses route'), { status: 409 })
+        }
         await wire.request('thread/compact/start', { threadId })
         if (!turn.id && !turn.finished) {
           turn.startTimer = setTimeout(() => {
@@ -1120,15 +1157,15 @@ function redactClaudeError(value) {
     .slice(0, 1500)
 }
 
-function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicitations, getTurn, emit }) {
+function claudeAdapter(wire, { id, cwd, env, claudeModel, claudeDsh, update, publish, approvals, elicitations, getTurn, emit }) {
   const models = new Map()
   const tasks = new Map()
   const taskByTool = new Map()
-  const terminalCommands = new Set()
+  const terminalCommands = new Set(claudeModel ? ['model', 'effort'] : [])
   const reportAgent = agentUpdates(emit, 'Claude agent')
   let retryWatch
   let commands
-  let model = 'default'
+  let model = claudeModel ?? 'default'
   let effort = DEFAULT_EFFORT
   let permissionMode = cliDefaultMode.value
   let mcpServers = []
@@ -1137,14 +1174,19 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
   let contextCache
   let lastRequestContext
   const effortLevels = () => models.get(model)?.efforts ?? []
-  const options = () => [
-    select(MODELS, 'Model', 'model', model, [...models.values()].map(entry => entry.choice)),
-    ...effortLevels().length
-      ? [select(EFFORT, 'Reasoning effort', 'thought_level', effort, [effortChoice(DEFAULT_EFFORT), ...effortLevels().map(value => effortChoice(value))])]
-      : [],
-    select(MODE, 'Permission', 'mode', permissionMode,
-      permissionMode === cliDefaultMode.value ? [cliDefaultMode, ...claudeModes] : claudeModes),
-  ]
+  function options() {
+    const reasoning = claudeDsh ? claudeDsh.effort : effortLevels().length ? {
+      currentValue: effort, options: [effortChoice(DEFAULT_EFFORT), ...effortLevels().map(value => effortChoice(value))],
+    } : undefined
+    const modelChoices = claudeDsh ? claudeDsh.models.map(({ id, name, routeMode }) => ({ value: id, name, ...(routeMode ? {routeMode} : {}) }))
+      : [...models.values()].map(entry => entry.choice)
+    return [
+      select(MODELS, 'Model', 'model', claudeDsh?.model ?? model, modelChoices),
+      ...(reasoning ? [select(EFFORT, 'Reasoning effort', 'thought_level', reasoning.currentValue, reasoning.options)] : []),
+      select(MODE, 'Permission', 'mode', permissionMode,
+        permissionMode === cliDefaultMode.value ? [cliDefaultMode, ...claudeModes] : claudeModes),
+    ]
+  }
 
   function nativePermissionMode(value) {
     const mode = value === 'default' ? 'manual' : value
@@ -1593,26 +1635,30 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
       return mcpServers.map(s => `- **${s.name || 'server'}**: ${s.status || 'unknown'}`).join('\n')
     },
     get capabilities() {
-      return { steer: true, image: true, imageMimeTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] }
+      const imageMimeTypes = claudeDsh ? claudeDsh.imageMimeTypes : claudeModel ? [] : ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+      return { steer: true, image: imageMimeTypes.length > 0, ...(imageMimeTypes.length ? { imageMimeTypes } : {}) }
     },
     async start() {
       const response = await wire.request('initialize')
       permissionMode = nativePermissionMode(response?.current_permission_mode) ?? permissionMode
       enableSummary(response?.claude_code_version)
       publishCommands(response?.commands)
-      for (const entry of response?.models ?? []) {
-        if (typeof entry.value !== 'string') continue
-        models.set(entry.value, {
-          choice: { value: entry.value, name: entry.displayName ?? entry.value, description: entry.description },
-          efforts: entry.supportedEffortLevels ?? (entry.supportsEffort ? ['low', 'medium', 'high'] : []),
-        })
+      if (!claudeDsh) {
+        for (const entry of response?.models ?? []) {
+          if (typeof entry.value !== 'string') continue
+          models.set(entry.value, {
+            choice: { value: entry.value, name: entry.displayName ?? entry.value, description: entry.description },
+            efforts: entry.supportedEffortLevels ?? (entry.supportsEffort ? ['low', 'medium', 'high'] : []),
+          })
+        }
+        if (!models.has(model)) models.set(model, { choice: { value: model, name: 'Default' } })
       }
-      if (!models.has(model)) models.set(model, { choice: { value: model, name: 'Default' } })
       return id
     },
     async configure(id, value) {
       if (id === EFFORT) {
-        await setEffort(value)
+        if (claudeDsh) claudeDsh.setEffort(value)
+        else await setEffort(value)
         contextGeneration++
       } else if (id === MODE) {
         if (value === permissionMode) return
@@ -1622,12 +1668,18 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
         if (permissionMode !== value) throw new Error('Claude did not confirm the permission mode')
       } else if (model !== value) {
         contextGeneration++
-        if (effort !== DEFAULT_EFFORT && !models.get(value).efforts?.includes(effort)) await setEffort(DEFAULT_EFFORT)
-        await wire.request('set_model', { model: value })
+        if (claudeDsh) {
+          // The bridge owns the upstream route; Claude's native model catalog can reject dsh IDs.
+          await claudeDsh.setModel(value)
+        } else {
+          if (effort !== DEFAULT_EFFORT && !models.get(value).efforts?.includes(effort)) await setEffort(DEFAULT_EFFORT)
+          await wire.request('set_model', { model: value })
+        }
         model = value
       }
     },
     prompt(text, turn, files = []) {
+      if (claudeModel && /^\s*\/(?:model|effort)(?:\s|$)/i.test(text)) throw new Error('Change dsh models and reasoning effort from the session model menu')
       startRetryWatch(turn)
       try { sendUserFrame(text, files, this.capabilities.imageMimeTypes) }
       catch (error) {
@@ -1636,6 +1688,7 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
       }
     },
     steer(text, turn, files = []) {
+      if (claudeModel && /^\s*\/(?:model|effort)(?:\s|$)/i.test(text)) throw new Error('Change dsh models and reasoning effort from the session model menu')
       if (!turn || turn.finished || turn.interrupted) {
         throw Object.assign(new Error('No active Claude turn can receive steering'), { status: 409 })
       }
@@ -1653,7 +1706,7 @@ function claudeAdapter(wire, { id, cwd, env, update, publish, approvals, elicita
   }
 }
 
-export async function startOther({ engine, cwd, env: customEnv, extraArgs, modelProvider, resumeId, forkFrom, claudeFork, switchingAccount, emit, signal }) {
+export async function startOther({ engine, cwd, env: customEnv, extraArgs, modelProvider, codexDsh, claudeModel, claudeDsh, resumeId, forkFrom, claudeFork, switchingAccount, emit, signal }) {
   if (engine !== 'codex' && engine !== 'claude') throw new Error('Unsupported chat engine')
   if (forkFrom !== undefined && (engine !== 'codex' || resumeId || typeof forkFrom !== 'string' || !forkFrom)) {
     throw new Error('Invalid Codex fork request')
@@ -1662,11 +1715,12 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
   signal?.throwIfAborted()
   const claudeId = claudeFork?.sessionId ?? resumeId ?? randomUUID()
   const args = engine === 'codex'
-    ? [...(Array.isArray(extraArgs) ? extraArgs : []), ...codexArgs]
+    ? [...(Array.isArray(extraArgs) ? extraArgs : []), ...(codexDsh ? codexDshArgs(customEnv) : []), ...codexArgs]
     : [
         '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
         '--include-partial-messages', '--permission-prompts', 'host',
         '--permission-prompt-tool', 'stdio',
+        ...(claudeModel ? [`--model=${claudeModel}`] : []),
         ...claudeFork
           ? [`--resume=${claudeFork.sourceId}`, '--fork-session', `--session-id=${claudeId}`, `--resume-session-at=${claudeFork.messageId}`]
           : [resumeId ? `--resume=${claudeId}` : `--session-id=${claudeId}`],
@@ -1687,7 +1741,7 @@ export async function startOther({ engine, cwd, env: customEnv, extraArgs, model
     else active?.result.reject(error)
   })
   const context = {
-    cwd, env, resumeId, forkFrom, modelProvider, switchingAccount, approvals, elicitations, emit, id: claudeId, getTurn: () => active,
+    cwd, env, claudeModel, claudeDsh, codexDsh, resumeId, forkFrom, modelProvider: codexDsh ? codexDshProvider : modelProvider, switchingAccount, approvals, elicitations, emit, id: claudeId, getTurn: () => active,
     publish(update) { emit('update', { update }) },
     update(sessionUpdate, text, fields) {
       if (typeof text === 'string' && text) {

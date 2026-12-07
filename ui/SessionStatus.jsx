@@ -45,15 +45,18 @@ export function SessionStatus({ sessionId, engine, profileId, engineCapabilities
   const account = useAccountReport(sessionId, engine, profileId, open === 'account' || open === 'summary')
   const accountWindows = modelAccountWindows(engine, model, modelName, account.report?.limits)
   const accountRemaining = accountWindows.reduce((min, row) => (min === undefined || row.remaining < min ? row.remaining : min), undefined)
-  const accountReadings = accountWindows.length === 0
-    ? [t('status.account')]
+  const isBalance = account.report?.kind === 'balance'
+  const accountHeading = t(isBalance ? 'status.accountBalance' : 'status.account')
+  const balances = account.report?.balance?.currencies.map(({ total, currency }) => `${total} ${currency}`) ?? []
+  const accountReadings = balances.length > 0 ? balances.slice(0, 2) : accountWindows.length === 0
+    ? [accountHeading]
     : accountWindows.length === 1
       ? [t('status.accountSummary', { value: accountWindows[0].remaining })]
       : accountWindows.slice(0, 2).map(row => row.window ? `${row.window} ${t('status.accountSummary', { value: row.remaining })}` : t('status.accountSummary', { value: row.remaining }))
-  const accountTitle = accountWindows.length === 0
+  const accountTitle = balances.length > 0 ? balances.join(' / ') : accountWindows.length === 0
     ? undefined
     : accountWindows.map(row => [row.pool, row.window, t('status.accountRemaining', { value: row.remaining })].filter(Boolean).join(' · ')).join(' / ')
-  const accountLabel = [t('status.account'), accountTitle].filter(Boolean).join(' · ')
+  const accountLabel = [accountHeading, accountTitle].filter(Boolean).join(' · ')
   const status = sessionStatus(metrics, usage, engine, engineCapabilities)
   const speed = status.tps === undefined ? undefined
     : t('status.tps', { value: status.tps >= 10 ? Math.round(status.tps) : Math.round(status.tps * 10) / 10 })
@@ -115,12 +118,13 @@ export function SessionStatus({ sessionId, engine, profileId, engineCapabilities
     return () => mobile.removeEventListener('change', resized)
   }, [open])
 
-  if (!hasActivity && !showUsage && !showContext && !sessionId) return null
+  const showAccount = Boolean(sessionId) && account.report?.reason !== 'noSubscriptionQuota'
+  if (!hasActivity && !showUsage && !showContext && !showAccount) return null
   const select = key => ({
     open: open === key,
     onOpenChange: value => setOpen(current => value ? key : current === key ? null : current),
   })
-  const summary = [speed, accountRemaining === undefined ? undefined : t('status.accountRemaining', { value: accountRemaining })].filter(Boolean)
+  const summary = [speed, balances[0] ?? (accountRemaining === undefined ? undefined : t('status.accountRemaining', { value: accountRemaining }))].filter(Boolean)
   return <>
     <button type="button" className="dchat-mobile-stat-summary" aria-haspopup="dialog" aria-expanded={open === 'summary'}
       onClick={() => setOpen('summary')}>
@@ -136,7 +140,7 @@ export function SessionStatus({ sessionId, engine, profileId, engineCapabilities
           {totalRows.length > 0 && <><h4>{t('status.cumulativeUsage')}</h4><StatDetails rows={totalRows} t={t} /></>}
         </section>}
         {showContext && <section><h3>{t('status.context')}</h3><ContextDetails context={status.context} report={contextReport} t={t} /></section>}
-        {sessionId && <section><h3>{t('status.account')}</h3><AccountReport account={account} t={t} /></section>}
+        {showAccount && <section><h3>{accountHeading}</h3><AccountReport account={account} t={t} /></section>}
       </div>
     </Modal>
     <div className="dchat-session-status" role="group" aria-label={t('status.title')}>
@@ -144,7 +148,7 @@ export function SessionStatus({ sessionId, engine, profileId, engineCapabilities
         heading={t('status.time')} titleValue={counts} t={t} {...select('activity')}>
         {activityDialog && <StatDetails rows={timeRows} t={t} />}
       </StatusPill>}
-      {nativeUsage ? <span className="dchat-native-usage" data-composer-stat="usage" onClickCapture={() => setOpen(null)}>
+      {nativeUsage ? <span className="dchat-native-usage" data-dchat-stat="usage" onClickCapture={() => setOpen(null)}>
         <TurnUsagePanel usage={nativeUsage} t={(key, params) => turnUsageTranslate(t, cacheSummary, key, params)} />
       </span> : showUsage && <StatusPill stat="usage" icon={<IconDatabaseOutlineRegular />} readings={usageReadings}
         heading={t('status.usage')} titleValue={status.total === undefined ? undefined : exact(status.total, t)} t={t} {...select('usage')}>
@@ -157,9 +161,9 @@ export function SessionStatus({ sessionId, engine, profileId, engineCapabilities
         </>}
       </StatusPill>}
       {showContext && <ContextPill context={status.context} report={contextReport} {...select('context')} t={t} />}
-      {sessionId && <StatusPill stat="account" icon={<IconGaugeOutlineRegular />}
+      {showAccount && <StatusPill stat="account" icon={<IconGaugeOutlineRegular />}
         readings={accountReadings}
-        fullLabel={accountLabel} heading={t('status.account')} t={t} {...select('account')}>
+        fullLabel={accountLabel} heading={accountHeading} t={t} {...select('account')}>
         <AccountReport account={account} t={t} />
       </StatusPill>}
     </div>
@@ -340,7 +344,7 @@ function StatusPill({ stat, icon, readings, fullLabel, heading, titleValue, chil
   const content = <>{icon}<span className={pillStyles.label}>
     {segments[0]}{segments[1] && <><span className={pillStyles.sep} aria-hidden="true">·</span>{segments[1]}</>}
   </span></>
-  return <span className={`${pillStyles.anchor} dchat-stat-anchor`} data-composer-stat={stat} {...hover}>
+  return <span className={`${pillStyles.anchor} dchat-stat-anchor`} data-dchat-stat={stat} {...hover}>
     <Tooltip label={label} side="top" delayMs={200} portal onlyWhenClipped={!hoverable} openOnClick={!hasDialog} disabled={expanded}>
       {hasDialog ? <button className={`${pillStyles.pill} dchat-stat-pill`} type="button" ref={trigger} aria-label={label}
         aria-haspopup="dialog" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
@@ -363,6 +367,9 @@ function StatusPill({ stat, icon, readings, fullLabel, heading, titleValue, chil
 export const sessionStatusCopy = {
   en: {
     'status.account':'Account usage','status.accountLoading':'Loading…','status.accountFailed':'Could not read usage.',
+    'status.accountBalance':'Account balance','status.balanceTotal':'Total balance', 'status.balanceGranted':'Granted credit',
+    'status.balanceToppedUp':'Paid credit', 'status.balanceUnavailable':'No balance reading yet.',
+    'status.balanceFailed':'Could not read the DeepSeek balance.', 'status.balanceApiUnavailable':'DeepSeek reports that API requests are unavailable for this account.',
     'status.noSubscriptionQuota': 'This authentication configuration does not provide a CLI subscription quota.',
     'status.accountUnavailable':'The CLI has no account quota to report for this session.','status.accountRemaining':'{value}% left',
     'status.accountSummary':'{value}%',
@@ -414,11 +421,14 @@ export const sessionStatusCopy = {
   },
   zh: {
     'status.account':'账户用量','status.accountLoading':'读取中…','status.accountFailed':'用量读取失败。',
+    'status.accountBalance':'账户余额','status.balanceTotal':'总余额', 'status.balanceGranted':'赠送余额',
+    'status.balanceToppedUp':'充值余额', 'status.balanceUnavailable':'暂无余额读数。',
+    'status.balanceFailed':'DeepSeek 余额读取失败。', 'status.balanceApiUnavailable':'DeepSeek 报告此账户暂无法发起 API 请求。',
     'status.noSubscriptionQuota': '当前认证配置不提供 CLI 订阅额度。',
     'status.accountUnavailable':'此会话的 CLI 未提供账户额度。','status.accountRemaining':'剩余 {value}%','status.accountReset':'{time} 重置',
     'status.accountSummary':'{value}%',
     'status.accountObserved':'采集于 {time}', 'status.accountRefresh':'刷新', 'status.accountRefreshing':'刷新中…',
-    'status.accountShowingOld':'刷新失败，显示上次采集的用量。',
+    'status.accountShowingOld':'刷新失败，显示上次采集的数据。',
     'status.accountResetInMinutes': '{minutes} 分钟后重置 ({time})',
     'status.accountResetInHours': '{hours} 小时 {minutes} 分后重置 ({time})',
     'status.accountResetInDays': '{days} 天 {hours} 小时后重置 ({time})',

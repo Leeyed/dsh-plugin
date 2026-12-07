@@ -22,6 +22,12 @@ export function hasAccountLimits(report) {
   return report?.status === 'available' && Array.isArray(report.limits) && report.limits.length > 0
 }
 
+export function hasAccountBalance(report) {
+  return report?.kind === 'balance' && report.status === 'available' && typeof report.balance?.available === 'boolean'
+}
+
+const hasAccountReading = report => hasAccountLimits(report) || hasAccountBalance(report)
+
 export function accountObservedAt(report) {
   return Number.isSafeInteger(report?.observedAt) && report.observedAt > 0 && report.observedAt <= 8.64e15
     ? report.observedAt : undefined
@@ -38,7 +44,7 @@ export function accountExpiresAt(report) {
 }
 
 export function accountUsageStale(report, now = Date.now()) {
-  return hasAccountLimits(report) && (report.stale === true || now >= accountExpiresAt(report))
+  return hasAccountReading(report) && (report.stale === true || now >= accountExpiresAt(report))
 }
 
 export function createAccountReportStore(load = fetchUsage) {
@@ -76,7 +82,9 @@ export function createAccountReportStore(load = fetchUsage) {
         const { report: previous, failed } = entry.snapshot
         const newer = (accountObservedAt(response) ?? 0) >= (accountObservedAt(previous) ?? 0)
         const refreshFailed = response?.refreshFailed === true
-        const keepPrevious = response?.reason !== 'noSubscriptionQuota' && hasAccountLimits(previous) && (!hasAccountLimits(response) || !newer)
+        // A balance reported by the host already includes its last good reading, if it has one for the current credential.
+        const keepPrevious = response?.kind !== 'balance' && response?.reason !== 'noSubscriptionQuota' &&
+          hasAccountLimits(previous) && (!hasAccountLimits(response) || !newer)
         entry.pending = null
         publish(entry, {
           report: keepPrevious ? previous : response,
@@ -112,12 +120,12 @@ export function observeAccountUsage(visibility, open, request, getReport) {
       if (current !== generation || visibility.hidden) return
       const report = getReport()
       if (accountUsageStale(report)) void request('revalidate')
-      else if (report?.reason !== 'noSubscriptionQuota' && !hasAccountLimits(report)) initialLoad = setTimeout(() => {
-        if (!visibility.hidden && !hasAccountLimits(getReport())) void request('background')
+      else if (report?.reason !== 'noSubscriptionQuota' && !hasAccountReading(report)) initialLoad = setTimeout(() => {
+        if (!visibility.hidden && !hasAccountReading(getReport())) void request('background')
       }, INITIAL_LOAD_DELAY)
     })
     interval = setInterval(() => {
-      if (!visibility.hidden && getReport()?.reason !== 'noSubscriptionQuota' && (open || hasAccountLimits(getReport()))) void request('refresh')
+      if (!visibility.hidden && getReport()?.reason !== 'noSubscriptionQuota' && (open || hasAccountReading(getReport()))) void request('refresh')
     }, ACCOUNT_REFRESH_MS)
   }
   visibility.addEventListener('visibilitychange', sync)

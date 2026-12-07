@@ -3,7 +3,7 @@
   position: fixed;
   top: var(--dchat-pet-y, 56px);
   right: 16px;
-  z-index: 1200;
+  z-index: 900;
   pointer-events: auto;
   user-select: none;
 }
@@ -220,7 +220,7 @@
 }
 
 .dchat-pet-badge[data-mood='running'] {
-  background: var(--dsw-alias-state-info-primary, #2563eb);
+  background: var(--dsw-alias-state-business-primary, #2563eb);
   color: #fff;
 }
 
@@ -235,7 +235,7 @@
 }
 
 .dchat-pet-badge[data-mood='error'] {
-  background: var(--dsw-alias-state-error, #dc2626);
+  background: var(--dsw-alias-state-error-primary, #dc2626);
   color: #fff;
 }
 
@@ -603,11 +603,11 @@
 }
 
 .dchat-pet-item[data-live-state="error"] {
-  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 80%, transparent);
+  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 80%, transparent);
 }
 
 .dchat-pet-item[data-live-state="error"]::before {
-  background: color-mix(in srgb, var(--dsw-alias-state-error, #dc2626) 10%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 10%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

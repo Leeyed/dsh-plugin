@@ -9,7 +9,7 @@ import { setImmediate } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { nativeId } from '../server/native-history.mjs'
 
-async function fixture(t, profiles) {
+async function fixture(t, profiles, llm) {
   const dir=await mkdtemp(join(tmpdir(),'direct-chat-accounts-'))
   const oldHome=process.env.HOME
   process.env.HOME=join(dir,'native-home')
@@ -34,9 +34,10 @@ async function fixture(t, profiles) {
       import {agyCliAdmin} from ${JSON.stringify(new URL('../engines/cli-admin.mjs',import.meta.url).href)}
       export const starts=[], turns=[], usage=[], closes=[], imports=[], metadata=[], forks=[]
       let failNextStart=false
+      const providers=new Map()
       export function failNext() { failNextStart=true }
       export const engine={id:${JSON.stringify(id)},label:'Fixture',resumeEmpty:${id==='agy'},
-        ...(${id==='agy'} ? {forkCapability:'negotiated',fork({sourceId,...options}) {
+        ...(${id==='agy' || id==='codex'} ? {...(${id==='agy'} ? {forkCapability:'negotiated'} : {}),fork({sourceId,...options}) {
           forks.push({sourceId,env:options.env,historyDirectory:options.historyDirectory,runtimeDirectory:options.runtimeDirectory})
           return engine.start(options)
         }} : {}),
@@ -50,18 +51,33 @@ async function fixture(t, profiles) {
         logoutCli:${id==='agy'} ? agyCliAdmin.logoutCli : undefined,
         configProfiles:${id==='codex'} ? ()=>[{id:'provider:other',name:'Other provider',kind:'config',modelProvider:'other'}] : undefined,
         defaultModelProvider:${id==='codex'} ? ()=>'openai' : undefined,
-        start({env={},resumeId,emit,modelProvider,historyDirectory,runtimeDirectory}) {
+        start({env={},resumeId,emit,modelProvider,codexDsh,claudeDsh,agyDsh,historyDirectory,runtimeDirectory}) {
           const account=env.ACCOUNT || (env.HOME ? 'isolated' : 'default')
           const id=account==='wrong-id' || failNextStart ? randomUUID() : resumeId || randomUUID()
           failNextStart=false
-          const models=account==='two' || account==='isolated' ? ['second','common'] : ['first','common']
+          const selectedProvider=codexDsh ? 'dsh-direct-chat' : modelProvider || 'openai'
+          if (${id==='codex'} && resumeId && providers.has(resumeId) && providers.get(resumeId)!==selectedProvider) {
+            throw Object.assign(new Error('Provider is locked'),{code:'codex_provider_locked'})
+          }
+          providers.set(id,selectedProvider)
+          const dsh=codexDsh ?? claudeDsh ?? agyDsh
+          const models=dsh ? dsh.models.map(item=>item.id) : account==='two' || account==='isolated' ? ['second','common'] : ['first','common']
           let model=models[0]
-          const options=()=>[{id:'model',category:'model',type:'select',currentValue:model,options:models.map(value=>({value,name:value}))}]
+          const options=()=>[
+            {id:'model',category:'model',type:'select',currentValue:dsh?.model ?? model,options:models.map(value=>({value,name:value}))},
+            ...(dsh?.effort ? [{id:'reasoning_effort',...dsh.effort}] : []),
+            ...(agyDsh ? [{id:'dsh_title_model', currentValue:agyDsh.titleModel ? 'model:'+agyDsh.titleModel : 'session',
+              options:['session',...models.map(value=>'model:'+value)].map(value=>({value}))}] : []),
+          ]
           starts.push({env,resumeId,id,...(historyDirectory ? {historyDirectory,runtimeDirectory} : {})})
-          return {id,get options(){return options()},capabilities:${id==='agy'} ? {fork:true} : {},modelProvider:modelProvider || (${id==='codex'} ? 'openai' : undefined),
-            configure(option,value){
-              if (option!=='model' || !models.includes(value)) throw new Error('Unavailable fixture model')
-              model=value
+          return {id,get options(){return options()},capabilities:${id==='agy'} ? {fork:true} : {},modelProvider:codexDsh ? 'dsh-direct-chat' : modelProvider || (${id==='codex'} ? 'openai' : undefined),
+            async configure(option,value){
+              if (option==='reasoning_effort' && dsh) dsh.setEffort(value)
+              else if (option==='dsh_title_model' && agyDsh) agyDsh.setTitleModel(value==='session' ? '' : value.slice(6))
+              else if (option==='model' && models.includes(value)) {
+                if (dsh) await dsh.setModel(value)
+                else model=value
+              } else throw new Error('Unavailable fixture model')
               return options()
             },
             close(){
@@ -90,7 +106,7 @@ async function fixture(t, profiles) {
   let handler
   function mount() {
     dispose?.()
-    apply({effect(fn){dispose=fn()},connection:{admit(){return {peer:{principal:{kind:'owner'}}}}},
+    apply({llm,effect(fn){dispose=fn()},connection:{admit(){return {peer:{principal:{kind:'owner'}}}}},
       webServer:{register(route){handler=route.handler;return ()=>{}}}}, {engines:[],engineModules:modules})
   }
   mount()
@@ -163,9 +179,9 @@ test('session launch and account usage follow the persisted binding through swit
   assert.equal(create.status,201)
   const path='/sessions/'+create.data.id
   const persisted=async()=>JSON.parse(await readFile(join(store,create.data.id+'.json'),'utf8'))
-  assert.deepEqual(create.data.account,{id:'one',label:'one',canSwitch:true,choices:[
-    {id:'default',label:'Default configuration'},{id:'provider:other',label:'Other provider'},
-    {id:'one',label:'one'},{id:'two',label:'two'},{id:'bad',label:'bad'},
+  assert.deepEqual(create.data.account,{id:'one',label:'one',kind:'env',isDefault:true,canSwitch:true,choices:[
+    {id:'default',label:'Default configuration',kind:'default',isDefault:false},{id:'provider:other',label:'Other provider',kind:'config',isDefault:false},
+    {id:'one',label:'one',kind:'env',isDefault:true},{id:'two',label:'two',kind:'env',isDefault:false},{id:'bad',label:'bad',kind:'env',isDefault:false},
   ]})
   assert.deepEqual(engine.starts[0].env,{ACCOUNT:'one',OWN:'first'})
   assert.equal((await persisted()).profileId,'one')
@@ -178,8 +194,7 @@ test('session launch and account usage follow the persisted binding through swit
   assert.equal((await call('POST',path+'/account',{profileId:'two'})).status,409)
   engine.turns[0].resolve({stopReason:'end_turn'})
   await setImmediate()
-  assert.equal((await call('GET',path)).data.account.choices.some(choice=>choice.id==='provider:other'),false)
-  assert.equal((await call('POST',path+'/account',{profileId:'provider:other'})).status,409)
+  assert.equal((await call('GET',path)).data.account.choices.some(choice=>choice.id==='provider:other'),true)
   const switched=await call('POST',path+'/account',{profileId:'two'})
   assert.equal(switched.status,200)
   assert.equal(switched.data.id,create.data.id)
@@ -366,4 +381,149 @@ test('a Claude Code native import uses the native account and persists a compati
   assert.equal(JSON.parse(await readFile(join(store,id+'.json'),'utf8')).profileId,'two')
   mount()
   assert.equal((await call('GET',path)).data.account.id,'two')
+})
+
+test('Codex continues a provider-locked thread in the same Direct Chat session',async t=>{
+  const llm={listProviders:()=>[{id:'team',name:'Team'}],listModels:()=>[{id:'team/fast',name:'Fast'}]}
+  const {call,dir,store,engine}=await fixture(t,{codex:{}},llm)
+  await call('GET','/engines')
+  const created=await call('POST','/sessions',{engine:'codex',cwd:dir})
+  const path='/sessions/'+created.data.id
+  const saved=async()=>JSON.parse(await readFile(join(store,created.data.id+'.json'),'utf8'))
+  const nativeId=(await saved()).remoteId
+  await call('POST',path+'/prompt',{text:'native turn'})
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  await setImmediate()
+  const original=(await call('GET',path)).data
+  assert(original.account.choices.some(item=>item.id==='dsh:team'))
+  const next=await call('POST',path+'/account',{profileId:'dsh:team'})
+  assert.equal(next.status,200,next.data.error)
+  assert.equal(next.data.id,original.id)
+  assert.equal(next.data.account.id,'dsh:team')
+  assert.deepEqual(next.data.messages,original.messages)
+  assert.equal(next.data.options[0].currentValue,'team/fast')
+  const record=await saved()
+  assert.notEqual(record.remoteId,nativeId)
+  assert.deepEqual(record.previousRemoteIds,[nativeId])
+  assert.equal(engine.forks[0].sourceId,nativeId)
+  const back=await call('POST',path+'/account',{profileId:'default'})
+  assert.equal(back.status,200,back.data.error)
+  assert.equal(back.data.id,original.id)
+  assert.deepEqual((await saved()).previousRemoteIds,[nativeId,record.remoteId])
+})
+
+test('DSH defaults and account availability are independent by engine and existing bindings survive disabling', async t => {
+  const llm = { listProviders: () => [{id:'shared',name:'Shared'}], listModels: () => [{id:'first',name:'First'}] }
+  const { call, dir, mount } = await fixture(t, { claude:{}, codex:{}, agy:{} }, llm)
+  const profileId = 'dsh:shared'
+  const create = (engine, profileId) => call('POST','/sessions',{engine,cwd:dir,profileId})
+  const bound = new Map()
+  for (const engine of ['claude','codex','agy']) {
+    const path = `/engines/${engine}/profiles`
+    assert.equal((await call('GET',path)).data.profiles.find(item=>item.id===profileId).disabled,false)
+    const selected = await call('POST',path,{action:'setDefault',profileId})
+    assert.equal(selected.data.profiles.find(item=>item.id===profileId).isDefault,true)
+    const created = await create(engine)
+    assert.equal(created.status,201,created.data.error)
+    assert.equal(created.data.account.id,profileId)
+    assert.equal(created.data.account.isDefault,true)
+    bound.set(engine,`/sessions/${created.data.id}`)
+    const changed = await call('POST',path,{action:'setDisabled',profileId,disabled:true})
+    const disabled = changed.data.profiles.find(item=>item.id===profileId)
+    assert.equal(disabled.disabled,true)
+    assert.equal(disabled.isDefault,false)
+    assert.equal((await create(engine,profileId)).status,400)
+    const next = await create(engine)
+    assert.equal(next.data.account.id,'default')
+    assert.equal(next.data.account.choices.some(item=>item.id===profileId),false)
+    assert.equal((await call('GET',bound.get(engine))).data.account.id,profileId)
+  }
+  mount()
+  for (const [engine,path] of bound) {
+    const restored = (await call('GET',path)).data
+    assert.equal(restored.account.id,profileId)
+    assert.equal((await call('POST',path+'/configure',{id:'model',value:'first'})).status,200)
+    await call('POST',`/engines/${engine}/profiles`,{action:'setDisabled',profileId,disabled:false})
+    assert.equal((await create(engine,profileId)).data.account.id,profileId)
+  }
+})
+
+test('a new DSH draft recalls its account model, effort and AGY title with stale values falling back', async t => {
+  let models = [{id:'first',name:'First'},{id:'second',name:'Second'},{id:'title',name:'Title'}]
+  let efforts = [{id:'auto',name:'Auto'},{id:'high',name:'High'}]
+  let providers = [{id:'shared',name:'Shared'}]
+  const llm = {
+    listProviders: () => providers,
+    listModels: () => models,
+    resolveModelInfo: async () => ({reasoning:{defaultEffort:'auto',efforts}}),
+  }
+  const { call, dir, mount } = await fixture(t, { agy:{}, codex:{} }, llm)
+  const create = (engine = 'agy', profileId) => call('POST','/sessions',{engine,cwd:dir,profileId,draft:true})
+  const selected = await call('POST','/engines/agy/profiles',{action:'setDefault',profileId:'dsh:shared'})
+  assert.equal(selected.status,200)
+  const draft = await create()
+  assert.equal(draft.status,201,draft.data.error)
+  const path = `/sessions/${draft.data.id}/configure`
+  for (const [id,value] of [['model','second'],['reasoning_effort','high'],['dsh_title_model','model:title']]) {
+    const changed = await call('POST',path,{id,value})
+    assert.equal(changed.status,200,changed.data.error)
+  }
+  mount()
+  const value = (result,id) => result.data.options.find(item=>item.id===id)?.currentValue
+  let next = await create()
+  assert.equal(next.status,201,next.data.error)
+  assert.equal(value(next,'model'),'second')
+  assert.equal(value(next,'reasoning_effort'),'high')
+  assert.equal(value(next,'dsh_title_model'),'model:title')
+  assert.equal(value(await create('codex','dsh:shared'),'model'),'first')
+  assert.equal(value(await create('agy','dsh:shared'),'reasoning_effort'),'high')
+  const native = await create('agy','default')
+  const switched = await call('POST',`/sessions/${native.data.id}/account`,{profileId:'dsh:shared'})
+  assert.equal(switched.status,200,switched.data.error)
+  assert.equal(value(switched,'model'),'second')
+  assert.equal(value(switched,'reasoning_effort'),'high')
+  assert.equal(value(switched,'dsh_title_model'),'model:title')
+  efforts = efforts.filter(item=>item.id!=='high')
+  models = models.filter(item=>item.id!=='title')
+  mount()
+  next = await create()
+  assert.equal(value(next,'model'),'second')
+  assert.equal(value(next,'reasoning_effort'),'auto')
+  assert.equal(value(next,'dsh_title_model'),'session')
+  models = models.filter(item=>item.id!=='second')
+  mount()
+  next = await create()
+  assert.equal(value(next,'model'),'first')
+  providers = []
+  mount()
+  assert.equal((await create()).data.account.id,'default')
+  assert.equal((await create('agy','dsh:shared')).status,400)
+})
+
+test('DSH routePolicy updates persist per engine and disabling closes idle DSH adapters', async t => {
+  const llm = { listProviders: () => [{ id: 'relay', name: 'Relay' }], listModels: () => [{ id: 'm1', name: 'M1' }] }
+  const { call, dir, engine } = await fixture(t, { claude: {} }, llm)
+  const profileId = 'dsh:relay'
+  const created = await call('POST', '/sessions', { engine: 'claude', cwd: dir, profileId })
+  assert.equal(created.status, 201, created.data.error)
+  const updated = await call('POST', '/engines/claude/profiles', {
+    action: 'update', profileId, routePolicy: 'direct', baseUrl: 'https://relay.example/anthropic', authStyle: 'bearer',
+  })
+  assert.equal(updated.status, 200, updated.data.error)
+  const row = updated.data.profiles.find(item => item.id === profileId)
+  assert.equal(row.routePolicy, 'direct')
+  assert.equal(row.baseUrl, 'https://relay.example/anthropic')
+  assert.equal(row.authStyle, 'bearer')
+  assert.equal(engine.closes.length, 1)
+  const invalidUrl = await call('POST', '/engines/claude/profiles', {
+    action: 'update', profileId, routePolicy: 'direct', baseUrl: 'http://remote.example/insecure',
+  })
+  assert.equal(invalidUrl.status, 400)
+  const safe = await call('POST', '/engines/claude/profiles', {
+    action: 'update', profileId, routePolicy: 'converted', baseUrl: '',
+  })
+  assert.equal(safe.status, 200)
+  const safeRow = safe.data.profiles.find(item => item.id === profileId)
+  assert.equal(safeRow.routePolicy, 'converted')
+  assert.equal(safeRow.baseUrl, undefined)
 })

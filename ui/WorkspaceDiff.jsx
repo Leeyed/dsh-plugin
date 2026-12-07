@@ -397,30 +397,53 @@ export function WorkspaceDiffPane({
   }, [shown, contextMenus, controller, sessionKey, readSurface, closeTab, t])
 
   const panelRef = useRef(null)
-  const [motion, setMotion] = useState(null)
-  const phase = motion?.key === sessionKey ? motion.phase : null
+  const [openingKey, setOpeningKey] = useState(null)
+  const opening = openingKey === sessionKey
+  const canRender = activeSeat && Boolean(dockLayout)
+  const wasRenderedRef = useRef(false)
   useLayoutEffect(() => {
-    if (!activeSeat || !dockLayout) return
-    if (shown && (phase === null || phase === 'closing')) {
-      setMotion({ key: sessionKey, phase: 'opening' })
-    } else if (!shown && phase && phase !== 'closing') {
-      setMotion({ key: sessionKey, phase: 'closing' })
-    }
-  }, [activeSeat, Boolean(dockLayout), shown, sessionKey, phase])
+    const justMountedOpen = canRender && shown && !wasRenderedRef.current
+    wasRenderedRef.current = canRender
+    if (justMountedOpen) setOpeningKey(sessionKey)
+    else if (!canRender || !shown) setOpeningKey(null)
+  }, [canRender, shown, sessionKey])
 
-  useLayoutEffect(() => {
-    if (!activeSeat || !panelRef.current || !['opening', 'closing'].includes(phase)) return
-    let current = true
-    const slides = panelRef.current.getAnimations({ subtree: true }).filter(a => a.transitionProperty === 'transform')
-    void Promise.allSettled(slides.map(a => a.finished)).then(() => {
-      if (current) setMotion(phase === 'opening' ? { key: sessionKey, phase: 'open' } : null)
-    })
-    return () => { current = false }
-  }, [activeSeat, phase, sessionKey])
   useEffect(() => {
-    if (!shown && (!phase || !activeSeat)) setExpanded(false)
-  }, [shown, phase, activeSeat])
-  if (!activeSeat || !dockLayout || !phase) return null
+    if (!opening) return
+    const node = panelRef.current
+    const settle = () => setOpeningKey(null)
+    const onEnd = event => {
+      if (event.propertyName === 'transform') settle()
+    }
+    node?.addEventListener('transitionend', onEnd)
+    const timer = setTimeout(settle, 450)
+    return () => {
+      node?.removeEventListener('transitionend', onEnd)
+      clearTimeout(timer)
+    }
+  }, [opening])
+
+  useEffect(() => {
+    if (!expanded) return
+    if (!activeSeat || !dockLayout) {
+      setExpanded(false)
+      return
+    }
+    if (shown) return
+    const node = panelRef.current
+    const settle = () => setExpanded(false)
+    const onEnd = event => {
+      if (event.propertyName === 'transform') settle()
+    }
+    node?.addEventListener('transitionend', onEnd)
+    const timer = setTimeout(settle, 450)
+    return () => {
+      node?.removeEventListener('transitionend', onEnd)
+      clearTimeout(timer)
+    }
+  }, [expanded, activeSeat, Boolean(dockLayout), shown])
+
+  if (!canRender) return null
   const close = controller.close
   const detailsFor = tabId => tabDetails[tabId] ?? {}
   const duplicateTab = tabId => {
@@ -517,7 +540,7 @@ export function WorkspaceDiffPane({
   }
 
   return <aside ref={panelRef} id="dchat-workspace-diff" className={panelStyles.panel + ' dchat-diff-pane'}
-    data-sidebar-right-open={shown || undefined} data-sidebar-right-opening={phase === 'opening' || undefined}
+    data-sidebar-right-open={shown || undefined} data-sidebar-right-opening={opening || undefined}
     data-sidebar-right-panel={fullscreen ? 'fullscreen' : 'push'} aria-hidden={!shown || undefined}
     data-fullscreen={fullscreen || undefined} data-fallback={fallback || undefined}
     style={{ width: fullscreen || fallback ? undefined : width, '--dsh-sidebar-width': fullscreen ? '100vw' : fallback ? 'min(480px, 100vw)' : width + 'px' }} aria-labelledby={titleId}
@@ -527,7 +550,7 @@ export function WorkspaceDiffPane({
       close()
     }}>
     <h2 id={titleId} className="dchat-diff-visually-hidden">{t('files.sidebar')}</h2>
-    {terminalError?.sessionKey === sessionKey && <p className="dchat-preview-status" role="alert">
+    {shown && terminalError?.sessionKey === sessionKey && <p className="dchat-preview-status" role="alert">
       {t('guide.terminalFailed', { message: terminalError.message })}
     </p>}
     <div className={panelStyles.panelBody}><DockLayout key={sessionKey} state={dockLayout}
@@ -619,17 +642,45 @@ function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onRep
     return typeof selector === 'function' ? selector(snap) : snap
   }, [model])
 
-  const useTheme = useMemo(() => selector => {
+  const themeCache = useRef(null)
+  const themeSubscribe = useCallback(listener => {
+    if (typeof terminalHost?.subscribeTheme === 'function') return terminalHost.subscribeTheme(listener)
+    if (typeof MutationObserver === 'undefined' || typeof document === 'undefined' || !document.body) return () => {}
+    const observer = new MutationObserver(listener)
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+    return () => observer.disconnect()
+  }, [terminalHost])
+  const readThemeSnapshot = useCallback(() => {
     let hostTheme
     try { hostTheme = terminalHost?.getTheme?.() } catch {}
-    if (hostTheme && hostTheme.fontFamilies && hostTheme.fontSizes) return selector(hostTheme)
-    const dark = typeof document !== 'undefined' && document.body?.hasAttribute('data-ds-dark-theme')
-    return selector({
-      mode: dark ? 'dark' : 'light',
-      fontFamilies: { terminal: hostTheme?.fontFamilies?.terminal ?? '' },
-      fontSizes: { terminal: hostTheme?.fontSizes?.terminal ?? 13 },
-    })
+    const hasBody = typeof document !== 'undefined' && Boolean(document.body)
+    const mode = hasBody ? (document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light') : (hostTheme?.mode ?? 'light')
+    const terminalFont = hostTheme?.fontFamilies?.terminal ?? ''
+    const terminalSize = hostTheme?.fontSizes?.terminal ?? 13
+    const prev = themeCache.current
+    if (hostTheme && hostTheme.fontFamilies && hostTheme.fontSizes) {
+      if (prev && prev === hostTheme && prev.mode === mode) return prev
+      if (hostTheme.mode === mode) {
+        themeCache.current = hostTheme
+        return hostTheme
+      }
+    }
+    if (prev && prev.mode === mode && prev.fontFamilies?.terminal === terminalFont && prev.fontSizes?.terminal === terminalSize) {
+      return prev
+    }
+    const next = {
+      ...(hostTheme || {}),
+      mode,
+      fontFamilies: { ...(hostTheme?.fontFamilies || {}), terminal: terminalFont },
+      fontSizes: { ...(hostTheme?.fontSizes || {}), terminal: terminalSize },
+    }
+    themeCache.current = next
+    return next
   }, [terminalHost])
+  const useTheme = useMemo(() => selector => {
+    const snap = useSyncExternalStore(themeSubscribe, readThemeSnapshot, readThemeSnapshot)
+    return typeof selector === 'function' ? selector(snap) : snap
+  }, [themeSubscribe, readThemeSnapshot])
 
   const terminalT = useMemo(() => (key, params) => {
     switch (key) {

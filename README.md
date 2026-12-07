@@ -16,6 +16,31 @@ A DeepSeek Harness (`dsh`) plugin that connects **Claude Code**, **Codex**, and 
 - **Rich Composer**: `/` slash commands, `@` workspace file & directory mentions with drill-down breadcrumbs, attachments, and queue/steer delivery modes.
 - **Cross-Platform & Responsive**: Supports Linux, macOS, and Windows (CLI wrapper resolution, PATH fallbacks, directory junctions, and Credential Manager OAuth detection), with adaptive layouts for desktop and mobile browsers.
 
+In a new **Claude Code**, **Codex**, or **Antigravity CLI (AGY)** chat, open the connection source menu and choose a **dsh · provider** account. Use the model menu on the right to select a model from that provider. Models with selectable reasoning effort list their levels in the same menu. You can switch models between turns, and the selection stays with the conversation. The selected CLI runs tools and handles approvals. Models that the provider lists as supporting image input can receive pasted or uploaded images and images returned by CLI tools. If the conversation history contains images, select a vision-capable model to continue.
+
+Use **Manage connection sources** to set a default DSH provider for each engine or disable a source. New chats reuse the provider’s saved model, reasoning effort and applicable title model. The gateway prefers the CLI’s native protocol and labels translated requests **Compatibility mode**. Open a user message’s **Request route** details to see the provider, model and any HTTP error. Official DeepSeek API key accounts can show their balance in the usage panel.
+
+A pi-ai account uses protocols declared by its configuration or installed model catalog first. Selecting an eligible API-key account and model checks for other protocol endpoints on the same origin. A verified endpoint enables direct routing. Inconclusive checks use the DSH conversion adapter.
+
+For a provider with a special path, set the SDK base in the Direct Chat plugin’s `nativeEndpoints`. To share a credential with a specific second HTTPS host, set `credentialOrigin` on that entry to the original account’s exact origin, such as `https://gateway.example`. Automatic discovery keeps credentials on the original origin. The gateway appends `/v1/messages` to the Messages base and `/responses` to the Responses base. AGY’s `google-generative-ai` route uses the versioned Gemini SDK base, for example `https://generativelanguage.googleapis.com/v1beta`. Omit `models` to apply the endpoint to all compatible models on that route. When several entries match the same model and protocol, the last match wins. Reload the plugin after editing.
+
+```yaml
+- id: direct-chat
+  name: dsh-direct-chat
+  config:
+    nativeEndpoints:
+      - provider: my-gateway
+        protocol: anthropic-messages
+        baseURL: https://gateway.example/anthropic
+        models: [my-model]
+      - provider: my-gateway
+        protocol: openai-responses
+        baseURL: https://gateway.example/openai/v1
+        models: [my-model]
+```
+
+The AGY model menu can select a separate title model from the same provider. It defaults to the conversation model. Only recognized title requests use this selection. Titles containing images the candidate model cannot accept continue to use the conversation model.
+
 ## Prerequisites
 
 - [DeepSeek Harness (`dsh`)](https://github.com/deepseek-ai/deepseek-harness) installed and available.

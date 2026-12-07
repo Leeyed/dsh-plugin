@@ -52,6 +52,11 @@ test('workspace archive archives idle archivable sessions for the target cwd and
   const alreadyArchived = mkRecord('codex', targetDir, { archived: true })
   const other = mkRecord('codex', otherDir)
   const nativeOnly = mkIndexed(mkRecord('codex', targetDir))
+  const previousThread = randomUUID()
+  const originalThread = randomUUID()
+  const switched = mkRecord('codex', targetDir, {
+    id: nativeId('codex', originalThread), imported: true, previousRemoteIds: [originalThread, previousThread],
+  })
 
   const nativeRows = [
     mkIndexed(s1),
@@ -61,10 +66,14 @@ test('workspace archive archives idle archivable sessions for the target cwd and
     mkIndexed(alreadyArchived, { archived: true }),
     mkIndexed(other),
     nativeOnly,
+    mkIndexed(switched, { title: 'Current thread', nativeTitle: 'Current thread', nativeParent: previousThread,
+      parentId: nativeId('codex', previousThread) }),
+    mkIndexed({ ...switched, remoteId: previousThread }, { archived: false }),
+    mkIndexed({ ...switched, remoteId: originalThread }, { archived: true, nativeTitle: 'Original thread' }),
   ]
 
   await mkdir(join(store, 'workspace-state'), { recursive: true })
-  for (const item of [s1, s2, busy, unsupported, alreadyArchived, other]) {
+  for (const item of [s1, s2, busy, unsupported, alreadyArchived, other, switched]) {
     await writeFile(join(store, item.id + '.json'), JSON.stringify(item))
   }
   await mkdir(join(temp, 'engines'))
@@ -72,6 +81,7 @@ test('workspace archive archives idle archivable sessions for the target cwd and
   await Promise.all([
     'index.mjs', 'engines/cli-admin.mjs',
     'server/agy-session-history.mjs', 'server/account-usage-cache.mjs', 'server/tool-activity.mjs', 'server/terminal-retention.mjs',
+    'server/dsh-gateway.mjs', 'server/dsh-native-route.mjs', 'server/dsh-explicit-routes.mjs', 'server/dsh-protocol-discovery.mjs', 'server/agy-title-route.mjs','server/codex-dsh-responses.mjs','server/agy-dsh-gemini.mjs', 'server/claude-dsh-messages.mjs',
     'server/workspace-file.mjs', 'server/workspace-worktree.mjs', 'server/native-merge.mjs', 'server/workspace-diff.mjs', 'server/codex-commands.mjs',
   ].map(name => copyFile(new URL('../' + name, import.meta.url), join(temp, name))))
 
@@ -129,14 +139,22 @@ test('workspace archive archives idle archivable sessions for the target cwd and
   assert.equal((await call('POST', '/workspaces/archive', { cwd: targetDir }, false)).status, 401)
   assert.equal((await call('POST', '/workspaces/archive', { cwd: 123 })).status, 400)
 
+  const before = (await call('GET', '/sessions')).data.sessions
+  assert.equal(before.find(row => row.id === switched.id)?.title, 'Current thread')
+  assert.equal(before.find(row => row.id === switched.id)?.archived, false)
+  assert.equal(before.some(row => row.id === nativeId('codex', previousThread)), false)
+  assert.equal(before.some(row => row.id === nativeId('codex', switched.remoteId)), false)
+
   assert.equal((await call('POST', `/sessions/${busy.id}/prompt`, { text: 'running' })).status, 202)
   const result = await call('POST', '/workspaces/archive', { cwd: targetDir })
   assert.equal(result.status, 200)
-  assert.deepEqual(new Set(result.data.archivedIds), new Set([s1.id, s2.id, nativeOnly.id]))
+  assert.deepEqual(new Set(result.data.archivedIds), new Set([s1.id, s2.id, nativeOnly.id, switched.id]))
   assert.equal(result.data.skippedActive, 1)
   assert.equal(result.data.skippedUnsupported, 1)
   assert.deepEqual(historyMod.refreshCalls, ['codex'])
-  assert.equal(registry.archivedCalls.length, 3)
+  assert.equal(registry.archivedCalls.length, 4)
+  assert.ok(registry.archivedCalls.some(call => call.remoteId === switched.remoteId))
+  assert.ok(!registry.archivedCalls.some(call => [originalThread, previousThread].includes(call.remoteId)))
 
   const rows = (await call('GET', '/sessions')).data.sessions
   assert.equal(rows.find(r => r.id === s1.id).archived, true)
@@ -145,6 +163,12 @@ test('workspace archive archives idle archivable sessions for the target cwd and
   assert.equal(rows.find(r => r.id === busy.id).archived, false)
   assert.equal(rows.find(r => r.id === unsupported.id).archived, false)
   assert.equal(rows.find(r => r.id === other.id).archived, false)
+  assert.equal(rows.find(r => r.id === switched.id).archived, true)
+
+  const restore = await call('POST', `/sessions/${nativeId('codex', previousThread)}/archive`, { archived: false })
+  assert.equal(restore.status, 200)
+  assert.deepEqual(restore.data, { id: switched.id, archived: false })
+  assert.deepEqual(registry.archivedCalls.at(-1), { remoteId: switched.remoteId, archived: false })
 
   registry.settleTurn({ stopReason: 'cancelled' })
   await new Promise(resolve => setImmediate(resolve))

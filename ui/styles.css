@@ -29,7 +29,7 @@
   padding: 8px var(--dchat-padding);
   padding-inline-start: max(var(--dchat-padding), var(--dsh-frame-leading-clearance, 0px));
   padding-inline-end: max(var(--dchat-padding), var(--dsh-frame-trailing-clearance, 0px));
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 html[data-platform='darwin'] .dchat > header[data-window-drag] {
@@ -89,7 +89,7 @@ html [data-sidebar-drawer] .dchat-title {
   gap: 12px;
 }
 
-.dchat-title h1 {
+.dchat-title-text {
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
@@ -401,7 +401,7 @@ html [data-sidebar-drawer] .dchat-title {
 .dchat-transcript-content {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--dsh-chat-flow-gap, 20px);
   padding-block: 24px;
 }
 
@@ -481,7 +481,7 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 .dchat-flow { min-width: 0; }
-.dchat-flow-command { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--dsw-font-mono, monospace); }
+.dchat-flow-command { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--ds-font-family-code, monospace); }
 
 .dchat-flow .dchat-flow-terminal {
   --dsl-terminal-font: var(--dsw-font-markdown-code-block-small);
@@ -1104,6 +1104,105 @@ html [data-sidebar-drawer] .dchat-title {
   }
 }
 
+.dchat-route-note {
+  margin: 4px 4px 2px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.dchat-route-mode,
+.dchat-route-tag {
+  flex: none;
+}
+
+.dchat-model-trigger .dchat-route-mode {
+  padding-inline: 6px;
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.dchat-menu-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.dchat-menu-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dchat-message-route {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.dchat-message-route summary {
+  list-style: none;
+  cursor: pointer;
+  border-radius: 999px;
+}
+
+.dchat-message-route summary::-webkit-details-marker {
+  display: none;
+}
+
+.dchat-message-route summary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+.dchat-message-route-tag {
+  gap: 3px;
+}
+
+.dchat-message-route-chevron {
+  flex: none;
+  transition: transform 120ms ease;
+}
+
+.dchat-message-route[open] .dchat-message-route-chevron {
+  transform: rotate(90deg);
+}
+
+.dchat-message-route-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  line-height: 16px;
+  text-align: start;
+}
+
+.dchat-message-route-item {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dchat-message-route-chevron {
+    transition: none;
+  }
+}
+
 .dchat-model-option:disabled {
   color: var(--dsw-alias-label-dimmed);
   cursor: default;
@@ -1215,7 +1314,7 @@ html [data-sidebar-drawer] .dchat-title {
   border: none;
   border-radius: 50%;
   background: var(--dsw-alias-button-info-fill);
-  color: var(--dsw-alias-label-on-color);
+  color: #fff;
   cursor: pointer;
 }
 
@@ -1288,7 +1387,7 @@ html [data-sidebar-drawer] .dchat-title {
   padding: 10px 12px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-card-fill, var(--dsw-specific-input-major));
+  background: var(--dsw-specific-input-major);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
 }
@@ -1622,7 +1721,7 @@ html [data-sidebar-drawer] .dchat-title {
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
-  border-radius: var(--dsw-radius-full, 999px);
+  border-radius: 999px;
   background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent);
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
@@ -1844,7 +1943,7 @@ html [data-sidebar-drawer] .dchat-title {
 .dchat-error {
   max-height: 90px;
   overflow: auto;
-  color: var(--dsw-alias-state-error, #bf3232);
+  color: var(--dsw-alias-state-error-primary, #bf3232);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -1986,7 +2085,8 @@ html [data-sidebar-drawer] .dchat-title {
   }
 
   .dchat-model-name,
-  .dchat-model-effort {
+  .dchat-model-effort,
+  .dchat-model-trigger .dchat-route-mode {
     display: none;
   }
 }
@@ -2024,8 +2124,10 @@ html [data-sidebar-drawer] .dchat-title {
 .dchat-composer > .dchat-staged-commands { margin-inline: 8px; }
 
 .dchat-shell {
-  display: flex;
-  flex-direction: row;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 100%;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -2033,37 +2135,56 @@ html [data-sidebar-drawer] .dchat-title {
   overflow: hidden;
 }
 
+.dchat-shell[data-animating-split] {
+  transition: grid-template-columns var(--ds-transition-duration-slow, 0.3s) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
+}
+
 .dchat-shell > .dchat {
-  flex: 1 1 auto;
   min-width: 0;
 }
 
 .dchat-shell[data-dragging-split] {
   user-select: none;
   cursor: col-resize;
+  transition: none;
 }
 
 .dchat-split-handle {
-  flex: 0 0 4px;
-  margin-inline-start: -2px;
-  margin-inline-end: -2px;
-  z-index: 3;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  margin-inline-end: -4px;
+  z-index: 11;
   cursor: col-resize;
+  touch-action: none;
   background: transparent;
-  transition: background-color 120ms ease;
 }
 
-.dchat-split-handle:hover,
+.dchat-shell[data-animating-split] .dchat-split-handle {
+  transition: right var(--ds-transition-duration-slow, 0.3s) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
+}
+
 .dchat-shell[data-dragging-split] .dchat-split-handle {
-  background: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.35));
+  transition: none;
 }
 
 .dchat-split-rightbar {
-  flex: 0 0 auto;
+  position: relative;
   min-width: 0;
   height: 100%;
-  position: relative;
-  border-inline-start: 1px solid var(--dsw-alias-border-l2);
+  pointer-events: none;
+}
+
+.dchat-split-rightbar[data-open] {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dchat-shell[data-animating-split],
+  .dchat-shell[data-animating-split] .dchat-split-handle {
+    transition: none;
+  }
 }
 
 .dchat-native-hero-dock {
@@ -2081,8 +2202,8 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 .dchat-agy-card {
-  --dchat-agy-card-fill: var(--dsw-static-neutral-50, var(--dsw-alias-bg-module-platform));
-  --dchat-agy-card-hover: var(--dsw-static-neutral-100, var(--dsw-alias-interactive-bg-hover));
+  --dchat-agy-card-fill: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-module-platform));
+  --dchat-agy-card-hover: var(--dsw-alias-interactive-bg-hover);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -2100,11 +2221,6 @@ html [data-sidebar-drawer] .dchat-title {
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms ease;
-}
-
-body[data-ds-dark-theme] .dchat-agy-card {
-  --dchat-agy-card-fill: var(--dsw-static-neutral-850, var(--dsw-alias-bg-module-platform));
-  --dchat-agy-card-hover: var(--dsw-static-neutral-800, var(--dsw-alias-interactive-bg-hover));
 }
 
 .dchat-agy-card:hover {
@@ -2346,6 +2462,17 @@ body[data-bloom-variant] .dchat-input-region[data-composer-seat] {
   isolation: isolate;
 }
 
+body[data-bloom-variant] .dchat-message-route-list {
+  background-color: color-mix(in oklch, var(--dsw-alias-bg-layer-1) var(--bloom-surface-opacity, 78%), transparent);
+  backdrop-filter: var(--bloom-surface-filter);
+}
+
 html[data-eva-magi] .eva-corner-stack[style*="--dchat-eva-offset"] {
   translate: 0 var(--dchat-eva-offset);
+}
+
+html[data-eva-magi] .dchat-model-trigger .dchat-route-mode {
+  border: 0.5px solid color-mix(in srgb, var(--eva-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--eva-accent) 12%, transparent);
+  color: var(--eva-accent);
 }

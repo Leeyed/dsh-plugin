@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {createAccountUsageCache, excludesSubscriptionQuota} from '../server/account-usage-cache.mjs'
+import {createAccountUsageCache, excludesSubscriptionQuota, queryDeepSeekBalance} from '../server/account-usage-cache.mjs'
 
 const report = (usedPercent, observedAt, resetsAt) => ({limits:[{label:'5h',usedPercent,resetsAt}],observedAt})
 test('shares one in-flight refresh, preserves observation time on failure, and can manually retry', async () => {
@@ -61,4 +61,19 @@ test('subscription quota depends on the active auth configuration', () => {
   assert.equal(excludesSubscriptionQuota('claude', undefined, {ANTHROPIC_API_KEY:'fixture'}), true)
   assert.equal(excludesSubscriptionQuota('claude', undefined, {CLAUDE_CODE_USE_VERTEX:'0', CLAUDE_CODE_OAUTH_TOKEN:'fixture'}), false)
   assert.equal(excludesSubscriptionQuota('agy', undefined, {ANTHROPIC_API_KEY:'fixture'}), false)
+})
+
+test('DeepSeek balance preserves the exact currency amounts and API availability', async ({ mock }) => {
+  let reply = { is_available: true, balance_infos: [
+    { currency: 'USD', total_balance: '1234.000001', granted_balance: '0.00', topped_up_balance: '1234.000001' },
+    { currency: 'CNY', total_balance: '-0.01' },
+  ] }
+  mock.method(globalThis, 'fetch', async () => Response.json(reply))
+  assert.deepEqual((await queryDeepSeekBalance('test')).balance, { available: true, currencies: [
+    { currency: 'USD', total: '1234.000001', granted: '0.00', toppedUp: '1234.000001' }, { currency: 'CNY', total: '-0.01' },
+  ] })
+  reply = { is_available: false, balance_infos: [] }
+  assert.deepEqual((await queryDeepSeekBalance('test')).balance, { available: false, currencies: [] })
+  reply = { is_available: true, balance_infos: [{ currency: 'USD', total_balance: 'not a balance' }] }
+  await assert.rejects(queryDeepSeekBalance('test'), /invalid balance/)
 })

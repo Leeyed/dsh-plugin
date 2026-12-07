@@ -18,7 +18,14 @@ const send = msg => writeSync(1, JSON.stringify(msg) + '\\n')
 `
 
 const codex = header + `
-assert.deepEqual(process.argv.slice(2), ['app-server', '--stdio'])
+const dsh = process.env.DSH_TEST_CODEX_DSH === '1'
+const args = process.argv.slice(2)
+assert.deepEqual(args.slice(-2), ['app-server', '--stdio'])
+if (dsh) {
+  assert.deepEqual(args.slice(0, -2), ['-c', 'model_provider="dsh-direct-chat"', '-c',
+    'model_providers.dsh-direct-chat={name="DSH",base_url="http://127.0.0.1:12000/v1",wire_api="responses",env_key="DSH_CODEX_API_KEY",requires_openai_auth=false}'])
+  assert.equal(process.env.DSH_CODEX_API_KEY, 'fixture-gateway-token')
+} else assert.equal(args.length, 2)
 const threadId = 'native-codex-thread'
 const alternateAccount = process.env.DSH_TEST_CODEX_PROFILE === 'limited'
 const nativePermissions = () => existsSync('codex-auto-review')
@@ -103,6 +110,13 @@ lines.on('line', line => {
     assert.equal(params.sandbox, undefined)
     assert.equal(params.approvalPolicy, undefined)
     assert.equal(params.cwd, process.cwd())
+    if (dsh) {
+      const resumed = method === 'thread/resume'
+      assert.equal(params.modelProvider, 'dsh-direct-chat')
+      assert.equal(params.model, resumed ? 'route/vision' : 'route:base')
+      assert.equal(params.threadId, resumed ? threadId : undefined)
+      return respond({ thread:{id:threadId}, model:params.model,modelProvider:params.modelProvider,reasoningEffort:'low', ...nativePermissions() })
+    }
     if (method === 'thread/resume') {
       if (/^[0-9a-f-]{36}$/.test(params.threadId)) {
         return send({ id, error: { code: -32600,
@@ -143,6 +157,7 @@ lines.on('line', line => {
     return respond({})
   }
   if (method === 'model/list') {
+    assert.equal(dsh,false)
     if (alternateAccount) return respond({ data: [{ model: 'limited', isDefault: true,
       supportedReasoningEfforts: [{ reasoningEffort: 'medium' }], defaultReasoningEffort: 'medium' }] })
     const model = params.cursor ? 'smart' : 'fast'
@@ -213,6 +228,14 @@ lines.on('line', line => {
     const text = params.input.find(item => item.type === 'text')?.text ?? ''
     assert.doesNotMatch(text, /^\\/(compact|review|mcp|goal)(?=\\s|$)/)
     const image = { type: 'image', url: 'data:image/png;base64,aW1hZ2U=' }
+    if (dsh) {
+      assert.equal(params.model, text === 'Start on DSH' ? 'route:base' : 'route/vision')
+      assert.equal(params.effort,undefined)
+      if (text === 'Image on DSH') assert.deepEqual(params.input[0],image)
+      note('turn/started', { turn: { id: turnId } })
+      respond({turn:{id:turnId}})
+      return complete('completed')
+    }
     if (text === '$verify test') assert.deepEqual(params.input, [image,
       { type: 'text', text, text_elements: [] },
       { type: 'skill', name: 'verify', path: join(process.cwd(), 'verify/SKILL.md') },
@@ -643,6 +666,46 @@ function collect() {
     text: () => chunks.splice(0).map(chunk => chunk.content.text).join(''),
   }
 }
+
+test('Codex DSH uses the shared provider for new and resumed threads and delegates model settings to its binding', {timeout:5000}, async t => {
+  const env = {DSH_TEST_CODEX_DSH:'1',OPENAI_BASE_URL:'http://127.0.0.1:12000/v1',DSH_CODEX_API_KEY:'fixture-gateway-token'}
+  let model = 'route:base'
+  let effort = 'default'
+  const effortOptions = [{value:'default',name:'Default'},{value:'adaptive',name:'Adaptive'}]
+  const codexDsh = {
+    get model() { return model },
+    models:[{id:'route:base',name:'Base'},{id:'route/vision',name:'Vision'}],
+    get effort() { return {currentValue:effort,options:effortOptions} },
+    get imageMimeTypes() { return model==='route/vision' ? ['image/png'] : [] },
+    async setModel(value) { model = value; effort = 'default' },
+    setEffort(value) { effort = value },
+  }
+  const output = collect()
+  const open = resumeId => startOther({engine:'codex',cwd,env,codexDsh,resumeId,emit:output.emit,signal:t.signal})
+  const session = await open()
+  t.after(() => session.close())
+  assert.equal(session.modelProvider,'dsh-direct-chat')
+  assert.equal(session.capabilities.image,false)
+  assert.deepEqual(session.options.find(option=>option.id==='model').options,[{value:'route:base',name:'Base'},{value:'route/vision',name:'Vision'}])
+  assert.equal((await session.prompt('Start on DSH')).stopReason,'end_turn')
+  const commands = output.events.find(([, data]) => data.update?.sessionUpdate === 'available_commands_update')[1].update.availableCommands
+  assert.ok(commands.some(command => command.name === 'compact'))
+  await assert.rejects(session.prompt('/compact unexpected'), /does not accept arguments/)
+  assert.deepEqual(await session.prompt('/compact'), { stopReason: 'end_turn' })
+  await session.configure('model','route/vision')
+  const options = await session.configure('reasoning_effort','adaptive')
+  assert.equal(effort,'adaptive')
+  assert.equal(options.find(option=>option.id==='reasoning_effort').currentValue,'adaptive')
+  assert.deepEqual(session.capabilities.imageMimeTypes,['image/png'])
+  assert.equal((await session.prompt('Image on DSH',[{type:'image',mimeType:'image/png',data:'aW1hZ2U='}])).stopReason,'end_turn')
+  await session.close()
+  const resumed = await open(session.id)
+  t.after(() => resumed.close())
+  assert.equal(resumed.id,session.id)
+  assert.equal(resumed.modelProvider,session.modelProvider)
+  assert.equal(resumed.options.find(option=>option.id==='reasoning_effort').currentValue,'adaptive')
+  assert.equal((await resumed.prompt('Resume on DSH')).stopReason,'end_turn')
+})
 
 test('Codex archives and restores native history with idempotent retries', { timeout: 7000 }, async t => {
   const directory = join(cwd, 'archive-fixture')

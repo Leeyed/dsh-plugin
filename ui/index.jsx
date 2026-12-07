@@ -22,6 +22,7 @@ import { createEngineCatalog, createDirectStatusStore } from './chat-state.mjs'
 import { createNavigation } from './navigation.mjs'
 import { startDirectFromNative, startNativeFromDirect } from './native-draft.mjs'
 import { SessionPet } from './SessionPet.jsx'
+import { createNativeApprovalBridge } from './attention-sounds.mjs'
 import { createNativeFailures, clearFailuresOnNativeNavigation } from './pet-failures.mjs'
 import petStyles from './session-pet.css'
 import { en, zh } from './copy.mjs'
@@ -128,6 +129,23 @@ export function apply(ctx) {
     getTheme: () => {
       try { return ctx.theme?.getTheme?.() ?? ctx.get?.('theme')?.getTheme?.() } catch { return undefined }
     },
+    subscribeTheme: listener => {
+      const cleanups = []
+      try {
+        const off = ctx.on?.('theme/change', listener)
+        if (typeof off === 'function') cleanups.push(off)
+      } catch {}
+      if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body) {
+        const observer = new MutationObserver(listener)
+        observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+        cleanups.push(() => observer.disconnect())
+      }
+      return () => {
+        for (const stop of cleanups) {
+          try { stop() } catch {}
+        }
+      }
+    },
     getModules: () => {
       try { return ctx.modules?.manifest?.modules ?? ctx.get?.('modules')?.manifest?.modules } catch { return undefined }
     },
@@ -143,6 +161,8 @@ export function apply(ctx) {
   }
   const nativeFailures = createNativeFailures()
   ctx.inject(['remote'], child => {
+    child.remote.$on('llm/adapters-updated', engineSource.invalidate)
+    child.remote.$on('settings/document-updated', engineSource.invalidate)
     child.remote.$on('api-session/error', (id, message) => nativeFailures.fail(id, message))
     child.remote.$on('api-session/status', (id, running) => { if (running) nativeFailures.clear(id) })
     child.remote.$on('api-session/removed', id => nativeFailures.clear(id))
@@ -150,9 +170,27 @@ export function apply(ctx) {
   ctx.inject(['sessions'], child => {
     child.effect(() => clearFailuresOnNativeNavigation(child.sessions.list, ctx.layout.panelInfo, nativeFailures))
   })
+  let nativeApprovalBridgeActive = false
+  ctx.inject(['uiSession'], child => {
+    if (typeof child.uiSession?.registerPendingInteraction !== 'function') return
+    child.effect(() => {
+      const publish = child.uiSession.registerPendingInteraction(() => 0)
+      const bridge = createNativeApprovalBridge(publish)
+      nativeApprovalBridgeActive = true
+      const sync = () => bridge.sync(statusStore.getSnapshot().list)
+      const unsubscribe = statusStore.subscribe(sync)
+      sync()
+      return () => {
+        unsubscribe()
+        bridge.dispose()
+        nativeApprovalBridgeActive = false
+      }
+    }, 'direct-chat: native pending approvals')
+  })
   const sessionPetProps = () => ({
     nativeFailures,
     statusStore,
+    nativeApprovalBridge: () => nativeApprovalBridgeActive,
     nativeSessions: (() => { try { return ctx.get?.('sessions')?.list } catch { return undefined } })(),
     engineSource,
     navigation,

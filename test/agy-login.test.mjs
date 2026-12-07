@@ -17,12 +17,16 @@ test('AGY OAuth resumes one isolated login and keeps only successful accounts', 
   const oldHome = process.env.HOME
   const oldDisplay = process.env.DISPLAY
   const oldWaylandDisplay = process.env.WAYLAND_DISPLAY
+  const oldAgyAppData = process.env.ANTIGRAVITY_APP_DATA_DIR
+  const oldAgyGemini = process.env.ANTIGRAVITY_GEMINI_DIR
   process.env.PATH = `${dir}:${oldPath}`
   process.env.DSH_HOME = dir
   process.env.XDG_CONFIG_HOME = join(dir, 'default-config')
   process.env.HOME = join(dir, 'default-home')
   process.env.DISPLAY = ':0'
   process.env.WAYLAND_DISPLAY = 'wayland-0'
+  delete process.env.ANTIGRAVITY_APP_DATA_DIR
+  delete process.env.ANTIGRAVITY_GEMINI_DIR
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => ({ ok: false })
   let dispose
@@ -40,6 +44,10 @@ test('AGY OAuth resumes one isolated login and keeps only successful accounts', 
     else process.env.DISPLAY = oldDisplay
     if (oldWaylandDisplay === undefined) delete process.env.WAYLAND_DISPLAY
     else process.env.WAYLAND_DISPLAY = oldWaylandDisplay
+    if (oldAgyAppData === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR
+    else process.env.ANTIGRAVITY_APP_DATA_DIR = oldAgyAppData
+    if (oldAgyGemini === undefined) delete process.env.ANTIGRAVITY_GEMINI_DIR
+    else process.env.ANTIGRAVITY_GEMINI_DIR = oldAgyGemini
     await rm(dir, { recursive: true, force: true })
   })
 

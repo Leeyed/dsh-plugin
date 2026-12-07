@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { accountReportKey, ACCOUNT_REFRESH_MS, accountUsageStale, createAccountReportStore, observeAccountUsage } from './account-report.mjs'
+import { accountReportKey, ACCOUNT_REFRESH_MS, accountUsageStale, createAccountReportStore, hasAccountBalance, observeAccountUsage } from './account-report.mjs'
 
 const reading = (usedPercent, observedAt, state = {}) => ({
   status: 'available', limits: [{ label: '5h', usedPercent }], observedAt, ...state,
@@ -39,6 +39,27 @@ test('switching a session account isolates pending usage and passes the expected
   assert.equal(store.getSnapshot(work).report.limits[0].usedPercent, 12)
   assert.equal(store.getSnapshot(personal).report.limits[0].usedPercent, 75)
   assert.equal(accountReportKey('agy', undefined), undefined)
+})
+
+test('official balance preserves zero and clears the old credential reading on a cache miss', async () => {
+  const observedAt = Date.now()
+  const oldBalance = { kind: 'balance', status: 'available', observedAt, limits: [],
+    balance: { available: true, currencies: [{ currency: 'CNY', total: '12.00' }] } }
+  const empty = { kind: 'balance', status: 'unavailable', observedAt: null, limits: [] }
+  const zero = { ...oldBalance, observedAt: observedAt + 1,
+    balance: { available: false, currencies: [{ currency: 'CNY', total: '0.00' }] } }
+  const responses = [oldBalance, empty, zero]
+  const store = createAccountReportStore(() => responses.shift())
+  const key = accountReportKey('agy', 'dsh:deepseek-official')
+  await store.request(key, 'first-session', 'refresh')
+  assert.equal(hasAccountBalance(store.getSnapshot(key).report), true)
+  await store.request(key, 'second-session', 'cached')
+  assert.deepEqual(store.getSnapshot(key).report, empty)
+  await store.request(key, 'second-session', 'refresh')
+  const report = store.getSnapshot(key).report
+  assert.deepEqual(report, zero)
+  assert.equal(hasAccountBalance(report), true)
+  assert.equal(accountUsageStale(report, report.observedAt + ACCOUNT_REFRESH_MS), true)
 })
 
 test('a slow cache read cannot replace a new report and a failed refresh keeps the last observation', async () => {

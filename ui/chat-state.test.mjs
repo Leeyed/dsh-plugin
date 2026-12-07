@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  accountChoiceLabel, composerAccount, applyEvent, attachmentIssue, attachmentKind, buildElicitationContent, canUseNativeQuestionComposer, hasDraggedFiles, configGroups, createEngineCatalog, createSession, deleteSession, elicitationQuestions, engineLabel, fileUriReference, fromNativeQuestionAnswer, inlineFileReference,
-  listEngines, markdownFileReference, nativeApprovalDetail, nativeQuestionsToSchema, normalizeMarkdownFileUrls, previewAttachment, previewFile, projectActivity, pendingSteerText, promptDelivery, resolvePreviewChoice, schemaContentToNativeQuestionAnswer, stageCommand, toNativeQuestionItems,
+  accountChoiceLabel, composerAccount, applyEvent, attachmentIssue, attachmentKind, buildElicitationContent, canUseNativeQuestionComposer, dshDraftSelection, hasDraggedFiles, configGroups, createEngineCatalog, createSession, deleteSession, elicitationQuestions, engineLabel, fileUriReference, fromNativeQuestionAnswer, inlineFileReference,
+  listEngines, markdownFileReference, nativeApprovalDetail, nativeQuestionsToSchema, normalizeMarkdownFileUrls, previewAttachment, previewFile, projectActivity, pendingSteerText, promptDelivery, resolvePreviewChoice, schemaContentToNativeQuestionAnswer, sessionAction, stageCommand, toNativeQuestionItems,
 } from './chat-state.mjs'
 
 const update = (sessionUpdate, fields) => ({ update: { sessionUpdate, ...fields } })
@@ -15,6 +15,16 @@ test('opening a composer prepares an ephemeral session in the picked directory',
   const [url, init] = request.mock.calls[0].arguments
   assert.equal(url, '/api/direct-chat/sessions')
   assert.deepEqual(JSON.parse(init.body), { engine: 'agy', cwd: '/tmp/example', draft: true })
+})
+
+test('opening a Claude DSH composer passes the provider and model independently', async ({ mock }) => {
+  const request = mock.method(globalThis, 'fetch', async () => Response.json({ id: 'draft' }, { status: 201 }))
+  await createSession('claude', '/tmp/example', 'dsh:team', 'team/fast')
+  const [url, init] = request.mock.calls[0].arguments
+  assert.equal(url, '/api/direct-chat/sessions')
+  assert.deepEqual(JSON.parse(init.body), {
+    engine: 'claude', cwd: '/tmp/example', profileId: 'dsh:team', dshModel: 'team/fast', draft: true,
+  })
 })
 
 test('permanent deletion sends the exact session ID for confirmation and returns all removed IDs', async ({ mock }) => {
@@ -73,6 +83,19 @@ test('live metrics and agent lists replace the previous server values', () => {
   assert.deepEqual(applyEvent(withAgents, snapshot({ parentId: 'parent', agents: [] })), {
     parentId: 'parent', agents: [], error: '',
   })
+})
+
+test('live image capabilities update the attachment kind while preserving the transcript', () => {
+  const messages = [{ role:'user',text:'Keep this message' }]
+  const image = { size:10,type:'image/png' }
+  const start = applyEvent(null,snapshot({messages,capabilities:{image:false}}))
+  const capable = applyEvent(start,{type:'capabilities',data:{image:true,imageMimeTypes:['image/png']}})
+  assert.equal(capable.messages,messages)
+  assert.equal(attachmentKind(image,capable.capabilities),'image')
+  const textOnly = applyEvent(capable,{type:'capabilities',data:{image:false}})
+  assert.equal(textOnly.messages,messages)
+  assert.equal(attachmentKind(image,textOnly.capabilities),'file')
+  assert.equal(textOnly.capabilities.imageMimeTypes,undefined)
 })
 
 test('select choices retain provider groups and ungrouped options in their advertised order', () => {
@@ -237,11 +260,86 @@ test('composer identity follows the selected profile while preparing a draft', (
   assert.equal(accountChoiceLabel({ id: 'default', label: 'Default', account: 'Google OAuth' }, 'Default account'), 'Default account')
 })
 
+for (const engine of ['claude','codex','agy']) test(engine+' draft keeps CLI accounts and uses only the selected DSH provider models', () => {
+  const catalog = { id: engine, defaultProfileId: 'default', profiles: [
+    { id: 'default', name: 'Default', kind: 'default' },
+    { id: 'cli', name: 'CLI Account', kind: 'isolated' },
+    { id: 'dsh:team%3Awest', name: 'dsh · West', kind: 'dsh', models: [
+      { id: 'fast', name: 'Fast', routeMode:'direct' }, { id: 'vendor/large:latest', name: 'Large', routeMode:'converted' },
+    ] },
+    { id: 'dsh:east', name: 'dsh · East', kind: 'dsh', models: [{ id: 'east', name: 'East' }] },
+  ] }
+  assert.deepEqual(dshDraftSelection(catalog), { profileId: undefined })
+  assert.deepEqual(dshDraftSelection(catalog, 'cli'), { profileId: 'cli' })
+  const west = dshDraftSelection(catalog, 'dsh:team%3Awest')
+  assert.equal(west.legacyModelId, undefined)
+  assert.equal(west.model.currentValue, 'fast')
+  assert.deepEqual(west.model.options, [{ value: 'fast', name: 'Fast', routeMode:'direct' }, { value: 'vendor/large:latest', name: 'Large', routeMode:'converted' }])
+  const account = composerAccount(undefined, catalog, true, west.profileId)
+  assert.deepEqual(account.choices.map(choice => choice.label), ['Default', 'CLI Account', 'dsh · West', 'dsh · East'])
+  assert.equal(account.routeMode,'mixed')
+  const migrated = dshDraftSelection(catalog, 'dsh:team%3Awest:vendor%2Flarge%3Alatest')
+  assert.equal(migrated.profileId, west.profileId)
+  assert.equal(migrated.legacyModelId, 'vendor/large:latest')
+  assert.equal(migrated.model.currentValue, 'vendor/large:latest')
+  assert.equal(dshDraftSelection(catalog, 'dsh:east').model.currentValue, 'east')
+  assert.equal(dshDraftSelection(catalog, 'dsh:team%3Awest:removed').model.currentValue, 'fast')
+  assert.deepEqual(dshDraftSelection(catalog, 'dsh:removed:fast'), { profileId: undefined })
+})
+
+test('drafts use the remembered model and skip disabled profiles', () => {
+  const catalog = { id: 'agy', defaultProfileId: 'dsh:enabled', profiles: [
+    { id: 'default', name: 'Default', kind: 'default' },
+    { id: 'dsh:disabled', name: 'Disabled', kind: 'dsh', disabled: true, models: [{ id: 'hidden', name: 'Hidden' }] },
+    { id: 'dsh:enabled', name: 'Enabled', kind: 'dsh', defaultModelId: 'large', models: [
+      { id: 'fast', name: 'Fast' }, { id: 'large', name: 'Large' },
+    ] },
+  ] }
+  assert.equal(dshDraftSelection(catalog).model.currentValue, 'large')
+  const selection = dshDraftSelection(catalog, 'dsh:disabled:hidden')
+  assert.equal(selection.profileId, undefined)
+  assert.equal(selection.model.currentValue, 'large')
+  const account = composerAccount(undefined, catalog, true, 'dsh:disabled')
+  assert.equal(account.id, 'dsh:enabled')
+  assert.deepEqual(account.choices.map(({ id, kind, isDefault }) => ({ id, kind, isDefault })), [
+    { id: 'default', kind: 'default', isDefault: false }, { id: 'dsh:enabled', kind: 'dsh', isDefault: true },
+  ])
+  catalog.profiles.at(-1).defaultModelId = 'removed'
+  assert.equal(dshDraftSelection(catalog).model.currentValue, 'fast')
+})
+
+test('configuring an existing draft keeps its account and updates the model and effort together', async ({ mock }) => {
+  const catalog = { id: 'claude', profiles: [{ id: 'dsh:team', name: 'Catalog label', kind: 'dsh' }] }
+  const account = { id: 'dsh:team', label: 'Bound team' }
+  const initial = {
+    id: 'draft', account, messages: [], options: [
+      { id: 'model', category: 'model', currentValue: 'fast' },
+      { id: 'reasoning_effort', category: 'thought_level', currentValue: 'low' },
+      { id: 'mode', category: 'mode', currentValue: 'plan' },
+    ],
+  }
+  const options = initial.options.map(option => ({
+    ...option, currentValue: { model: 'large', thought_level: 'high' }[option.category] ?? option.currentValue,
+  }))
+  const request = mock.method(globalThis, 'fetch', async () => Response.json({ ...initial, options }))
+  const result = await sessionAction(initial.id, 'configure', { id: 'model', value: 'large' })
+  const updated = applyEvent(initial, snapshot(result))
+  const [url, init] = request.mock.calls[0].arguments
+  assert.equal(url, '/api/direct-chat/sessions/draft/configure')
+  assert.deepEqual(JSON.parse(init.body), { id: 'model', value: 'large' })
+  assert.equal(updated.id, initial.id)
+  assert.equal(composerAccount(updated.account, catalog, true, account.id).label, account.label)
+  assert.deepEqual(updated.options.map(option => option.currentValue), ['large', 'high', 'plan'])
+})
+
 test('AGY composer uses the updated session identity when the engine catalog has an older login', () => {
   const profile = { id: 'work', name: 'Work', account: 'old@example.test' }
   const catalog = { id: 'agy', defaultProfileId: 'work', profiles: [profile] }
   const signedOut = { id: 'work', label: 'Work', canSwitch: true, choices: [{ id: 'work', label: 'Work' }] }
-  assert.deepEqual(composerAccount(signedOut, catalog, false), signedOut)
+  const existing = composerAccount(signedOut, catalog, false)
+  assert.equal(existing.label, signedOut.label)
+  assert.equal(existing.account, undefined)
+  assert.equal(existing.choices[0].account, undefined)
   assert.equal(composerAccount(signedOut, catalog, true).account, undefined)
   assert.equal(composerAccount(undefined, catalog, true).account, 'old@example.test')
 })
@@ -481,4 +579,20 @@ test('pending queued follow-up advances as queue items are acknowledged', () => 
   assert.equal(pendingSteerText(echo, session), 'two')
   session.queue.shift()
   assert.equal(pendingSteerText(echo, session), '')
+})
+
+test('provider changes refresh a loaded engine catalog even during its initial request', async () => {
+  const first = Promise.withResolvers()
+  let loads = 0
+  const catalog = createEngineCatalog(() => ++loads === 1 ? first.promise : ['updated provider'])
+  await catalog.invalidate()
+  assert.equal(loads,0)
+  const unsubscribe = catalog.subscribe(()=>{})
+  const changed = catalog.invalidate()
+  const duplicate = catalog.invalidate()
+  first.resolve(['old provider'])
+  await Promise.all([changed, duplicate])
+  assert.equal(loads,2)
+  assert.deepEqual(catalog.getSnapshot().engines,['updated provider'])
+  unsubscribe()
 })

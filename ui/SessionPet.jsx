@@ -97,7 +97,10 @@ function playAlertSound(kind, { force = false } = {}) {
   }
 }
 
-const directAttentionSounds = createAttentionSounds(window)
+let nativeApprovalBridgeCheck = () => false
+const isNativeApprovalClaimed = () => nativeApprovalBridgeCheck()
+  && typeof document !== 'undefined' && document.documentElement.hasAttribute('data-eva-magi')
+const directAttentionSounds = createAttentionSounds(window, { nativeApprovalClaimed: isNativeApprovalClaimed })
 
 const petAlertStore = {
   subscribe: listener => {
@@ -129,7 +132,7 @@ const petAlertStore = {
     }
     if (changed) emitPetAlert()
   },
-  syncTasks: tasks => {
+  syncTasks: (tasks, options) => {
     const currentStates = new Map()
     for (const item of tasks) currentStates.set(item.key, item.state)
     const currentTerminalKeys = new Set(tasks.map(petTerminalKey))
@@ -140,7 +143,7 @@ const petAlertStore = {
         pruned = true
       }
     }
-    const directAlert = directAttentionSounds(tasks)
+    const directAlert = directAttentionSounds(tasks, options)
     if (!hydratedTasks) {
       for (const [k, v] of currentStates) prevTaskStates.set(k, v)
       hydratedTasks = true
@@ -421,11 +424,12 @@ const noopSubscribe = () => () => {}
 const noopSnapshot = () => undefined
 
 export function SessionPet({
-  variant = 'floating', statusStore, nativeFailures = emptyFailures, nativeSessions = emptyNativeStore,
+  variant = 'floating', statusStore, nativeApprovalBridge, nativeFailures = emptyFailures, nativeSessions = emptyNativeStore,
   useSessions = useEmptyNativeSessions, useSessionStatus = useEmptyNativeStatus,
   useWorkspaces = useEmptyWorkspaces, usePanelInfo = useEmptyPanelInfo,
   engineSource, navigation, panelInfo, panelId, openDirect, openNative, t,
 }) {
+  if (typeof nativeApprovalBridge === 'function') nativeApprovalBridgeCheck = nativeApprovalBridge
   const directSnap = useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot)
   const failures = useSyncExternalStore(nativeFailures.subscribe, nativeFailures.getSnapshot)
   const nativeSnap = useSyncExternalStore(nativeSessions.subscribe, nativeSessions.getSnapshot)
@@ -545,8 +549,8 @@ export function SessionPet({
   }, [tasks, seenRevision])
 
   useEffect(() => {
-    petAlertStore.syncTasks(tasks)
-  }, [tasks])
+    petAlertStore.syncTasks(tasks, { completed: directSnap.lastCompleted })
+  }, [tasks, directSnap.lastCompleted])
 
   useEffect(() => {
     if (open) petAlertStore.markTerminalSeen(tasks)
