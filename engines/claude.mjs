@@ -339,6 +339,7 @@ export const engine = {
   id: 'claude',
   label: 'Claude Code',
   composerVersion: 2,
+  localArchive: true,
   meta: { accentColor: '#d88167' },
   readableRoots: ({ home = homedir(), cwd, env } = {}) => {
     const base = cwd || home

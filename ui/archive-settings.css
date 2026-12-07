@@ -29,6 +29,10 @@
   overflow-wrap: anywhere;
 }
 
+.dchat-archive-note {
+  line-height: 1.5;
+}
+
 .dchat-archive-load-error {
   display: flex;
   flex-wrap: wrap;

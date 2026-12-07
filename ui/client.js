@@ -1378,6 +1378,7 @@ var import_jsx_runtime3 = require("react/jsx-runtime");
 var archiveSettingsCopy = {
   en: {
     "archiveSettings.title": "CLI session archive",
+    "archiveSettings.note": "Codex and Antigravity sync with their native CLI archive. Claude Code has no native archive, so archiving only hides those sessions locally in DSH without modifying local Claude CLI history.",
     "archiveSettings.convert": "Archive in CLI",
     "archiveSettings.converted": "Archived {name} in its CLI.",
     "archiveSettings.convertFailed": "Could not archive {name} in its CLI.",
@@ -1390,11 +1391,13 @@ var archiveSettingsCopy = {
     "archiveSettings.restoring": "Restoring\u2026",
     "archiveSettings.restored": "Restored {name}.",
     "archiveSettings.restoreFailed": "Could not restore {name}.",
+    "archiveSettings.local": "DSH local only",
     "archiveSettings.legacy": "Old DSH archive",
     "archiveSettings.unavailable": "Restore unavailable"
   },
   zh: {
     "archiveSettings.title": "CLI \u4F1A\u8BDD\u5F52\u6863",
+    "archiveSettings.note": "Codex \u4E0E Antigravity \u4F1A\u540C\u6B65\u5199\u5165\u5404\u81EA\u7684 CLI \u539F\u751F\u5F52\u6863\uFF1BClaude Code \u4E0D\u652F\u6301\u539F\u751F\u5F52\u6863\uFF0C\u5F52\u6863\u4EC5\u5728 DSH \u672C\u5730\u9690\u85CF\uFF0C\u4E0D\u4F1A\u4FEE\u6539\u672C\u673A Claude CLI \u5386\u53F2\u3002",
     "archiveSettings.convert": "\u8F6C\u4E3A\u539F\u751F\u5F52\u6863",
     "archiveSettings.converted": "\u5DF2\u5C06 {name} \u8F6C\u4E3A\u539F\u751F\u5F52\u6863\u3002",
     "archiveSettings.convertFailed": "\u65E0\u6CD5\u5C06 {name} \u8F6C\u4E3A\u539F\u751F\u5F52\u6863\u3002",
@@ -1407,6 +1410,7 @@ var archiveSettingsCopy = {
     "archiveSettings.restoring": "\u6B63\u5728\u6062\u590D\u2026",
     "archiveSettings.restored": "\u5DF2\u6062\u590D {name}\u3002",
     "archiveSettings.restoreFailed": "\u65E0\u6CD5\u6062\u590D {name}\u3002",
+    "archiveSettings.local": "\u4EC5 DSH \u672C\u5730",
     "archiveSettings.legacy": "\u65E7\u7248 DSH \u5F52\u6863",
     "archiveSettings.unavailable": "\u65E0\u6CD5\u6062\u590D"
   }
@@ -1445,6 +1449,7 @@ function ArchiveSettings({ history, engineSource, t }) {
   }
   return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("section", { className: "dchat-archive-settings", "aria-labelledby": headingId, children: [
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("h2", { ref: heading, id: headingId, tabIndex: -1, children: t("archiveSettings.title") }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "dchat-archive-note", children: t("archiveSettings.note") }),
     error && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "dchat-archive-load-error", children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { role: "alert", children: t("archiveSettings.loadFailed") }),
       /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.Button, { variant: "outline", size: "sm", onClick: () => void history.refresh(), children: t("archiveSettings.retry") })
@@ -1453,13 +1458,14 @@ function ArchiveSettings({ history, engineSource, t }) {
     rows.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("ul", { className: "dchat-archive-rows", children: rows.map((row) => {
       const engine = engineLabel(engines, row.engine);
       const name = row.title || row.id;
-      const canRestore = row.archiveMode === "native" || row.archiveMode === "legacy";
+      const canRestore = row.archiveMode === "native" || row.archiveMode === "local" || row.archiveMode === "legacy";
       return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("li", { className: "dchat-archive-row", children: [
         /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "dchat-archive-detail", children: [
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dchat-archive-title", title: name, children: name }),
           /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "dchat-archive-meta", children: [
             /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dchat-archive-engine", children: engine }),
-            row.archiveMode === "legacy" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: t("archiveSettings.legacy") }),
+            row.archiveMode === "local" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.Tag, { size: "sm", tone: "neutral", children: t("archiveSettings.local") }),
+            row.archiveMode === "legacy" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_dsh_client_ui_primitives3.Tag, { size: "sm", tone: "neutral", children: t("archiveSettings.legacy") }),
             row.cwd && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dchat-archive-path", title: row.cwd, children: row.cwd })
           ] })
         ] }),
@@ -13681,15 +13687,20 @@ var sidebarCopy = {
     "sidebar.unpin": "Unpin session",
     "sidebar.pinned": "Pinned session",
     "sidebar.archive": "Archive",
+    "sidebar.archiveLocal": "Archive (DSH only)",
+    "sidebar.archiveLocalHint": "Hides in DSH only; native CLI history is unchanged.",
     "sidebar.archiveUnavailable": "Native archiving is unavailable for this session.",
     "sidebar.restoreLegacy": "Restore from the old DSH archive",
+    "sidebar.restoreLocal": "Restore from DSH archive",
     "sidebar.restore": "Restore",
     "sidebar.archived": "Conversation archived",
+    "sidebar.archivedLocal": "Archived in DSH only (native CLI history is unchanged)",
     "sidebar.restored": "Conversation restored",
     "sidebar.restoreToOpen": "Restore the conversation to open it.",
     "sidebar.archiveFolder": "Archive all sessions",
     "sidebar.archiveFolderTitle": "Archive all conversations in folder?",
     "sidebar.archiveFolderDescription": "Archive {count} active conversation(s) in \u201C{name}\u201D to hide this folder from the sidebar. You can restore them anytime in Settings.",
+    "sidebar.archiveFolderDescriptionLocal": "Archive {count} active conversation(s) in \u201C{name}\u201D to hide this folder from the sidebar. You can restore them anytime in Settings. CLIs without native archiving (such as Claude Code) are hidden locally in DSH only and leave local CLI history unchanged.",
     "sidebar.confirmArchiveFolder": "Archive all",
     "sidebar.archivingFolder": "Archiving conversations\u2026",
     "sidebar.archivedFolder": "Archived {count} conversation(s)",
@@ -13738,15 +13749,20 @@ var sidebarCopy = {
     "sidebar.unpin": "\u53D6\u6D88\u7F6E\u9876",
     "sidebar.pinned": "\u5DF2\u7F6E\u9876\u4F1A\u8BDD",
     "sidebar.archive": "\u5F52\u6863",
+    "sidebar.archiveLocal": "\u5F52\u6863\uFF08\u4EC5 DSH \u672C\u5730\uFF09",
+    "sidebar.archiveLocalHint": "\u4EC5\u5728 DSH \u4E2D\u9690\u85CF\uFF0C\u4E0D\u5F71\u54CD\u672C\u673A CLI \u5386\u53F2\u3002",
     "sidebar.archiveUnavailable": "\u6B64\u4F1A\u8BDD\u6682\u4E0D\u652F\u6301\u539F\u751F\u5F52\u6863\u3002",
     "sidebar.restoreLegacy": "\u4ECE\u65E7\u7248 DSH \u5F52\u6863\u6062\u590D",
+    "sidebar.restoreLocal": "\u4ECE DSH \u672C\u5730\u5F52\u6863\u6062\u590D",
     "sidebar.restore": "\u6062\u590D",
     "sidebar.archived": "\u5DF2\u5F52\u6863\u4F1A\u8BDD",
+    "sidebar.archivedLocal": "\u5DF2\u5F52\u6863\u4F1A\u8BDD\uFF08\u4EC5 DSH \u672C\u5730\u9690\u85CF\uFF0C\u4E0D\u5F71\u54CD\u672C\u673A CLI \u5386\u53F2\uFF09",
     "sidebar.restored": "\u5DF2\u6062\u590D\u4F1A\u8BDD",
     "sidebar.restoreToOpen": "\u6062\u590D\u4F1A\u8BDD\u540E\u5373\u53EF\u6253\u5F00\u3002",
     "sidebar.archiveFolder": "\u5F52\u6863\u5168\u90E8\u4F1A\u8BDD",
     "sidebar.archiveFolderTitle": "\u5F52\u6863\u76EE\u5F55\u4E2D\u7684\u5168\u90E8\u4F1A\u8BDD\uFF1F",
     "sidebar.archiveFolderDescription": "\u5C06\u5F52\u6863\u300C{name}\u300D\u4E2D\u7684 {count} \u4E2A\u4F1A\u8BDD\u5E76\u4F7F\u5176\u4ECE\u5DE6\u4FA7\u8FB9\u680F\u9690\u85CF\uFF1B\u4E4B\u540E\u53EF\u968F\u65F6\u5728\u300C\u8BBE\u7F6E \u2192 CLI \u4F1A\u8BDD\u5F52\u6863\u300D\u4E2D\u6062\u590D\u3002",
+    "sidebar.archiveFolderDescriptionLocal": "\u5C06\u5F52\u6863\u300C{name}\u300D\u4E2D\u7684 {count} \u4E2A\u4F1A\u8BDD\u5E76\u4F7F\u5176\u4ECE\u5DE6\u4FA7\u8FB9\u680F\u9690\u85CF\uFF1B\u4E4B\u540E\u53EF\u968F\u65F6\u5728\u300C\u8BBE\u7F6E \u2192 CLI \u4F1A\u8BDD\u5F52\u6863\u300D\u4E2D\u6062\u590D\u3002\u5176\u4E2D\u4E0D\u652F\u6301\u539F\u751F\u5F52\u6863\u7684 CLI\uFF08\u5982 Claude Code\uFF09\u4EC5\u5728 DSH \u672C\u5730\u9690\u85CF\uFF0C\u4E0D\u4F1A\u4FEE\u6539\u672C\u673A CLI \u5386\u53F2\u3002",
     "sidebar.confirmArchiveFolder": "\u5168\u90E8\u5F52\u6863",
     "sidebar.archivingFolder": "\u6B63\u5728\u5F52\u6863\u4F1A\u8BDD\u2026",
     "sidebar.archivedFolder": "\u5DF2\u5F52\u6863 {count} \u4E2A\u4F1A\u8BDD",
@@ -13947,6 +13963,7 @@ function SidebarProjection({ render, history, statusStore = fallbackStatusStore,
       {
         name: archiveTarget.name,
         count: archiveTarget.count,
+        hasLocalArchive: (byCwd.get(archiveTarget.cwd) ?? []).some((row) => !row.archived && row.archiveMode === "local"),
         archive: async () => {
           const result = await archiveWorkspace(archiveTarget.cwd);
           await history.refresh();
@@ -14149,12 +14166,12 @@ function SessionDelete({ name, remove, close, t }) {
     }
   );
 }
-function WorkspaceArchive({ name, count, archive, close, t }) {
+function WorkspaceArchive({ name, count, hasLocalArchive, archive, close, t }) {
   return /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
     ActionConfirmModal,
     {
       title: t("sidebar.archiveFolderTitle"),
-      description: t("sidebar.archiveFolderDescription", { name, count }),
+      description: t(hasLocalArchive ? "sidebar.archiveFolderDescriptionLocal" : "sidebar.archiveFolderDescription", { name, count }),
       confirmLabel: t("sidebar.confirmArchiveFolder"),
       pendingLabel: t("sidebar.archivingFolder"),
       failedLabel: t("sidebar.archiveFolderFailed"),
@@ -14232,9 +14249,10 @@ function ExternalSessionRow({ node: node2, css, label, compactTime, formatTime, 
   const created = sidebarTime(row.createdAt);
   const fullTime = node2.updatedAt ? formatTime(node2.updatedAt) : void 0;
   const canArchive = row.archiveMode !== "unsupported";
+  const isLocalArchive = row.archiveMode === "local";
   const canDelete = row.actions?.delete === true;
   const canRename = row.actions?.rename === true || row.renameMode === "local";
-  const archiveLabel = t(node2.archived ? row.archiveMode === "legacy" ? "sidebar.restoreLegacy" : "sidebar.restore" : "sidebar.archive");
+  const archiveLabel = t(node2.archived ? row.archiveMode === "legacy" ? "sidebar.restoreLegacy" : isLocalArchive ? "sidebar.restoreLocal" : "sidebar.restore" : isLocalArchive ? "sidebar.archiveLocal" : "sidebar.archive");
   const pinLabel = t(node2.pinned ? "sidebar.unpin" : "sidebar.pin");
   const ArchiveIcon = node2.archived ? import_dsh_client_ui_primitives26.IconUnarchiveOutlineRegular : import_dsh_client_ui_primitives26.IconArchiveOutlineRegular;
   const PinIcon = node2.pinned ? import_dsh_client_ui_primitives26.IconPinFillRegular : import_dsh_client_ui_primitives26.IconPinOutlineRegular;
@@ -14250,6 +14268,7 @@ function ExternalSessionRow({ node: node2, css, label, compactTime, formatTime, 
     ...row.cwd ? [{ id: "path", label: t("sidebar.copyPath"), icon: icon(import_dsh_client_ui_primitives26.IconCopyOutlineRegular) }] : [],
     { type: "separator", id: "archive-separator" },
     { id: "archive", label: archiveLabel, disabled: pending || !canArchive, icon: icon(ArchiveIcon) },
+    ...isLocalArchive && !node2.archived ? [{ type: "label", id: "archive-local-hint", text: t("sidebar.archiveLocalHint") }] : [],
     ...!canArchive ? [{ type: "label", id: "archive-unavailable", text: t("sidebar.archiveUnavailable") }] : [],
     ...canDelete ? [
       { type: "separator", id: "delete-separator" },
@@ -14273,7 +14292,11 @@ function ExternalSessionRow({ node: node2, css, label, compactTime, formatTime, 
     if (pending) return;
     if (id === "rename" && canRename) rename(row);
     else if (id === "delete" && canDelete) confirmDelete(row);
-    else if (id === "archive") await mutate("archive", { archived: !node2.archived }, node2.archived ? "sidebar.restored" : "sidebar.archived");
+    else if (id === "archive") await mutate(
+      "archive",
+      { archived: !node2.archived },
+      node2.archived ? "sidebar.restored" : isLocalArchive ? "sidebar.archivedLocal" : "sidebar.archived"
+    );
     else if (id === "pin" && !node2.archived) await mutate("pin", { pinned: !node2.pinned });
     else if (id === "fork" && canFork) await mutate("fork", {}, "sidebar.forked");
   };
@@ -27912,6 +27935,10 @@ var archive_settings_default = `.dchat-archive-settings {
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+.dchat-archive-note {
+  line-height: 1.5;
 }
 
 .dchat-archive-load-error {

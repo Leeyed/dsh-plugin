@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { archivedSessions } from './archive-settings.mjs'
 import { engineLabel, sessionAction } from './chat-state.mjs'
 
 export const archiveSettingsCopy = {
   en: {
     'archiveSettings.title': 'CLI session archive',
+    'archiveSettings.note': 'Codex and Antigravity sync with their native CLI archive. Claude Code has no native archive, so archiving only hides those sessions locally in DSH without modifying local Claude CLI history.',
     'archiveSettings.convert': 'Archive in CLI',
     'archiveSettings.converted': 'Archived {name} in its CLI.',
     'archiveSettings.convertFailed': 'Could not archive {name} in its CLI.',
@@ -18,11 +19,13 @@ export const archiveSettingsCopy = {
     'archiveSettings.restoring': 'Restoring…',
     'archiveSettings.restored': 'Restored {name}.',
     'archiveSettings.restoreFailed': 'Could not restore {name}.',
+    'archiveSettings.local': 'DSH local only',
     'archiveSettings.legacy': 'Old DSH archive',
     'archiveSettings.unavailable': 'Restore unavailable',
   },
   zh: {
     'archiveSettings.title': 'CLI 会话归档',
+    'archiveSettings.note': 'Codex 与 Antigravity 会同步写入各自的 CLI 原生归档；Claude Code 不支持原生归档，归档仅在 DSH 本地隐藏，不会修改本机 Claude CLI 历史。',
     'archiveSettings.convert': '转为原生归档',
     'archiveSettings.converted': '已将 {name} 转为原生归档。',
     'archiveSettings.convertFailed': '无法将 {name} 转为原生归档。',
@@ -35,6 +38,7 @@ export const archiveSettingsCopy = {
     'archiveSettings.restoring': '正在恢复…',
     'archiveSettings.restored': '已恢复 {name}。',
     'archiveSettings.restoreFailed': '无法恢复 {name}。',
+    'archiveSettings.local': '仅 DSH 本地',
     'archiveSettings.legacy': '旧版 DSH 归档',
     'archiveSettings.unavailable': '无法恢复',
   },
@@ -77,6 +81,7 @@ export function ArchiveSettings({ history, engineSource, t }) {
 
   return <section className="dchat-archive-settings" aria-labelledby={headingId}>
     <h2 ref={heading} id={headingId} tabIndex={-1}>{t('archiveSettings.title')}</h2>
+    <p className="dchat-archive-note">{t('archiveSettings.note')}</p>
     {error && <div className="dchat-archive-load-error">
       <span role="alert">{t('archiveSettings.loadFailed')}</span>
       <Button variant="outline" size="sm" onClick={() => void history.refresh()}>{t('archiveSettings.retry')}</Button>
@@ -88,13 +93,14 @@ export function ArchiveSettings({ history, engineSource, t }) {
       {rows.map(row => {
         const engine = engineLabel(engines, row.engine)
         const name = row.title || row.id
-        const canRestore = row.archiveMode === 'native' || row.archiveMode === 'legacy'
+        const canRestore = row.archiveMode === 'native' || row.archiveMode === 'local' || row.archiveMode === 'legacy'
         return <li className="dchat-archive-row" key={row.id}>
           <div className="dchat-archive-detail">
             <span className="dchat-archive-title" title={name}>{name}</span>
             <div className="dchat-archive-meta">
               <span className="dchat-archive-engine">{engine}</span>
-              {row.archiveMode === 'legacy' && <span>{t('archiveSettings.legacy')}</span>}
+              {row.archiveMode === 'local' && <Tag size="sm" tone="neutral">{t('archiveSettings.local')}</Tag>}
+              {row.archiveMode === 'legacy' && <Tag size="sm" tone="neutral">{t('archiveSettings.legacy')}</Tag>}
               {row.cwd && <span className="dchat-archive-path" title={row.cwd}>{row.cwd}</span>}
             </div>
           </div>

@@ -65,7 +65,7 @@ export const engine = {
 
 无法经 CLI 继续的历史条目可以返回 `resumable: false`。需要 CLI 回放历史的引擎可声明 `replayHistory: true`，并在支持回放的 `start` 中处理宿主传入的同名选项。回放成功后发送 `emit('history', { messages })`。当引擎能恢复已保存的空会话时，可以声明 `resumeEmpty: true`。
 
-支持原生归档的引擎可导出 `async setArchived({ remoteId, cwd, archived, signal })`。传入 `true` 归档、`false` 恢复；只有原生操作完成或会话已经处于目标状态时才返回。引擎应在 `history.list` 的会话记录中返回布尔值 `archived`，包含已归档的会话，供网页读取 CLI 的最新状态。未实现该方法的引擎在网页中禁用原生归档。
+支持原生归档的引擎可导出 `async setArchived({ remoteId, cwd, archived, signal })`。传入 `true` 归档、`false` 恢复；只有原生操作完成或会话已经处于目标状态时才返回。引擎应在 `history.list` 的会话记录中返回布尔值 `archived`，包含已归档的会话，供网页读取 CLI 的最新状态。对于本身无原生归档机制的 CLI，引擎可声明 `localArchive: true` 启用仅限 DSH 本地隐藏的插件侧归档（界面会明确提示不影响本机 CLI 历史）；两者均未声明的引擎在网页中禁用归档。
 
 支持原生单条永久删除的引擎可导出 `async deleteSession({ remoteId, cwd, signal })`。CLI 能力随版本变化时可同时导出 `async supportsDelete()`。网页只对支持的主会话提供确认按钮，宿主要求请求带上用户确认的会话 ID，并在原生删除成功后清理关联的网页记录。
 

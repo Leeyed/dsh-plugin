@@ -356,14 +356,26 @@ export function apply(ctx, config = {}) {
     }
   }
   function legacyArchived(record) {
-    return Boolean(preferences.get(record.id)?.archived ?? archives.get(record.id))
+    const direct = preferences.get(record.id)?.archived
+    if (typeof direct === 'boolean') return direct
+    if (record.remoteId) {
+      const nativePref = preferences.get(nativeId(record.engine, record.remoteId))?.archived
+      if (typeof nativePref === 'boolean') return nativePref
+    }
+    return Boolean(archives.get(record.id))
   }
   function supportsNativeArchive(record) {
     return Boolean(record.remoteId && typeof engines.get(record.engine)?.setArchived === 'function')
   }
+  function supportsLocalArchive(record) {
+    return engines.get(record.engine)?.localArchive === true
+  }
   function archiveMode(record, indexed) {
-    if (indexed?.archived !== true && legacyArchived(record)) return 'legacy'
-    return supportsNativeArchive(record) ? 'native' : 'unsupported'
+    if (indexed?.archived !== true && legacyArchived(record)) {
+      return supportsLocalArchive(record) && !supportsNativeArchive(record) ? 'local' : 'legacy'
+    }
+    if (supportsNativeArchive(record)) return 'native'
+    return supportsLocalArchive(record) ? 'local' : 'unsupported'
   }
   function isArchived(record, indexed) {
     return Boolean((indexed?.archived ?? record.archived) || legacyArchived(record))
@@ -390,6 +402,29 @@ export function apply(ctx, config = {}) {
     }
     archiveChanges.add(key)
     try {
+      if (mode === 'local') {
+        if (archived) {
+          for (const s of aliases) {
+            if (s.closing) await s.closing
+            if (!s.adapter) continue
+            clearTimeout(s.idleTimer)
+            const adapter = s.adapter
+            s.adapter = null
+            await adapter.close()
+          }
+        }
+        const prefIds = new Set(roots)
+        if (record.remoteId) prefIds.add(nativeId(record.engine, record.remoteId))
+        for (const prefId of prefIds) {
+          const prev = preferences.get(prefId) || {}
+          if (archived || prev.archived || archives.get(prefId)) {
+            storePreferences(prefId, { ...prev, archived, pinnedAt: archived ? undefined : prev.pinnedAt })
+          }
+        }
+        record.archived = archived
+        for (const s of aliases) s.record.archived = archived
+        return { archived, archiveMode: 'local' }
+      }
       if(mode==='native' || archived) {
         for(const s of aliases) {
           if(s.closing) await s.closing
@@ -441,7 +476,7 @@ export function apply(ctx, config = {}) {
       try {
         await changeArchive(r, true, indexed, { refresh: false })
         archivedIds.push(r.id)
-        refreshedEngines.add(r.engine)
+        if (mode !== 'local') refreshedEngines.add(r.engine)
         const current = sessions.get(r.id)
         if (current) broadcast(current, 'snapshot', snapshot(current))
       } catch (error) {

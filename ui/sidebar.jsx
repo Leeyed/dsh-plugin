@@ -48,15 +48,20 @@ export const sidebarCopy = {
     'sidebar.unpin': 'Unpin session',
     'sidebar.pinned': 'Pinned session',
     'sidebar.archive': 'Archive',
+    'sidebar.archiveLocal': 'Archive (DSH only)',
+    'sidebar.archiveLocalHint': 'Hides in DSH only; native CLI history is unchanged.',
     'sidebar.archiveUnavailable': 'Native archiving is unavailable for this session.',
     'sidebar.restoreLegacy': 'Restore from the old DSH archive',
+    'sidebar.restoreLocal': 'Restore from DSH archive',
     'sidebar.restore': 'Restore',
     'sidebar.archived': 'Conversation archived',
+    'sidebar.archivedLocal': 'Archived in DSH only (native CLI history is unchanged)',
     'sidebar.restored': 'Conversation restored',
     'sidebar.restoreToOpen': 'Restore the conversation to open it.',
     'sidebar.archiveFolder': 'Archive all sessions',
     'sidebar.archiveFolderTitle': 'Archive all conversations in folder?',
     'sidebar.archiveFolderDescription': 'Archive {count} active conversation(s) in “{name}” to hide this folder from the sidebar. You can restore them anytime in Settings.',
+    'sidebar.archiveFolderDescriptionLocal': 'Archive {count} active conversation(s) in “{name}” to hide this folder from the sidebar. You can restore them anytime in Settings. CLIs without native archiving (such as Claude Code) are hidden locally in DSH only and leave local CLI history unchanged.',
     'sidebar.confirmArchiveFolder': 'Archive all',
     'sidebar.archivingFolder': 'Archiving conversations…',
     'sidebar.archivedFolder': 'Archived {count} conversation(s)',
@@ -105,15 +110,20 @@ export const sidebarCopy = {
     'sidebar.unpin': '取消置顶',
     'sidebar.pinned': '已置顶会话',
     'sidebar.archive': '归档',
+    'sidebar.archiveLocal': '归档（仅 DSH 本地）',
+    'sidebar.archiveLocalHint': '仅在 DSH 中隐藏，不影响本机 CLI 历史。',
     'sidebar.archiveUnavailable': '此会话暂不支持原生归档。',
     'sidebar.restoreLegacy': '从旧版 DSH 归档恢复',
+    'sidebar.restoreLocal': '从 DSH 本地归档恢复',
     'sidebar.restore': '恢复',
     'sidebar.archived': '已归档会话',
+    'sidebar.archivedLocal': '已归档会话（仅 DSH 本地隐藏，不影响本机 CLI 历史）',
     'sidebar.restored': '已恢复会话',
     'sidebar.restoreToOpen': '恢复会话后即可打开。',
     'sidebar.archiveFolder': '归档全部会话',
     'sidebar.archiveFolderTitle': '归档目录中的全部会话？',
     'sidebar.archiveFolderDescription': '将归档「{name}」中的 {count} 个会话并使其从左侧边栏隐藏；之后可随时在「设置 → CLI 会话归档」中恢复。',
+    'sidebar.archiveFolderDescriptionLocal': '将归档「{name}」中的 {count} 个会话并使其从左侧边栏隐藏；之后可随时在「设置 → CLI 会话归档」中恢复。其中不支持原生归档的 CLI（如 Claude Code）仅在 DSH 本地隐藏，不会修改本机 CLI 历史。',
     'sidebar.confirmArchiveFolder': '全部归档',
     'sidebar.archivingFolder': '正在归档会话…',
     'sidebar.archivedFolder': '已归档 {count} 个会话',
@@ -262,6 +272,7 @@ export function SidebarProjection({ render, history, statusStore = fallbackStatu
       remove={() => removeSession(deleteTarget)} close={() => setDeleteTarget(null)} t={t} />}
     {archiveTarget && <WorkspaceArchive key={archiveTarget.cwd}
       name={archiveTarget.name} count={archiveTarget.count}
+      hasLocalArchive={(byCwd.get(archiveTarget.cwd) ?? []).some(row => !row.archived && row.archiveMode === 'local')}
       archive={async () => {
         const result = await archiveWorkspace(archiveTarget.cwd)
         await history.refresh()
@@ -373,10 +384,10 @@ function SessionDelete({ name, remove, close, t }) {
     run={remove} close={close} t={t} />
 }
 
-function WorkspaceArchive({ name, count, archive, close, t }) {
+function WorkspaceArchive({ name, count, hasLocalArchive, archive, close, t }) {
   return <ActionConfirmModal
     title={t('sidebar.archiveFolderTitle')}
-    description={t('sidebar.archiveFolderDescription', { name, count })}
+    description={t(hasLocalArchive ? 'sidebar.archiveFolderDescriptionLocal' : 'sidebar.archiveFolderDescription', { name, count })}
     confirmLabel={t('sidebar.confirmArchiveFolder')}
     pendingLabel={t('sidebar.archivingFolder')}
     failedLabel={t('sidebar.archiveFolderFailed')}
@@ -434,9 +445,12 @@ function ExternalSessionRow({ node, css, label, compactTime, formatTime, active,
   const created = sidebarTime(row.createdAt)
   const fullTime = node.updatedAt ? formatTime(node.updatedAt) : undefined
   const canArchive = row.archiveMode !== 'unsupported'
+  const isLocalArchive = row.archiveMode === 'local'
   const canDelete = row.actions?.delete === true
   const canRename = row.actions?.rename === true || row.renameMode === 'local'
-  const archiveLabel = t(node.archived ? (row.archiveMode === 'legacy' ? 'sidebar.restoreLegacy' : 'sidebar.restore') : 'sidebar.archive')
+  const archiveLabel = t(node.archived
+    ? (row.archiveMode === 'legacy' ? 'sidebar.restoreLegacy' : isLocalArchive ? 'sidebar.restoreLocal' : 'sidebar.restore')
+    : (isLocalArchive ? 'sidebar.archiveLocal' : 'sidebar.archive'))
   const pinLabel = t(node.pinned ? 'sidebar.unpin' : 'sidebar.pin')
   const ArchiveIcon = node.archived ? IconUnarchiveOutlineRegular : IconArchiveOutlineRegular
   const PinIcon = node.pinned ? IconPinFillRegular : IconPinOutlineRegular
@@ -453,6 +467,7 @@ function ExternalSessionRow({ node, css, label, compactTime, formatTime, active,
     ...(row.cwd ? [{ id: 'path', label: t('sidebar.copyPath'), icon: icon(IconCopyOutlineRegular) }] : []),
     { type: 'separator', id: 'archive-separator' },
     { id: 'archive', label: archiveLabel, disabled: pending || !canArchive, icon: icon(ArchiveIcon) },
+    ...(isLocalArchive && !node.archived ? [{ type: 'label', id: 'archive-local-hint', text: t('sidebar.archiveLocalHint') }] : []),
     ...(!canArchive ? [{ type: 'label', id: 'archive-unavailable', text: t('sidebar.archiveUnavailable') }] : []),
     ...(canDelete ? [
       { type: 'separator', id: 'delete-separator' },
@@ -476,7 +491,8 @@ function ExternalSessionRow({ node, css, label, compactTime, formatTime, active,
     if (pending) return
     if (id === 'rename' && canRename) rename(row)
     else if (id === 'delete' && canDelete) confirmDelete(row)
-    else if (id === 'archive') await mutate('archive', { archived: !node.archived }, node.archived ? 'sidebar.restored' : 'sidebar.archived')
+    else if (id === 'archive') await mutate('archive', { archived: !node.archived },
+      node.archived ? 'sidebar.restored' : (isLocalArchive ? 'sidebar.archivedLocal' : 'sidebar.archived'))
     else if (id === 'pin' && !node.archived) await mutate('pin', { pinned: !node.pinned })
     else if (id === 'fork' && canFork) await mutate('fork', {}, 'sidebar.forked')
   }
