@@ -11,14 +11,16 @@ A DeepSeek Harness (`dsh`) plugin that connects **Claude Code**, **Codex**, and 
 - **Git Worktree Isolation**: Toggle worktree mode before starting a session to choose a base branch and create an isolated Git worktree under `.agents/worktrees/`.
 - **Native History & Archiving**: Import existing terminal CLI sessions, browse merged workspace sources in the sidebar, and archive/restore sessions back to native CLI storage.
 - **Status & Quota Monitoring**: Live context window usage, token throughput (`tok/s`), account quota windows, and a cross-session Task Companion (`SessionPet`).
-- **Task Companion (`SessionPet`)**: Animated pelican status indicator (`idle` / `running` / `attention` / `done`), PC floating approval bubble for background sessions, unseen-completion badge (cleared on view), optional Web Audio alert chimes (off by default), PC `S/M/L` size selector with viewport-clamped drag position, and mobile fullscreen card layout.
+- **Task Companion (`SessionPet`)**: Animated pelican status indicator (`idle` / `running` / `attention` / `done`), PC floating approval bubble for background sessions, unseen-completion badge (cleared on view), optional Web Audio alert chimes (off by default), native `uiSession` pending-approval bridging for sound/skin plugins (such as EVA), PC `S/M/L` size selector with viewport-clamped drag position, and mobile fullscreen card layout.
 - **Workspace Rightbar**: Resizable split-pane rightbar with file tree browser, syntax-highlighted code / Markdown / PDF / spreadsheet / media / artifact previews (including shared directory aliases), Git diff review annotations, and embedded PTY terminal.
 - **Rich Composer**: `/` slash commands, `@` workspace file & directory mentions with drill-down breadcrumbs, attachments, and queue/steer delivery modes.
 - **Cross-Platform & Responsive**: Supports Linux, macOS, and Windows (CLI wrapper resolution, PATH fallbacks, directory junctions, and Credential Manager OAuth detection), with adaptive layouts for desktop and mobile browsers.
 
+## Using DSH Providers in Direct Chat
+
 In a new **Claude Code**, **Codex**, or **Antigravity CLI (AGY)** chat, open the connection source menu and choose a **dsh · provider** account. Use the model menu on the right to select a model from that provider. Models with selectable reasoning effort list their levels in the same menu. You can switch models between turns, and the selection stays with the conversation. The selected CLI runs tools and handles approvals. Models that the provider lists as supporting image input can receive pasted or uploaded images and images returned by CLI tools. If the conversation history contains images, select a vision-capable model to continue.
 
-Use **Manage connection sources** to set a default DSH provider for each engine or disable a source. New chats reuse the provider’s saved model, reasoning effort and applicable title model. The gateway prefers the CLI’s native protocol and labels translated requests **Compatibility mode**. Open a user message’s **Request route** details to see the provider, model and any HTTP error. Official DeepSeek API key accounts can show their balance in the usage panel.
+Use **Manage connection sources** to set a default DSH provider for each engine, disable a source, or configure per-provider routing: **Auto** (prefers the CLI’s native protocol and falls back to DSH translation), **Direct** (native protocol with an optional custom `baseUrl`), or **Compatibility** (forces the DSH conversion adapter). For Claude Code, you can also switch between default and Bearer token authentication on non-converted routes. New chats reuse the provider’s saved model, reasoning effort, and applicable title model. Translated requests are labeled **Compatibility mode**; open a user message’s **Request route** details to see the provider, model, and any HTTP error. Official DeepSeek API key accounts can show their balance in the usage panel.
 
 A pi-ai account uses protocols declared by its configuration or installed model catalog first. Selecting an eligible API-key account and model checks for other protocol endpoints on the same origin. A verified endpoint enables direct routing. Inconclusive checks use the DSH conversion adapter.
 
@@ -53,7 +55,7 @@ The AGY model menu can select a separate title model from the same provider. It 
 
 1. Clone this repository into your DSH plugins directory (or any local folder):
    ```bash
-   git clone <your-repo-url> direct-chat
+   git clone https://github.com/lizi002/dsh-direct-chat.git direct-chat
    ```
 2. Register or link the `direct-chat` directory in your DSH plugin configuration and restart `dsh`.
 
