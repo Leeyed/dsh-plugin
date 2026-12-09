@@ -26515,6 +26515,13 @@ function SubagentCatalog({ summary, openChild, t }) {
   const anchorName = `--dchat-subagents-${id.replace(/[^a-z\d-]/gi, "")}`;
   const agents = summary?.agents ?? noAgents;
   const running = agents.filter((agent) => agent.status === "running" || agent.status === "in_progress").length;
+  const [now, setNow] = (0, import_react50.useState)(() => Date.now());
+  (0, import_react50.useEffect)(() => {
+    if (!open || running === 0) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1e3);
+    return () => clearInterval(timer);
+  }, [open, running]);
   const label = summary?.ready || agents.length ? t(agents.length === 1 ? "agents.count.one" : "agents.count.other", { count: agents.length }) : t("agents.title");
   const rows = () => Array.from(panel.current?.querySelectorAll('[role="treeitem"]:not([aria-disabled="true"])') ?? []);
   const close = (0, import_react50.useCallback)((restoreFocus = false) => {
@@ -26626,7 +26633,7 @@ function SubagentCatalog({ summary, openChild, t }) {
         onPointerLeave: hoverClose,
         children: /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)("div", { className: "dchat-agent-panel-body", children: [
           summary?.error && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-agent-notice", role: "alert", children: summary.error }),
-          agents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { role: "tree", "aria-label": t("agents.catalog"), children: agents.map((agent) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(SubagentRow, { agent, openChild: (id2) => {
+          agents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("div", { role: "tree", "aria-label": t("agents.catalog"), children: agents.map((agent) => /* @__PURE__ */ (0, import_jsx_runtime55.jsx)(SubagentRow, { agent, now, openChild: (id2) => {
             close();
             openChild(id2);
           }, t }, agent.id)) }) : !summary?.error && /* @__PURE__ */ (0, import_jsx_runtime55.jsx)("p", { className: "dchat-agent-notice", role: "status", children: t(summary?.ready ? "agents.empty" : "agents.loading") })
@@ -26635,7 +26642,7 @@ function SubagentCatalog({ summary, openChild, t }) {
     ), document.body)
   ] });
 }
-function SubagentRow({ agent, openChild, t }) {
+function SubagentRow({ agent, now, openChild, t }) {
   const labels = {
     idle: "agents.idle",
     unknown: "agents.unknown",
@@ -26659,7 +26666,10 @@ function SubagentRow({ agent, openChild, t }) {
   const name = agent.name || agent.id;
   const parallel = agent.kind === "parallel" || !agent.kind && agent.sessionId;
   const caption = [parallel ? t("agents.parallel") : null, agent.detail].filter(Boolean).join(" \xB7 ");
-  const status = Object.hasOwn(labels, agent.status) ? t(labels[agent.status]) : agent.status;
+  const active = agent.status === "running" || agent.status === "in_progress";
+  const elapsed = active && Number.isFinite(agent.createdAt) && agent.createdAt > 0 ? formatDuration(Math.max(0, now - agent.createdAt), t) : "";
+  const statusBase = Object.hasOwn(labels, agent.status) ? t(labels[agent.status]) : agent.status;
+  const status = [statusBase, elapsed].filter(Boolean).join(" \xB7 ");
   const launch = agent.sessionId ? () => openChild(agent.sessionId) : void 0;
   return /* @__PURE__ */ (0, import_jsx_runtime55.jsxs)(
     "div",

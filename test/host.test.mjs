@@ -21,18 +21,20 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
   })
   await mkdir(join(dir, 'server'))
   await writeFile(join(dir,'server','native-history.mjs'), `
-    let title, archived, historyRows=[], context, indexedEntry
+    let title, archived, historyRows=[], context, indexedEntry, childRows=[], childRefreshes=[]
     const rowsByFile = new Map()
     export const setRows=rows=>{historyRows=rows}
     export const setRowsForFile=(file,rows)=>{if(rows)rowsByFile.set(file,rows);else rowsByFile.delete(file)}
     export const setContext=report=>{context=report}
     export const setIndexedEntry=entry=>{indexedEntry=entry}
+    export const setChildren=rows=>{childRows=rows; childRefreshes=[]}
+    export const getChildRefreshes=()=>childRefreshes
     export function setArchived(input){if(input.remoteId!=='remote-session')throw Error('wrong remote session'); archived=input.archived}
     export const setTitle=value=>{title=value}
     export {openNativeDatabase} from ${JSON.stringify(new URL('../server/native-history.mjs', import.meta.url).href)}
     export const nativeUuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
     export function nativeId(engine, remoteId){return 'local-'+engine+'-'+remoteId}
-    export function nativeCatalog(){return {findInDirectory:async(engine,remoteId,directory)=>({engine,remoteId,file:directory+"/conversation_summaries.db",updatedAt:250}),messages:async entry=>rowsByFile.get(entry?.file)??historyRows,metrics:async()=>undefined,context:async entry=>entry?.remoteId==='remote-session' ? context : undefined,refreshEngine:async()=>{},list:async()=>{
+    export function nativeCatalog(){return {findInDirectory:async(engine,remoteId,directory)=>({engine,remoteId,file:directory+"/conversation_summaries.db",updatedAt:250}),children:async(engine,remoteId,refresh=false)=>{childRefreshes.push({engine,remoteId,refresh});return childRows.filter(row=>row.engine===engine&&row.nativeParent===remoteId)},messages:async entry=>rowsByFile.get(entry?.file)??historyRows,metrics:async()=>undefined,context:async entry=>entry?.remoteId==='remote-session' ? context : undefined,refreshEngine:async()=>{},list:async()=>{
       const id=nativeId('agy','remote-session')
       const entries=new Map(title || archived!==undefined ? [[id,{id,engine:'agy',remoteId:'remote-session',title,nativeTitle:title,archived,updatedAt:100}]]:[])
       if (indexedEntry) entries.set(indexedEntry.id,indexedEntry)
@@ -117,6 +119,10 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
         prompt(text){
           emit('usage',{inputTokens:80,outputTokens:18,cacheReadTokens:0,sessionTokens:{total:980,input:800,output:180,privateField:'omit'}})
           emit('agent',{id:'native-worker',name:'Worker',status:'completed'})
+          if (text==='subagent tool') {
+            emit('update',{update:{sessionUpdate:'tool_call',toolCallId:'sub-1',title:'InvokeSubagent',name:'invoke_subagent',status:'in_progress'}})
+            return new Promise(resolve=>{ finish=resolve })
+          }
           if (text==='tool only') {
             const update=fields=>emit('update',{update:fields})
             update({sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'Inspect the test fixture'}})
@@ -817,5 +823,35 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     const afterDismiss=(await reloaded.call('GET',sid)).data
     assert.equal(afterDismiss.reviewArtifacts.length,1)
     assert.equal(afterDismiss.reviewArtifacts[0].pending,false)
+  })
+
+  await t.test('AGY subagent tool calls force-refresh indexed subagents with createdAt metadata', async t => {
+    const startedAt = Date.now() - 45_000
+    native.setChildren([{
+      id: 'local-agy-child-1', engine: 'agy', remoteId: 'child-1', nativeParent: 'remote-session',
+      title: 'DL Trainer', status: 'running', createdAt: startedAt,
+    }])
+    t.after(() => native.setChildren([]))
+    const host = mount()
+    t.after(() => host.dispose())
+    const created = await host.call('POST', '', { engine: 'agy', cwd: dir })
+    const sid = '/' + created.data.id
+    const events = await host.call('GET', sid + '/events')
+    t.after(() => events.emit('close'))
+    assert.equal((await host.call('POST', sid + '/prompt', { text: 'subagent tool' })).status, 202)
+    let agentsEvent
+    for (let i = 0; i < 40; i++) {
+      const frames = events.chunks.filter(chunk => chunk.startsWith('data: ')).map(chunk => JSON.parse(chunk.slice(6)))
+      agentsEvent = frames.findLast(frame => frame.type === 'agents' && frame.data.some(item => item.remoteId === 'child-1'))
+      if (agentsEvent) break
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    assert.ok(agentsEvent, 'expected live agents SSE broadcast for AGY subagent')
+    const child = agentsEvent.data.find(item => item.remoteId === 'child-1')
+    assert.equal(child.name, 'DL Trainer')
+    assert.equal(child.status, 'running')
+    assert.equal(child.createdAt, startedAt)
+    assert.equal(native.getChildRefreshes().some(call => call.engine === 'agy' && call.remoteId === 'remote-session' && call.refresh === true), true)
+    await host.call('POST', sid + '/cancel', {})
   })
 })

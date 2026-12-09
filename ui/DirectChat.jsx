@@ -13,6 +13,7 @@ import {
 import { AttachmentRail } from '@deepseek-ai/dsh-client-ui-attachment/src/AttachmentRail.tsx'
 import { TurnNavigator } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/TurnNavigator.tsx'
 import { RunningStatus } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/RunningStatus.tsx'
+import { formatDuration } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/StatsPills.tsx'
 import { ConversationHeader } from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationHeader.tsx'
 import { ConversationWidthControls } from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationWidthControls.tsx'
 import bubbleLayout from './user-message.module.css'
@@ -2141,6 +2142,13 @@ function SubagentCatalog({ summary, openChild, t }) {
   const anchorName = `--dchat-subagents-${id.replace(/[^a-z\d-]/gi, '')}`
   const agents = summary?.agents ?? noAgents
   const running = agents.filter(agent => agent.status === 'running' || agent.status === 'in_progress').length
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!open || running === 0) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [open, running])
   const label = summary?.ready || agents.length
     ? t(agents.length === 1 ? 'agents.count.one' : 'agents.count.other', { count: agents.length })
     : t('agents.title')
@@ -2238,7 +2246,7 @@ function SubagentCatalog({ summary, openChild, t }) {
       <div className="dchat-agent-panel-body">
         {summary?.error && <p className="dchat-agent-notice" role="alert">{summary.error}</p>}
         {agents.length > 0 ? <div role="tree" aria-label={t('agents.catalog')}>
-          {agents.map(agent => <SubagentRow key={agent.id} agent={agent} openChild={id => {
+          {agents.map(agent => <SubagentRow key={agent.id} agent={agent} now={now} openChild={id => {
             close()
             openChild(id)
           }} t={t} />)}
@@ -2250,7 +2258,7 @@ function SubagentCatalog({ summary, openChild, t }) {
   </div>
 }
 
-function SubagentRow({ agent, openChild, t }) {
+function SubagentRow({ agent, now, openChild, t }) {
   const labels = {
     idle: 'agents.idle', unknown: 'agents.unknown', queued: 'agents.queued', running: 'agents.running', waiting: 'agents.waiting',
     cancelled: 'agents.cancelled', interrupted: 'agents.interrupted',
@@ -2262,7 +2270,12 @@ function SubagentRow({ agent, openChild, t }) {
   const name = agent.name || agent.id
   const parallel = agent.kind === 'parallel' || (!agent.kind && agent.sessionId)
   const caption = [parallel ? t('agents.parallel') : null, agent.detail].filter(Boolean).join(' · ')
-  const status = Object.hasOwn(labels, agent.status) ? t(labels[agent.status]) : agent.status
+  const active = agent.status === 'running' || agent.status === 'in_progress'
+  const elapsed = active && Number.isFinite(agent.createdAt) && agent.createdAt > 0
+    ? formatDuration(Math.max(0, now - agent.createdAt), t)
+    : ''
+  const statusBase = Object.hasOwn(labels, agent.status) ? t(labels[agent.status]) : agent.status
+  const status = [statusBase, elapsed].filter(Boolean).join(' · ')
   const launch = agent.sessionId ? () => openChild(agent.sessionId) : undefined
   return <div className="dchat-agent-row" role="treeitem" tabIndex={launch ? 0 : -1} aria-level={1}
     aria-disabled={!launch || undefined} aria-label={[name, caption, status].filter(Boolean).join(' · ')}
