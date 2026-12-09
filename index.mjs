@@ -2611,7 +2611,11 @@ export function apply(ctx, config = {}) {
     broadcastGlobalStatus()
     const finish = async (type, result) => {
       turn.settling = true
-      if (s.steering) await s.steering.promise.catch(()=>{})
+      const pendingSteer = s.steering
+      if (pendingSteer) {
+        await Promise.race([pendingSteer.promise.catch(()=>{}), pendingSteer.aborted])
+        if (s.steering === pendingSteer && pendingSteer.cancelled) s.steering = null
+      }
       s.pendingTools?.clear()
       s.permissions.clear()
       s.elicitations.clear()
@@ -2827,7 +2831,13 @@ export function apply(ctx, config = {}) {
     if (s.steering) throw reject(409,'Steering is in progress')
     const dispatched = Promise.withResolvers()
     dispatched.promise.catch(()=>{})
-    const pending = {items:new Set(entries.map(entry=>entry.item).filter(Boolean)),dispatched:dispatched.promise}
+    const aborted = Promise.withResolvers()
+    const pending = {
+      items:new Set(entries.map(entry=>entry.item).filter(Boolean)),
+      dispatched:dispatched.promise,
+      aborted:aborted.promise,
+      abort:aborted.resolve,
+    }
     s.steering = pending
     let didDispatch = false
     pending.promise = Promise.resolve().then(async()=>{
@@ -2849,7 +2859,7 @@ export function apply(ctx, config = {}) {
         const dispatch = s.record.engine === 'agy' ? boundary() : undefined
         let recorded = false
         const commit = position => {
-          if (recorded) return
+          if (recorded || (pending.cancelled && s.turn !== turn)) return
           recorded = true
           if (pending.echo) {
             if (item && Array.isArray(pending.echo.ids)) {
@@ -2905,7 +2915,7 @@ export function apply(ctx, config = {}) {
       }
       throw error
     }).finally(()=>{
-      s.steering = null
+      if (s.steering === pending) s.steering = null
       broadcast(s,'snapshot',snapshot(s))
     })
     return pending
@@ -2926,6 +2936,16 @@ export function apply(ctx, config = {}) {
       await s.cancelling
     } else if (s.turn && !s.turn.settling) {
       if (s.steering) s.steering.cancelled = true
+      s.cancelling = Promise.resolve().then(()=>s.adapter?.cancel())
+      try { await s.cancelling }
+      finally {
+        s.cancelling = null
+        scheduleRelease(s)
+        drainQueue(s)
+      }
+    } else if (s.turn?.settling && s.steering) {
+      s.steering.cancelled = true
+      s.steering.abort()
       s.cancelling = Promise.resolve().then(()=>s.adapter?.cancel())
       try { await s.cancelling }
       finally {

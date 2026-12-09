@@ -554,3 +554,33 @@ test('AGY post-dispatch steering error survives turn completion when no queued t
   await pause()
   assert.equal((await session.view()).error,'AGY rejected follow-up')
 })
+
+test('cancel unblocks a settling turn waiting on a stalled AGY steering request', async t=>{
+  const {engine,mount} = await fixture(t, 'agy')
+  const session = await mount().start()
+  await session.send('first')
+  const queued = await session.send('stalled follow-up','queue')
+  const id = queued.data.queue[0].id
+  assert.equal((await session.queue('steer', id)).status,200)
+  assert.deepEqual((await session.view()).steering,{ids:[id]})
+
+  // Turn ends while steering never settles (e.g. missing echo and pending second prompt).
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  await pause()
+  assert.equal((await session.view()).busy,true)
+
+  const stopped = session.stop()
+  await pause()
+  assert.equal(engine.cancellations.length,1)
+  engine.cancellations[0].resolve()
+  assert.equal((await stopped).status,200)
+  await pause()
+  assert.equal(engine.turns.length,2)
+  assert.equal(engine.turns[1].text,'stalled follow-up')
+  engine.turns[1].resolve({stopReason:'end_turn'})
+  await pause()
+  const view = await session.view()
+  assert.equal(view.busy,false)
+  assert.equal(view.steering,undefined)
+  assert.deepEqual(view.queue,[])
+})

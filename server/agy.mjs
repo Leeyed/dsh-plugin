@@ -514,6 +514,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     const response = request('session/prompt', { sessionId, prompt }, 0).then(result => {
       if (result?.stopReason === 'cancelled') throw Object.assign(new Error('AGY cancelled the follow-up'), { status: 409 });
     });
+    response.catch(() => {});
     try {
       await Promise.race([receipt.promise, response]);
     } finally {
@@ -553,6 +554,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     } finally {
       clearTimeout(turn.timer);
       turn = undefined;
+      cancelSteering(Object.assign(new Error('The AGY turn ended before confirming the follow-up'), { status: 409 }));
       cancelPermissions();
       cancelElicitations();
     }
@@ -597,9 +599,17 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     elicitations.clear();
   }
 
+  function cancelSteering(error) {
+    if (!steering) return;
+    const current = steering;
+    steering = undefined;
+    current.reject(error);
+  }
+
   function cancel() {
     if (!turn || turn.cancelled || transportError) return;
     turn.cancelled = true;
+    cancelSteering(Object.assign(new Error('AGY cancelled the follow-up'), { status: 409 }));
     if (!turn.sent) return;
     send({ method: 'session/cancel', params: { sessionId } });
     cancelPermissions();
@@ -612,6 +622,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
   function failTransport(error) {
     if (transportError) return;
     transportError = error;
+    cancelSteering(error);
     for (const entry of pending.values()) {
       clearTimeout(entry.timer);
       entry.reject(error);

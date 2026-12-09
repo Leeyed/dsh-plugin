@@ -192,6 +192,9 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
           send({ id, result: { stopReason: 'end_turn' } });
           break;
         }
+        if (text === 'stalled follow-up') {
+          break;
+        }
         if (text === 'permission with delayed initial echo') {
           deferredSteer = { id, text };
           update({ sessionUpdate: 'user_message_chunk', content: params.prompt[0] });
@@ -678,4 +681,37 @@ test('cancels outstanding elicitations and keeps the ACP session usable', { time
   assert.equal((await turn).stopReason, 'cancelled');
   assert.throws(() => session.elicit(params.id, { action: 'accept', content: {} }), /elicitation request has expired/);
   assert.equal((await session.prompt('stream')).stopReason, 'end_turn');
+});
+
+test('cancel rejects a pending unacknowledged steering request and keeps the ACP session usable', { timeout: 5_000 }, async t => {
+  const permission = Promise.withResolvers();
+  const session = await startAgy({ cwd, signal: t.signal, emit(type, params) {
+    if (type === 'permission') permission.resolve(params);
+  } });
+  t.after(() => session.close());
+  const turn = session.prompt('permission');
+  await permission.promise;
+  let accepted = 0;
+  const steer = session.steer('stalled follow-up', [], () => { accepted++; });
+  session.cancel();
+  await assert.rejects(steer, /AGY cancelled the follow-up/);
+  assert.equal(accepted, 0);
+  assert.equal((await turn).stopReason, 'cancelled');
+  assert.equal((await session.prompt('stream')).stopReason, 'end_turn');
+});
+
+test('turn completion rejects a pending unacknowledged steering request', { timeout: 5_000 }, async t => {
+  const permission = Promise.withResolvers();
+  const session = await startAgy({ cwd, signal: t.signal, emit(type, params) {
+    if (type === 'permission') permission.resolve(params);
+  } });
+  t.after(() => session.close());
+  const turn = session.prompt('permission');
+  const params = await permission.promise;
+  let accepted = 0;
+  const steer = session.steer('stalled follow-up', [], () => { accepted++; });
+  session.approve(params.toolCall.toolCallId, 'allow-once');
+  await assert.rejects(steer, /turn ended before confirming/i);
+  assert.equal(accepted, 0);
+  assert.equal((await turn).stopReason, 'end_turn');
 });
