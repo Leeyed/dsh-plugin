@@ -1,0 +1,30 @@
+{
+  "extends": "./tsconfig.engine.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "paths": {
+      "@deepseek-ai/dsh-client-ui-attachment/src/*.tsx": ["./node_modules/@deepseek-ai/dsh-client-ui-attachment/lib/types/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-conversation/src/client/*.tsx": ["./node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-experimental-client-ui-forge/src/client/*.tsx": ["./node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-experimental-client-ui-forge/src/client/*.ts": ["./node_modules/@deepseek-ai/dsh-experimental-client-ui-forge/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-sidebar-right/src/client/shell/SidebarRight.tsx": ["./ui/sidebar-panel-chrome.d.ts"],
+      "@deepseek-ai/dsh-client-ui-sidebar-right/src/client/*.tsx": ["./node_modules/@deepseek-ai/dsh-client-ui-sidebar-right/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-sidebar-right/src/client/*.ts": ["./node_modules/@deepseek-ai/dsh-client-ui-sidebar-right/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/*.tsx": ["./node_modules/@deepseek-ai/dsh-client-ui-sidebar-terminal/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-workspace/src/client/rows/Rows.tsx": ["./ui/workspace-rows.d.ts"],
+      "@deepseek-ai/dsh-client-ui-workspace/src/client/*.tsx": ["./node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-workspace/src/client/*.ts": ["./node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-input-trigger/src/client/*.tsx": ["./node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-chat/src/client/*.tsx": ["./node_modules/@deepseek-ai/dsh-client-ui-chat/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-chat/src/client/*.ts": ["./node_modules/@deepseek-ai/dsh-client-ui-chat/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-jobs/src/client/*.tsx": ["./node_modules/@deepseek-ai/dsh-client-ui-jobs/lib/types/client/*.d.ts"],
+      "@deepseek-ai/dsh-client-ui-jobs/src/client/*.ts": ["./node_modules/@deepseek-ai/dsh-client-ui-jobs/lib/types/client/*.d.ts"]
+    },
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node", "react"]
+  },
+  "include": ["ui/**/*.mts", "ui/**/*.ts", "ui/**/*.tsx"]
+}

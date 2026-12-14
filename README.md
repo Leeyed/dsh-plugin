@@ -4,10 +4,21 @@ English | [简体中文](./README.zh-CN.md)
 
 A DeepSeek Harness (`dsh`) plugin that connects **Claude Code**, **Codex**, and **Antigravity CLI (`agy`)** directly into the DSH Web & Desktop interface with unified session management, multi-account isolation, workspace tools, and mobile-friendly UI.
 
+## Upgrading session storage
+
+Finish any work in the previous Direct Chat version and close old instances sharing the same `DSH_HOME` before upgrading. Direct Chat automatically imports its own session JSON files into `direct-chat/sessions.sqlite`. It removes an original only after reopening the database and verifying the metadata and every message. Unverified or conflicting originals are preserved. Do not run both versions together or downgrade in place: older versions cannot read the new database. This import does not move native CLI or DSH histories, account files, media or handoff exports.
+
+Linux separately upgrades private histories from registered isolated accounts with recognized layouts. It waits for the engine to become idle and does not automatically overwrite conflicts. Update the server and client together, restart DSH, then reload open browser tabs. If image uploads report `Unknown action`, first check that the running server and browser are on the same version.
+
 ## Features
 
+- **Workspace sidebar**: Unregistered CLI directories appear under **Ungrouped**. Removing a workspace keeps its files, sessions and session groups. To restore it, expand **Ungrouped** and choose **Add to DSH workspaces** from the directory menu.
+- **Session groups**: Organize native DSH and CLI sessions into collapsible groups inside each workspace. Ungrouped sessions stay in place. Disbanding a group keeps its sessions. Search by group name when sending to an existing CLI session; the recipient is always a session, not a group.
 - **Multi-CLI Direct Integration**: Run and manage `claude`, `codex`, and `agy` sessions from a unified composer and sidebar, with automatic recall of your last-used engine.
-- **Cross-Agent Handoff**: Hand off any conversation between **Claude Code**, **Codex**, **Antigravity (`agy`)**, and **Native DSH** directly from the composer switcher (beside the model picker) or the sidebar session menu. Creates a new target session in the same workspace without modifying the original session, supports optional isolated summarization via the source session's own model, shows a preview/dismiss banner above an empty composer, and automatically attaches the handoff context on your next message (including durable `agent/pre-step` injection for Native DSH).
+- **Cross-Agent Handoff**: Use the composer switcher or sidebar to hand off conversation context to a new session, including Native DSH, optionally summarized by the source model.
+- **Native DSH message delivery**: On supported hosts, send a completed native assistant reply to an existing or new CLI session, or send CLI text to an existing DSH session. A native receipt confirms durable admission, not model completion. Native user-message footers and new native destinations are not supported by this action.
+- **Message Actions**: The icon bar appears on user messages and once per completed assistant turn. Copy and default sends use the user message or the final answer. For multi-part assistant replies, the send preview can include all assistant text from that turn, without reasoning, tool records or attachments. Clocks use recorded times only.
+- **Send to Session**: Browse collapsed workspaces, search sessions, or show only sessions directly linked by a delivery, fork or handoff. For a **New session**, select the workspace, engine, connection and configuration. Optionally open **Model and permissions** to choose from that CLI's live options for the first message without changing your defaults. The previewed text becomes a normal prompt, not a handoff of conversation history. Its origin appears only in the UI. A diverged web transcript can be a source, but not a destination. A busy destination does not receive or queue the message; retry manually when idle.
 - **Multi-Account & Profile Isolation**: Manage multiple OAuth or environment-based profiles per CLI with per-session account binding, default profile switching, and quick in-session account management.
 - **Git Worktree Isolation**: Toggle worktree mode before starting a session to choose a base branch and create an isolated Git worktree under `.agents/worktrees/`.
 - **Native History & Archiving**: Import existing terminal CLI sessions, browse merged workspace sources in the sidebar, and archive/restore sessions. **Codex** and **Antigravity (`agy`)** sync with their native CLI archive storage; **Claude Code** has no native archive, so archiving only hides those sessions locally in DSH (restorable anytime in **Settings → CLI session archive**) without modifying local `claude` CLI history.
@@ -17,7 +28,23 @@ A DeepSeek Harness (`dsh`) plugin that connects **Claude Code**, **Codex**, and 
 - **Rich Composer**: `/` slash commands, `@` workspace file & directory mentions with drill-down breadcrumbs, attachments, and queue/steer delivery modes.
 - **Cross-Platform & Responsive**: Supports Linux, macOS, and Windows (CLI wrapper resolution, PATH fallbacks, directory junctions, and Credential Manager OAuth detection), with adaptive layouts for desktop and mobile browsers.
 
+## Named Session Configurations
+
+Open **Settings > Direct Chat > Session Configs** to select user skills and MCP servers. Each MCP entry is fixed to its selected service by default. Choose **Follow engine** on an entry to use each engine's own server of that name instead. In a new chat, select a compatible source, then choose **Session configuration** in the composer (under **Session options and account** on a narrow panel). Administrator presets are read-only.
+
+Supported sources are Claude using `ANTHROPIC_API_KEY`, native history and readable native `settings.json`, and Linux AGY isolated file-based OAuth accounts with compatible native policy files and no authentication overrides. Reopening a chat or switching compatible sources retains the configuration. An unavailable fixed service blocks launch; it is never silently replaced by a different server. Project settings and login credentials are not migrated. A separate terminal resumes with its own native configuration. Codex, DSH sources and Claude subscription logins still use native defaults.
+
+Once the CLI has saved the conversation, use the same menu to switch between **Native default** and named configurations. Wait for work, approvals and queued messages to finish. Direct Chat restarts that session's CLI with the same account, history, model and permissions. Your unsent draft and defaults for new chats stay unchanged. If the history or options cannot be restored, the previous configuration stays selected. Restore a disabled or incompatible source or select a compatible account first.
+
+On Linux, AGY named configurations install selected skill packages in a private temporary directory on each launch. Reopen the chat to pick up source edits. Changes to the copy are never written back. Select only trusted packages without secrets. Hidden entries, internal links and special files block launch. The combined limit is 64 MiB, 4,096 entries and 16 levels.
+
+Eligible isolated AGY OAuth sessions on Linux can also use user-level MCP executables missing from the account's inventory. Only standalone commands with absolute paths, no arguments and no custom environment qualify. The plugin does not sync MCP files or sandbox these programs.
+
 ## Using DSH Providers in Direct Chat
+
+External engines need no DSH grant for ordinary chat. To access DSH sources, the administrator must [authorize the module path, engine ID and protocol](engines/README.md#可选使用-dsh-连接源).
+
+**Manual direct URLs must match the scheme, host and port of each model’s source.** Existing overrides are preserved. A mismatched or unverifiable origin blocks the affected model without falling back to conversion. Clear the manual URL or switch to Auto in Manage connection sources. For a second HTTPS origin, clear the manual URL and have the administrator configure `nativeEndpoints` and `credentialOrigin` below.
 
 In a new **Claude Code**, **Codex**, or **Antigravity CLI (AGY)** chat, open the connection source menu and choose a **dsh · provider** account. Use the model menu on the right to select a model from that provider. Models with selectable reasoning effort list their levels in the same menu. You can switch models between turns, and the selection stays with the conversation. The selected CLI runs tools and handles approvals. Models that the provider lists as supporting image input can receive pasted or uploaded images and images returned by CLI tools. If the conversation history contains images, select a vision-capable model to continue.
 
@@ -62,14 +89,17 @@ The AGY model menu can select a separate title model from the same provider. It 
 
 ## Development
 
-Rebuild the frontend bundle (`ui/client.js`) after editing files in `ui/` (requires `dsh` in `PATH` or devDependencies installed):
+Edit TypeScript sources, not generated JavaScript. Rebuild the server after changing `index.mts`, `registry.mts`, `engines/`, `server/` or `shared/`. Rebuild `ui/client.js` after changing `ui/` or shared UI dependencies. DSH still loads `index.mjs`.
 
 ```bash
+npm run build:server
 npm run build:ui
 ```
 
-Run tests:
+To add an engine, see the [engine contract and external TypeScript example](engines/README.md). No host changes are needed for ordinary chat.
+
+Check the JS inventory, generated server files and strict Node, browser smoke and UI types, then run the automated test suite (browser runs are separate):
 
 ```bash
-node --test test/*.test.mjs ui/*.test.mjs
+npm test
 ```

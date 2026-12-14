@@ -1,0 +1,82 @@
+import { isAbsolute, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { commandExecution } from './command-execution.mjs'
+import { activity } from './tool-preview.mjs'
+import { resultText } from './tool-result-text.mjs'
+
+export function codexExecution(item?: Record<string, unknown> | null) {
+  const raw = item?.command ?? item?.cmd
+  const command = Array.isArray(raw) && raw.every((part): part is string => typeof part === 'string')
+    ? raw.map(part => /^[\w@%+=:,./-]+$/.test(part) ? part : "'" + part.replaceAll("'", "'\\''") + "'").join(' ')
+    : raw
+  const output = item?.aggregatedOutput ?? item?.aggregated_output
+  const { stdout, stderr } = item ?? {}
+  return commandExecution({ command, input: item?.interaction_input,
+    ...(typeof output === 'string' && (output.length || typeof stdout !== 'string' && typeof stderr !== 'string')
+      ? { output } : { stdout, stderr }), exitCode: item?.exitCode ?? item?.exit_code })
+}
+
+export function codexCommandResult(content: unknown) {
+  const text = resultText(content)
+  if (text === undefined) return
+  const header = /^(?:Chunk ID: [^\r\n]+\r?\n)?(?:Exit code: (-?\d+)\r?\n)?Wall time: -?\d+(?:\.\d+)? seconds\r?\n(?:(?:Process exited with code (-?\d+)|Process running with session ID \d+)\r?\n)?(?:Original token count: \d+\r?\n)?(?:Total output lines: \d+\r?\n)?(?:Final )?Output:(?:\r?\n|$)/.exec(text)
+  if (!header) return
+  const output = text.slice(header[0].length)
+  const warning = /^Warning: truncated output \(original token count: \d+\)\r?\n(?:Total output lines: \d+\r?\n)?\r?\n?/.exec(output)
+  const exit = header[1] ?? header[2]
+  return commandExecution({ output: warning ? output.slice(warning[0].length) : output,
+    exitCode: exit === undefined ? undefined : Number(exit), outputTruncated: Boolean(warning) || header[0].includes('Total output lines: ') })
+}
+
+function localPath(path: unknown) {
+  if (typeof path !== 'string' || !path.trim() || path.includes('\0')) return
+  if (!path.startsWith('file://')) return path
+  try { return fileURLToPath(path) } catch { return }
+}
+
+function shellPath(path: unknown, cwd: unknown) {
+  const file = localPath(path)
+  if (!file) return
+  if (isAbsolute(file)) return file
+  const directory = localPath(cwd)
+  if (directory && isAbsolute(directory)) return resolve(directory, file)
+}
+
+const commandKinds = new Map([['read', 'read'], ['listFiles', 'search'], ['list_files', 'search'], ['search', 'search']])
+
+export function codexCommandActivity(actions: unknown, cwd?: unknown) {
+  const entries: { type?: string; path?: unknown; line?: unknown }[] = Array.isArray(actions) ? actions : []
+  const kinds = new Set(entries.map(action => commandKinds.get(action?.type ?? '') ?? 'execute'))
+  return activity(kinds.size === 1 ? kinds.values().next().value! : 'execute', entries
+    .filter(action => action?.type === 'read' || action?.type === 'search').map(action => ({ path: shellPath(action.path, cwd), line: action.line })))
+}
+
+type Change = { path?: string; kind?: { type?: string; move_path?: string; movePath?: string } }
+export function codexFileActivity(changes: unknown) {
+  const items: Change[] = Array.isArray(changes) ? changes : Object.entries(changes ?? {}).map(([path, raw]) => {
+    const change = raw as { type?: string; move_path?: string } | null
+    return { path, kind: { type: change?.type, move_path: change?.move_path } }
+  })
+  const locations = [], kinds = new Set<string>()
+  for (const change of items) {
+    const type = change?.kind?.type, destination = change?.kind?.move_path ?? change?.kind?.movePath
+    kinds.add(type === 'delete' ? 'delete' : type === 'add' ? 'write' : destination ? 'move' : 'edit')
+    locations.push({ path: change?.path })
+    if (destination) locations.push({ path: destination })
+  }
+  return activity(kinds.size === 1 ? kinds.values().next().value! : 'edit', locations)
+}
+
+export function codexPatchActivity(patch: unknown) {
+  if (typeof patch !== 'string') return { kind: 'edit' }
+  const lines = patch.trim().split(/\r?\n/)
+  if (lines[0] !== '*** Begin Patch' || lines.at(-1) !== '*** End Patch') return { kind: 'edit' }
+  const changes: { path: string; kind: { type: string; move_path?: string } }[] = []
+  for (const line of lines) {
+    const file = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(line)
+    if (file) changes.push({ path: file[2], kind: { type: file[1].toLowerCase() } })
+    const move = /^\*\*\* Move to: (.+)$/.exec(line), last = changes.at(-1)
+    if (move && last?.kind.type === 'update') last.kind.move_path = move[1]
+  }
+  return codexFileActivity(changes)
+}

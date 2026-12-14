@@ -1,0 +1,18 @@
+type RequestCrypto = { randomUUID?: () => string; getRandomValues?: (bytes: Uint8Array<ArrayBuffer>) => unknown }
+
+export function canCreateRequestId(cryptoApi: unknown = globalThis.crypto): boolean {
+  return cryptoApi !== null && typeof cryptoApi === 'object' &&
+    (('randomUUID' in cryptoApi && typeof cryptoApi.randomUUID === 'function') ||
+      ('getRandomValues' in cryptoApi && typeof cryptoApi.getRandomValues === 'function'))
+}
+
+export function createRequestId(cryptoApi: RequestCrypto | null | undefined = globalThis.crypto) {
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID()
+  if (typeof cryptoApi?.getRandomValues !== 'function') throw new Error('Secure randomness is unavailable for request IDs')
+  const bytes = new Uint8Array(16)
+  cryptoApi.getRandomValues(bytes)
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = [...bytes].map(value => value.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}

@@ -8,7 +8,15 @@
   "exports": {
     ".": "./index.mjs",
     "./client": "./ui/client.js",
-    "./registry": "./registry.mjs",
+    "./registry": {
+      "types": "./engines/registry-types.d.mts",
+      "default": "./registry.mjs"
+    },
+    "./engine-types": {
+      "types": "./engines/types.d.mts"
+    },
+    "./session-pet": "./server/session-pet.mjs",
+    "./session-pet/locale/*.json": "./locale/session-pet/*.json",
     "./engines/*": "./engines/*.mjs",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
@@ -33,24 +41,66 @@
     }
   },
   "scripts": {
-    "build:ui": "node ui/build.mjs"
+    "check:migration": "node scripts/check-js-migration.mts",
+    "check:engine-types": "tsc -p tsconfig.engine.json",
+    "check:browser-types": "tsc -p tsconfig.browser.json",
+    "check:ui-types": "tsc -p tsconfig.ui.json",
+    "check": "npm run check:migration && npm run check:engine-types && npm run check:browser-types && npm run check:ui-types",
+    "test": "npm run check && node --test \"test/*.test.{mjs,mts,ts}\" \"ui/*.test.{mjs,mts,ts}\"",
+    "build:server": "node scripts/build-server.mts",
+    "build:ui": "node ui/build.mts"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-api-job-controller": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-remote-access": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-remotes": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-session-controller": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-terminal-controller": "0.2.2-rc.5",
     "@deepseek-ai/dsh-api-workspace-controller": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-workspace-files": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-locale": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-modules": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-shortcuts": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-store": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-attachment": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-chat": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-context-menu": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-conversation": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-dockkit": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-file-actions": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-input-trigger": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-jobs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-layout": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-open-in-app": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-settings": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-sidebar": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-sidebar-documentpreview": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-sidebar-right": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-sidebar-terminal": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-theme": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-workspace": "0.2.2-rc.5",
     "@deepseek-ai/dsh-experimental-client-ui-forge": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-jobs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-stats": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-token-meter": "0.2.2-rc.5",
     "@deepseek-ai/dsh-util-workspace-path": "0.2.2-rc.5",
     "@tanstack/react-virtual": "3.14.9",
+    "@types/node": "22.20.0",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.7",
     "clsx": "^2.1.1",
     "esbuild": "^0.28.1",
-    "mime": "4.1.0"
+    "fflate": "0.8.3",
+    "mime": "4.1.0",
+    "playwright": "1.62.1",
+    "typescript": "6.0.3"
   },
   "overrides": {
     "@deepseek-ai/dsh-http-proxy": {

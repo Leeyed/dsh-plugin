@@ -1,0 +1,11 @@
+.actions.actions {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: calc(28px + var(--dsh-content-font-delta, 0px));
+  row-gap: 2px;
+}
+
+.actions > span:last-child {
+  max-width: 100%;
+  flex-wrap: wrap;
+}

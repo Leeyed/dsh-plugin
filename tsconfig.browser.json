@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.engine.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": ["test/smoke/**/*browser*.mts", "test/smoke/**/*.ts"],
+  "exclude": []
+}

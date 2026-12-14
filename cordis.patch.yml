@@ -1,3 +1,5 @@
 - insert:
     - id: direct-chat
       name: dsh-direct-chat
+    - id: direct-chat-session-pet
+      name: dsh-direct-chat/session-pet

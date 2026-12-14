@@ -8,6 +8,15 @@
   border-radius: 3px;
 }
 
+@media (hover: hover) {
+  [role="treeitem"]:is(:focus-visible, :has(:focus-visible)) > [data-dchat-workspace-actions],
+  .dchat-session-group-heading:has(:focus-visible) > [data-dchat-group-actions],
+  html[data-input-modality="keyboard"] [role="treeitem"]:focus-within > [data-dchat-workspace-actions],
+  html[data-input-modality="keyboard"] .dchat-session-group-heading:focus-within > [data-dchat-group-actions] {
+    display: inline-flex;
+  }
+}
+
 .dchat-sidebar-native-logo {
   display: inline-grid;
   place-items: center;
@@ -230,6 +239,89 @@
 
 .dchat-sidebar-refresh[data-error] {
   color: var(--dsw-alias-state-error-primary);
+}
+
+.dchat-session-group-heading {
+  padding-inline-start: calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 0px) + 12px + var(--dsh-workspace-indent, 0px));
+}
+
+.dchat-session-group-toggle {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  flex: 1;
+  gap: var(--dsh-sidebar-label-gap);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dchat-session-group-toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.dchat-session-group-count,
+.dchat-session-group-empty {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.dchat-session-group-count {
+  flex: none;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .dchat-session-group-heading:is(:hover, :has(:focus-visible), :has([aria-haspopup="menu"][aria-expanded="true"])) .dchat-session-group-count { display: none; }
+}
+
+@media (hover: none) {
+  .dchat-session-group-heading[data-expanded="false"] > [data-dchat-group-actions],
+  .dchat-session-group-heading[data-expanded="true"] .dchat-session-group-count { display: none; }
+}
+
+.dchat-session-group-empty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 5px 0;
+  padding-inline-start: calc(var(--dsh-sidebar-row-padding, 12px) + 29px + var(--dsh-workspace-indent, 0px));
+}
+
+.dchat-session-group-empty button {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dchat-session-group-empty button:is(:hover, :focus-visible) { color: var(--dsw-alias-label-primary); text-decoration: underline; }
+.dchat-session-group-path { margin-bottom: 12px; overflow-wrap: anywhere; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dchat-session-group-picker { max-height: min(45dvh, 320px); overflow-y: auto; margin-top: 8px; }
+.dchat-session-group-picker label { display: flex; gap: 10px; align-items: center; padding: 8px 4px; cursor: pointer; }
+.dchat-session-group-picker label:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dchat-session-group-picker label > span { min-width: 0; overflow-wrap: anywhere; }
+.dchat-session-group-picker small { display: block; color: var(--dsw-alias-label-secondary); }
+
+[class*="groupSection"] .dchat-session-group-members :where([role="treeitem"][data-row-key^="session:"]) {
+  padding-inline-start: calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 0px) + 29px + var(--dsh-workspace-indent, 0px));
+}
+
+.dchat-session-group-members > * + * {
+  margin-top: 2px;
+}
+
+.dchat-session-group-select {
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 /* Night City paints these buttons yellow, then also paints every sidebar SVG yellow. */

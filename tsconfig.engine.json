@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "target": "ES2022",
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["ES2022", "ES2023.Array", "ES2024.Collection", "ES2024.Promise", "ES2024.String"]
+  },
+  "include": [
+    "index.mts", "registry.mts", "engines/*.mts", "examples/*.mts", "scripts/*.mts",
+    "server/*.mts", "shared/*.mts", "test/**/*.mts"
+  ],
+  "exclude": ["test/smoke/**/*browser*.mts"]
+}
