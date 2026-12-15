@@ -28,7 +28,7 @@ type Replies = {
   'session/new': SessionReply; 'session/resume': SessionReply; 'session/fork': SessionReply; 'session/load': SessionReply;
   'session/set_config_option': SessionReply; 'session/close': unknown; 'session/prompt': TurnReply;
 };
-type Events = Pick<EngineEvents, 'permission' | 'elicitation' | 'turn_usage' | 'usage' | 'history'> & { update: { sessionId?: string; update: AgyUpdate } };
+type Events = Pick<EngineEvents, 'permission' | 'elicitation' | 'turn_usage' | 'usage' | 'history' | 'agentIndexChanged'> & { update: { sessionId?: string; update: AgyUpdate } };
 type Launch = { cwd: string; env?: NodeJS.ProcessEnv; resumeId?: string; forkFrom?: string; replayHistory?: boolean; appDataDirectory?: string;
   geminiDirectory?: string; agyMcpServers?: AgyStdioServer[]; agyDsh?: AgyDsh; chatTool?: ChatTool; signal?: AbortSignal; emit(...event: { [K in keyof Events]: [K, Events[K]] }[keyof Events]): void };
 const cancelledPermission = { outcome: { outcome: 'cancelled' } };
@@ -126,7 +126,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
   const pending = new Map<RequestId, {resolve(reply: unknown): void; reject(cause: unknown): void; timer: NodeJS.Timeout | 0}>();
   const permissions = new Map<string, { id: RequestId; options: Permission['options'] }>();
   const elicitations = new Map<string, { id: RequestId }>();
-  const toolUpdate = newAgyToolUpdates();
+  const toolUpdate = newAgyToolUpdates(() => emit('agentIndexChanged', {}));
   const forkUpdates: Frame[] = [];
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   let requestId = 0;
@@ -134,8 +134,9 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
   let sessionId: string | undefined;
   let capabilities: { image: boolean; audio: boolean; fork?: boolean; imageMimeTypes?: readonly string[] };
   let history: ReturnType<typeof createAgyReplay> | undefined;
-  let turn: { sent: boolean; cancelled: boolean; echo?: PromptEcho; timer?: NodeJS.Timeout } | undefined;
-  let steering: (PromiseWithResolvers<void> & { echo: PromptEcho; accepted?: () => void }) | undefined;
+  let turn: { sent: boolean; cancelled: boolean; echo?: PromptEcho; timer?: NodeJS.Timeout; agentCalls: Set<string> } | undefined;
+  type Steering = { id: number; echo: PromptEcho; accepted?: () => void; timer?: NodeJS.Timeout };
+  let steering: Steering | undefined;
   const options = createAgyOptions(agyDsh, { requireOpen, getTurn: () => turn,
     setOption: (configId, value) => request('session/set_config_option', { sessionId, configId, value }) });
 
@@ -177,9 +178,8 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     }
   }
 
-  function request<M extends keyof Replies>(method: M, params: Record<string, unknown>, timeout = 30_000): Promise<Replies[M]> {
+  function request<M extends keyof Replies>(method: M, params: Record<string, unknown>, timeout = 30_000, id = ++requestId): Promise<Replies[M]> {
     if (transportError) return Promise.reject(transportError);
-    const id = ++requestId;
     return new Promise((resolve, reject) => {
       const timer = timeout && setTimeout(() => {
         pending.delete(id);
@@ -200,7 +200,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       }
       const expectedSession = sessionId ?? resumeId;
       if (expectedSession && params.sessionId !== expectedSession) return;
-      let update = toolUpdate(params.update);
+      let update = toolUpdate(params.update, closing || history ? undefined : turn?.agentCalls);
       if (history && !replayUpdates.has(update.sessionUpdate)) {
         history.receive(update);
         return;
@@ -211,13 +211,15 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
         if (turn?.echo && matchesPromptEcho(turn.echo, update.content)) {
           turn.echo = undefined;
         } else if (steering && matchesPromptEcho(steering.echo, update.content)) {
-          const { accepted, resolve, reject } = steering;
-          steering = undefined;
+          const { id, accepted } = steering;
+          const entry = pending.get(id);
+          if (!entry) return;
+          pending.delete(id);
           try {
             accepted?.();
-            resolve();
+            entry.resolve(undefined);
           } catch (error) {
-            reject(error);
+            entry.reject(error);
           }
         }
       } else if (turn && ['agent_message_chunk', 'agent_thought_chunk', 'tool_call'].includes(update.sessionUpdate)) {
@@ -311,33 +313,47 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     return content;
   }
 
-  async function steer(text: string, attachments: readonly EngineMedia[] = [], accepted?: () => void) {
+  async function steer(text: string, attachments: readonly EngineMedia[] = [], accepted?: () => void, wait?: AbortSignal) {
     requireOpen();
+    wait?.throwIfAborted();
     if (!turn?.sent || turn.cancelled) {
       throw Object.assign(new Error('The AGY turn is no longer accepting messages'), { status: 409 });
     }
     if (steering) throw Object.assign(new Error('AGY steering is in progress'), { status: 409 });
     const prompt = promptContent(text, attachments);
-    const receipt = Promise.withResolvers<void>();
-    const attempt = { ...receipt, echo: trackPromptEcho(prompt), accepted };
+    const attempt: Steering = { id: ++requestId, echo: trackPromptEcho(prompt), accepted };
     steering = attempt;
-    // AGY ACP steers an active turn with a second prompt on the same session.
-    // Its response can wait for the entire turn after a user input update confirms delivery.
-    const response = request('session/prompt', { sessionId, prompt }, 0).then(result => {
-      if (result?.stopReason === 'cancelled') throw Object.assign(new Error('AGY cancelled the follow-up'), { status: 409 });
-    });
+    const abortWait = () => endSteering(attempt);
+    wait?.addEventListener('abort', abortWait, { once: true });
+    // Either the input echo or the RPC reply settles the same request, never both.
     try {
-      await Promise.race([receipt.promise, response]);
+      const result = await request('session/prompt', { sessionId, prompt }, 0, attempt.id);
+      if (result?.stopReason === 'cancelled') throw Object.assign(new Error('AGY cancelled the follow-up'), { status: 409 });
     } finally {
+      wait?.removeEventListener('abort', abortWait);
+      clearTimeout(attempt.timer);
+      pending.delete(attempt.id);
       if (steering === attempt) steering = undefined;
     }
   }
 
+  function endSteering(attempt: Steering) {
+    const entry = pending.get(attempt.id);
+    pending.delete(attempt.id);
+    entry?.reject(Object.assign(new Error('AGY did not confirm the follow-up. Check the conversation before retrying.'),
+      { status: 409, code: 'steering_unconfirmed' }));
+  }
+
+  function finishSteeringAfterGrace() {
+    // ACP may reply to the second prompt just after the original turn ends.
+    if (steering) steering.timer = setTimeout(endSteering, 1500, steering).unref();
+  }
+
   async function prompt(text: string, attachments: readonly EngineMedia[] = []) {
     requireOpen();
-    if (turn) throw new Error('An AGY turn is already running');
+    if (turn || steering) throw new Error('An AGY turn is already running');
     const content = promptContent(text, attachments);
-    turn = { sent: false, cancelled: false, echo: trackPromptEcho(content) };
+    turn = { sent: false, cancelled: false, echo: trackPromptEcho(content), agentCalls: new Set() };
     try {
       await options.wait();
       if (turn.cancelled) return { stopReason: 'cancelled' };
@@ -366,6 +382,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     } finally {
       clearTimeout(turn.timer);
       turn = undefined;
+      finishSteeringAfterGrace();
       cancelPermissions();
       cancelElicitations();
     }
@@ -411,6 +428,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
   }
 
   function cancel() {
+    if (steering) endSteering(steering);
     if (!turn || turn.cancelled || transportError) return;
     turn.cancelled = true;
     if (!turn.sent) return;
@@ -532,7 +550,8 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     requireOpen();
     if (replayed) emit('history', { messages: replayed });
     return { id: sessionId, get options() { return options.visibleOptions(); }, get capabilities() { return visibleCapabilities(capabilities, agyDsh); },
-      prompt, steer, configure: options.configure, approve, elicit, cancel, close, disconnected: exited };
+      prompt, steer, steeringConfirmation: 'deferred' as const,
+      configure: options.configure, approve, elicit, cancel, close, disconnected: exited };
   } catch (error) {
     await close().catch(() => {});
     throw startupFailure(error);

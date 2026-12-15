@@ -202,6 +202,44 @@ test('a child status change alone updates the global sidebar stream', async t =>
   } finally { await reader.cancel() }
 })
 
+test('native worker hints refresh a cached index once and live timing follows the current run', {timeout:5000}, async t => {
+  const { root, request, json } = await fixture(t, async root => {
+    const file = join(root, 'worker.mjs')
+    await writeFile(file, `export let emit, calls = 0, visible = false
+      export function spawn() { visible = true; for (let i = 0; i < 6; i++) emit('agentIndexChanged', {}) }
+      export const engine = { id:'agent', label:'Agent', start(options) {
+        emit = options.emit
+        return { id:'parent', options:[], close() {} }
+      }, history: { list() { calls++; return visible ? [{ remoteId:'worker', nativeParent:'parent',
+        status:'running', cwd:${JSON.stringify(root)} }] : [] }, messages: () => [] } }`)
+    return [file]
+  })
+  const session = await json(201, '/sessions', { engine:'agent', cwd:root })
+  const adapter: { calls:number; spawn():void; emit(type:string,data:object):void } = await import(join(root,'worker.mjs'))
+  const path = `/sessions/${session.id}`
+  const agents = async () => rows((await json(200, path)).agents)
+  assert.deepEqual(await agents(), [])
+  const reader = (await request(`${path}/events`)).body!.getReader()
+  try {
+    await reader.read()
+    const before = adapter.calls
+    adapter.spawn()
+    let events = ''
+    while (!events.includes('native:worker')) events += new TextDecoder().decode((await reader.read()).value)
+    assert.match(events, /"type":"agents"/)
+    assert.equal(adapter.calls, before + 1)
+    const change = (status:string, startedAt?:number) => adapter.emit('agent', {id:'worker',name:'Worker',status,startedAt})
+    change('running', 12345)
+    change('in_progress')
+    assert.equal((await agents())[0].startedAt, 12345)
+    change('completed')
+    assert.equal((await agents())[0].startedAt, undefined)
+    const restart = Date.now()
+    change('running')
+    assert.ok(Number((await agents())[0].startedAt) >= restart)
+  } finally { await reader.cancel() }
+})
+
 test('live agent events reach an open child by agent id without granting turn control', async t => {
   const { root, request, json } = await fixture(t, async root => {
     const file = join(root, 'worker.mjs')
@@ -247,7 +285,7 @@ test('unmount stops polling child tasks even when the last turn left one running
       export let calls = 0
       export const engine = { ...echo, start: options => echo.start({ ...options, resumeId: 'parent' }),
         history: { list: () => [{ remoteId: 'child', nativeParent: 'parent', cwd: ${JSON.stringify(root)} }],
-          messages: () => [], childStatus() { calls++; return 'running' } } }`)
+          messages: () => [], childActivity() { calls++; return {status:'running'} } } }`)
     return [file]
   })
   const counter: { calls: number } = await import(join(root, 'children.mjs'))

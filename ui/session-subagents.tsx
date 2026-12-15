@@ -6,16 +6,24 @@ import { createPortal } from 'react-dom'
 import {
   focusWithoutRing, IconChevronRightOutlineRegular, IconUsersOutlineRegular, MenuSurface, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { formatDuration } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/StatsPills.tsx'
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionState } from './session-events.mts'
-import type { Translate } from './SidebarActions.tsx'
 
 type Agent = NonNullable<SessionState['agents']>[number]
 type AgentActions = { openChild(id: string): void; t: Translate }
 type Focus = 'first' | 'panel'
 export type AgentSummary = { id: string; agents: readonly Agent[]; ready: boolean; error?: string }
 
+const isRunning = (agent: Agent) => agent.status === 'running' || agent.status === 'in_progress'
+function runningStart(agent: Agent) {
+  const { startedAt } = agent
+  if (isRunning(agent) && typeof startedAt === 'number' && Number.isFinite(startedAt) && startedAt > 0) return startedAt
+}
+
 export function SubagentCatalog({ summary, openChild, t }: AgentActions & { summary?: AgentSummary | null }) {
   const [open, setOpen] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const count = useRef<HTMLSpanElement>(null)
@@ -26,7 +34,8 @@ export function SubagentCatalog({ summary, openChild, t }: AgentActions & { summ
   const id = useId()
   const anchorName = `--dchat-subagents-${id.replace(/[^a-z\d-]/gi, '')}`
   const agents = summary?.agents ?? []
-  const running = agents.filter(agent => agent.status === 'running' || agent.status === 'in_progress').length
+  const running = agents.filter(isRunning).length
+  const timing = open && agents.some(agent => runningStart(agent) !== undefined)
   const label = summary?.ready || agents.length
     ? t(agents.length === 1 ? 'agents.count.one' : 'agents.count.other', { count: agents.length })
     : t('agents.title')
@@ -39,6 +48,12 @@ export function SubagentCatalog({ summary, openChild, t }: AgentActions & { summ
     if (restoreFocus && trigger.current) focusWithoutRing(trigger.current)
   }, [])
 
+  useLayoutEffect(() => {
+    if (!timing) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [timing])
   useEffect(() => {
     if (!open) return
     const inside = (node: EventTarget | null) => node instanceof Node && (root.current?.contains(node) || panel.current?.contains(node))
@@ -124,7 +139,7 @@ export function SubagentCatalog({ summary, openChild, t }: AgentActions & { summ
       <div className="dchat-agent-panel-body">
         {summary?.error && <p className="dchat-agent-notice" role="alert">{summary.error}</p>}
         {agents.length > 0 ? <div role="tree" aria-label={t('agents.catalog')}>
-          {agents.map(agent => <SubagentRow key={agent.id} agent={agent} openChild={id => {
+          {agents.map(agent => <SubagentRow key={agent.id} agent={agent} now={now} openChild={id => {
             close()
             openChild(id)
           }} t={t} />)}
@@ -149,11 +164,13 @@ export function agentPresentation(status: string, t: Translate) {
     state: Object.hasOwn(states, status) ? states[status] : 'idle' as const }
 }
 
-function SubagentRow({ agent, openChild, t }: AgentActions & { agent: Agent }) {
+function SubagentRow({ agent, now, openChild, t }: AgentActions & { agent: Agent; now: number }) {
   const name = agent.name || agent.id
   const parallel = agent.kind === 'parallel' || (!agent.kind && agent.sessionId)
   const caption = [parallel ? t('agents.parallel') : null, agent.detail].filter(Boolean).join(' · ')
-  const { label: status, state } = agentPresentation(agent.status, t)
+  const { label, state } = agentPresentation(agent.status, t)
+  const startedAt = runningStart(agent)
+  const status = startedAt === undefined ? label : `${label} · ${formatDuration(Math.max(0, now - startedAt), t)}`
   const sessionId = agent.sessionId
   const launch = sessionId ? () => openChild(sessionId) : undefined
   return <div className="dchat-agent-row" role="treeitem" tabIndex={launch ? 0 : -1} aria-level={1}

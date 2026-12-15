@@ -8,7 +8,6 @@ type Usage = Pick<ReturnType<typeof codexLiveUsage>, 'flush' | 'finishSegment' |
 type StreamTurn = Parameters<ReturnType<typeof codexStream>['content']>[2]
 type Turn = Pick<CliTurn, 'result' | 'finished' | 'cancelled'> & Parameters<Usage['flush']>[0] &
   Pick<StreamTurn, 'command' | 'compactionItem' | 'reviewText' | 'reviewOutput' | 'planText' | 'items' | 'streamed'> & {
-    starting?: { id?: string }
     commandError?: unknown
   }
 type NativeTurn = { status?: unknown; error?: unknown }
@@ -67,7 +66,6 @@ export function codexResult<T extends Turn>({
           return
         }
         turn.id = undefined
-        turn.starting = undefined
         turn.planText = undefined
         turn.items.clear()
         turn.streamed.clear()

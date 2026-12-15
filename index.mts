@@ -741,7 +741,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
   }
 
   const { localIdFor, agentList, notifyAgents, observedAgentStatus, refreshForView, showsRunningAgents,
-    hasRunningAgents, refreshIndexedAgents, ensureAgentPoll, detach } = createSessionAgents({
+    hasRunningAgents, refreshIndexedAgents, scheduleAgentRefresh, ensureAgentPoll, detach } = createSessionAgents({
     sessions, signal: controller.signal, children: catalog.children, findChild: nativeEntryFor, broadcastGlobalStatus,
     notifyStatus: (s, status) => broadcast(s, 'observedAgentStatus', status),
     notify: s => {
@@ -1073,7 +1073,8 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     if(artifactsChanged || wasArchived!==isArchived(s.record)) broadcastGlobalStatus()
   }
   const { emit: publishEvent, finishActivity, updateQuestionStep, settlePendingQuestions } = createSessionEvents({
-    broadcast, broadcastGlobalStatus, publishMessage, snapshot, save, scheduleSave, setNativeTitle, scheduleRelease, notifyAgents, taskState,
+    broadcast, broadcastGlobalStatus, publishMessage, snapshot, save, scheduleSave, setNativeTitle, scheduleRelease, notifyAgents,
+    refreshAgents: scheduleAgentRefresh, taskState,
   })
   function indexedParentId(record: Row, entry?: Entry) {
     if (!isPreviousNativeParent(record,entry)) return localIdFor(record.engine,entry?.nativeParent)
@@ -1164,7 +1165,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       ...(s.record.handoffContext ? { handoffContext: s.record.handoffContext } : {}),
       ...(s.record.pendingHandoff ? { pendingHandoff: s.record.pendingHandoff } : {}),
       ...(engine === 'agy' ? {reviewArtifacts:s.reviewArtifacts ??= reviewArtifacts(s.record)} : {}),
-      ...(engine === 'agy' && s.steering?.echo ? {steering:s.steering.echo} : {}),
+      ...(s.steering?.echo ? {steering:s.steering.echo} : {}),
       ...(s.openError ? { error: s.openError, ...(s.openErrorCode ? { errorCode: s.openErrorCode } : {}) }
         : s.record.lastError ? { error: s.record.lastError } : {}),
       ...(busy && s.retryNotice ? { retry: s.retryNotice } : {}),
@@ -1437,6 +1438,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       for (const agent of s.record.nativeAgents ?? []) {
         if (!activeTask(agent.status) && agent.status !== 'in_progress') continue
         agent.status = 'interrupted'
+        delete agent.startedAt
         changed = true
       }
       if (changed) {
@@ -2825,6 +2827,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
         cancelIdleRelease(s)
         clearTimeout(s.executionPreviewTimer)
         clearInterval(s.indexTimer)
+        s.steering?.stopWaiting()
         if (s.turn?.settling) closing.push(s.turn.settling)
         else {
           // A stopped adapter need not settle its prompt. Its late callback no

@@ -3,14 +3,17 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { after, before, test } from 'node:test'
+import { after, before, test, type TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { engine as codexEngine } from '../engines/codex.mjs'
 import type { EngineMedia, EngineUpdate } from '../engines/types.mjs'
 import { startClaude } from '../server/claude-driver.mjs'
 import type { CliPromptEvents } from '../server/cli-prompts.mjs'
 import { inspectCodexThread } from '../server/codex-catalog.mjs'
 import { startCodex } from '../server/codex-driver.mjs'
+import { createLiveSession } from '../server/live-session.mjs'
 import { pluginVersion } from '../server/plugin-version.mjs'
+import { createSessionTurns } from '../server/session-turns.mjs'
 
 const header = `#!/usr/bin/env node
 import assert from 'node:assert/strict'
@@ -43,6 +46,7 @@ let showSkill = true
 let compactCount = 0
 let reviewCount = 0
 let goal
+let heldStart, heldSteer
 let tokens = { totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0 }
 const note = (method, params) => send({ method, params: { threadId, turnId, ...params } })
 const complete = status => note('turn/completed', { turn: { id: turnId, status } })
@@ -71,6 +75,25 @@ lines.on('line', line => {
   }
   if (method === 'initialized') return
   if (method === 'thread/name/set') {
+    if (params.name === 'fixture finish parent') {
+      assert.ok(heldStart || heldSteer)
+      complete('completed')
+      return respond({})
+    }
+    if (params.name === 'fixture release acknowledgement') {
+      const release = heldStart || heldSteer
+      assert.ok(release)
+      heldStart = heldSteer = undefined
+      release()
+      return respond({})
+    }
+    if (params.name === 'fixture finish worker') {
+      for (const [worker, id, status] of [
+        ['foreign-worker', 'foreign-turn', 'completed'], ['steer-worker', 'stale-turn', 'failed'],
+        ['steer-worker', 'worker-turn', 'completed'], ['steer-worker', 'worker-turn', 'failed'],
+      ]) note('turn/completed', { threadId: worker, turn: { id, status } })
+      return respond({})
+    }
     assert.match(params.threadId, /^[0-9a-f-]{36}$/)
     assert.equal(params.name, 'Native fixture name')
     return respond({})
@@ -256,8 +279,17 @@ lines.on('line', line => {
     else assert.deepEqual(params.input, [{ type: 'text', text, text_elements: [] }])
     if (text === 'cancel') return setTimeout(() => respond({ turn: { id: turnId } }), 40)
     note('turn/started', { turn: { id: turnId } })
-    respond({ turn: { id: turnId } })
-    if (text === 'steering fixture') {
+    if (text === 'hold start acknowledgement' || text === 'plan-hold-start') {
+      const id = turnId
+      heldStart = () => respond({ turn: { id } })
+    } else respond({ turn: { id: turnId } })
+    if (text === 'steering with worker') {
+      note('item/completed', { item: { type: 'subAgentActivity', agentThreadId: 'steer-worker', kind: 'started' } })
+      for (const [worker, id] of [['steer-worker', 'worker-turn'], ['foreign-worker', 'foreign-turn']]) {
+        note('turn/started', { threadId: worker, turn: { id } })
+      }
+    }
+    if (['steering fixture', 'steering with worker', 'hold start acknowledgement'].includes(text)) {
       return note('item/agentMessage/delta', { itemId: 'message', delta: 'Ready' })
     }
     if (text === 'ordered progress') {
@@ -314,7 +346,7 @@ lines.on('line', line => {
         threadId: text, turnId: 'worker-turn', command: 'echo worker',
       } })
     }
-    if (['plan-only', 'plan-stay', 'Revise the plan.'].includes(text)) {
+    if (['plan-only', 'plan-stay', 'plan-hold-start', 'Revise the plan.'].includes(text)) {
       assert.equal(params.collaborationMode?.mode, 'plan')
       note('item/started', { item: { id: 'plan-1', type: 'plan' } })
       const revised = text === 'Revise the plan.'
@@ -381,6 +413,11 @@ lines.on('line', line => {
       return send({ id, error: { code: -32600, message: 'expected active turn id did not match' } })
     }
     if (text === 'wrong acknowledgement') return respond({ turnId: 'different-turn' })
+    if (text === 'hold steering acknowledgement') {
+      const expected = params.expectedTurnId
+      heldSteer = () => respond({ turnId: expected })
+      return
+    }
     assert.deepEqual(params.input, [{ type: 'image', url: 'data:image/png;base64,aW1hZ2U=' },
       { type: 'text', text: 'Follow-up', text_elements: [] }])
     respond({ turnId })
@@ -414,10 +451,11 @@ if (resume) assert.ok(existsSync('claude-history'))
 let model = 'default'
 let effort = 'default'
 let contextMode
+let steerRoot, steerCount = 0
 const event = (type, fields) => send({ type, session_id: sessionId, ...fields })
 const complete = () => event('result', { subtype: 'success' })
 lines.on('line', line => {
-  const { type, request_id, request, message, response } = JSON.parse(line)
+  const { type, request_id, request, message, response, session_id, parent_tool_use_id, uuid } = JSON.parse(line)
   if (type === 'control_request') {
     const respond = response => send({ type: 'control_response', response: { subtype: 'success', request_id, response } })
     switch (request.subtype) {
@@ -444,6 +482,15 @@ lines.on('line', line => {
       case 'apply_flag_settings': effort = request.settings.effortLevel ?? 'default'; return respond({})
       case 'interrupt':
         assert.equal(request.cancel_queued, true)
+        if (steerRoot) {
+          assert.equal(steerCount, 1)
+          respond({})
+          complete()
+          const task = { subtype: 'task_notification', task_id: 'steer-worker', status: 'completed' }
+          event('system', { ...task, run_id: 'stale-run', status: 'failed' })
+          event('system', { ...task, run_id: 'worker-run', session_id: 'foreign-session', status: 'failed' })
+          return event('system', { ...task, run_id: 'worker-run' })
+        }
         respond({})
         return complete()
     }
@@ -455,6 +502,21 @@ lines.on('line', line => {
       return complete()
     }
     const [{ text }] = message.content
+    if (text === 'steering with worker') {
+      steerRoot = uuid
+      event('system', { subtype: 'task_started', task_id: 'steer-worker', task_type: 'local_agent', run_id: 'worker-run' })
+      return event('result', { subtype: 'success', result: 'not the parent result', parent_tool_use_id: 'worker-tool' })
+    }
+    if (text === 'local steering without echo') {
+      assert.equal(session_id, sessionId)
+      assert.equal(parent_tool_use_id, null)
+      assert.match(steerRoot, /^[a-f0-9-]{36}$/)
+      assert.match(uuid, /^[a-f0-9-]{36}$/)
+      assert.notEqual(uuid, steerRoot)
+      assert.deepEqual(message, { role: 'user', content: [{ type: 'text', text }] })
+      steerCount++
+      return
+    }
     if (text === 'cancel') return
     if (text === 'missing model') {
       event('assistant', { error: 'model_not_found', apiErrorStatus: 404,
@@ -719,6 +781,7 @@ function collect() {
   return {
     emit,
     events,
+    agentStates: () => events.flatMap(event => event[0] === 'agent' ? [[event[1].id, event[1].status]] : []),
     updates: () => events.filter(event => event[0] === 'update').map(([, data]) => data.update),
     nextPermission() {
       const result = Promise.withResolvers<CliPromptEvents['permission']>()
@@ -966,6 +1029,157 @@ test('Codex steers the identified turn and keeps using it after a rejected reque
   assert.deepEqual(await turn, { stopReason: 'end_turn' })
   assert.equal(output.text(), 'Ready followed')
   await assert.rejects(session.steer('turn is finished'), { status: 409 })
+})
+
+function steeringOutput() {
+  const output = collect()
+  const ready = Promise.withResolvers<void>()
+  return { ...output, ready: ready.promise, emit(...event: Event) {
+    output.emit(...event)
+    const [type, data] = event
+    if (type === 'update' && isTextUpdate(data.update) && data.update.content.text === 'Ready') ready.resolve()
+  } }
+}
+
+async function codexSteeringTurn(t: TestContext) {
+  const output = steeringOutput()
+  const adapter = await startCodex({ cwd, emit: output.emit, signal: t.signal })
+  t.after(() => adapter.close())
+  const live = createLiveSession({ id: 'steering-session', engine: 'codex', cwd, messages: [], createdAt: 0, updatedAt: 0 })
+  const turnAdapter = live.adapter = { ...adapter, accountUsage: undefined }
+  const done = Promise.withResolvers<unknown>()
+  const turns = createSessionTurns({
+    attachments: {
+      stageAttachments: () => ({ attachments: [], references: [], media: [], discard() {} }),
+      stageQueueItem: () => { throw Error('Unexpected queue staging') },
+      discardQueueFiles() {}, queuedAttachments: () => [],
+    },
+    open: async () => turnAdapter, release() {}, releaseUnconfirmed() {}, requireWritable() {}, canDrain: () => false,
+    resolvePrompt() {}, reviewArtifacts: () => [], refreshEngine: async () => {}, refreshAfterTurn() {}, scheduleRelease() {},
+    prepareHistory() {}, shareSettledHistory() {}, save() {}, taskState() {}, broadcastGlobalStatus() {}, snapshot: () => ({}),
+    emit() {}, finishActivity() {}, settlePendingQuestions: () => false,
+    broadcast(_, type, data) {
+      if (type === 'done' || type === 'error') done.resolve(data)
+    },
+  })
+  await turns.startPrompt(live, 'steering with worker', [])
+  await output.ready
+  const item = { id: 'queued-steering', text: 'hold steering acknowledgement' }
+  live.record.queue.push(item)
+  return { adapter, done: done.promise, item, live, output, turns }
+}
+
+test('Codex accepts a late matching turn/start acknowledgement during settlement', { timeout: 7000 }, async t => {
+  const output = steeringOutput()
+  const session = await startCodex({ cwd, emit: output.emit, signal: t.signal })
+  t.after(() => session.close())
+  const turn = session.prompt('hold start acknowledgement')
+  await output.ready
+  await session.rename('fixture finish parent')
+  assert.ok(session.steer)
+  await assert.rejects(session.steer('completed turn'), { status: 409 })
+  await session.rename('fixture release acknowledgement')
+  assert.deepEqual(await turn, finished)
+  assert.deepEqual(await session.prompt('next turn'), finished)
+})
+
+test('Codex retires a missing start reply after matching completion, ignoring it during the next turn', {timeout:4000}, async t => {
+  const output = steeringOutput()
+  const session = await startCodex({ cwd, emit:output.emit, signal:t.signal })
+  t.after(()=>session.close())
+  const first = session.prompt('hold start acknowledgement')
+  await output.ready
+  await session.rename('fixture finish parent')
+  assert.deepEqual(await first, finished)
+  const second = session.prompt('steering fixture')
+  await session.rename('fixture release acknowledgement')
+  await session.steer!('Follow-up', [{type:'image',name:'fixture.png',mimeType:'image/png',data:'aW1hZ2U='}])
+  assert.deepEqual(await second, finished)
+})
+
+test('Codex cancellation settles an interrupted turn even without a start reply', {timeout:4000}, async t => {
+  const output = steeringOutput()
+  const session = await startCodex({ cwd, emit:output.emit, signal:t.signal })
+  t.after(()=>session.close())
+  const first = session.prompt('hold start acknowledgement')
+  await output.ready
+  await session.cancel()
+  assert.deepEqual(await first, {stopReason:'cancelled'})
+  assert.deepEqual(await session.prompt('next turn'), finished)
+})
+
+test('Codex can implement a completed plan whose turn/start reply never arrived', {timeout:4000}, async t => {
+  const directory = join(cwd, 'codex-plan-ack')
+  mkdirSync(directory)
+  const output = collect()
+  const session = await startCodex({cwd:directory, emit:output.emit, signal:t.signal})
+  t.after(()=>session.close())
+  await session.configure('mode','plan')
+  const request = output.nextElicitation()
+  const pending = session.prompt('plan-hold-start')
+  const plan = await request
+  session.elicit(plan.id,{action:'accept',content:{decision:'implement'}})
+  assert.deepEqual(await pending,finished)
+  assert.match(output.text(),/Implemented plan\./)
+  await session.rename('fixture release acknowledgement')
+  assert.deepEqual(await session.prompt('next turn'),finished)
+})
+
+for (const outcome of ['late acknowledgement', 'cancel before acknowledgement', 'missing acknowledgement'] as const) {
+  test(`Codex steering settlement: ${outcome}`, { timeout: 16_000 }, async t => {
+    const { adapter, done, item, live, output, turns } = await codexSteeringTurn(t)
+    const attempt = turns.runSteer(live, [{ text: item.text, item }], true)
+    const cancelled = outcome === 'cancel before acknowledgement'
+    const rejected = outcome === 'late acknowledgement' ? undefined : assert.rejects(attempt, { code: 'steering_unconfirmed' })
+    // Wait for dispatch before delivering parent completion or interrupt on the same wire.
+    assert.ok(live.steering)
+    await live.steering.dispatched
+    if (cancelled) await turns.cancelTurn(live)
+    else {
+      await adapter.rename('fixture finish parent')
+      while (!live.turn?.settling) await delay(5, undefined, { signal: t.signal })
+      assert.equal(live.busy, true)
+      assert.deepEqual(live.record.queue, [item])
+      assert.deepEqual(live.record.messages.map(row => row.text), ['steering with worker'])
+    }
+    if (rejected) await rejected
+    else {
+      await adapter.rename('fixture release acknowledgement')
+      await attempt
+    }
+    assert.deepEqual(await done, { stopReason: cancelled ? 'cancelled' : 'end_turn' })
+    assert.equal(live.busy, false)
+    assert.equal(live.steering, null)
+    if (rejected) await adapter.rename('fixture release acknowledgement')
+    assert.deepEqual(live.record.queue, rejected ? [item] : [])
+    assert.equal(live.queuePaused, Boolean(rejected))
+    assert.deepEqual(live.record.messages.map(row => row.text), rejected
+      ? ['steering with worker'] : ['steering with worker', item.text])
+    await adapter.rename('fixture finish worker')
+    assert.deepEqual(output.agentStates(), [['steer-worker', 'running'], ['steer-worker', 'completed']])
+    assert.deepEqual(await adapter.prompt('next turn'), finished)
+  })
+}
+
+test('Claude writes steering locally without an echo and cancels queued input without settling the worker', { timeout: 7000 }, async t => {
+  const output = collect()
+  const workerDone = Promise.withResolvers<void>()
+  const session = await startClaude({ cwd, signal: t.signal, emit(...event) {
+    output.emit(...event)
+    if (event[0] === 'agent' && event[1].status === 'completed') workerDone.resolve()
+  } })
+  t.after(() => session.close())
+  assert.ok(session.steer)
+  await assert.rejects(session.steer('no active turn'), { status: 409 })
+  const turn = session.prompt('steering with worker')
+  await session.steer('local steering without echo')
+  await session.cancel()
+  assert.deepEqual(await turn, { stopReason: 'cancelled' })
+  await workerDone.promise
+  assert.deepEqual(output.agentStates(), [['steer-worker', 'running'], ['steer-worker', 'completed']])
+  assert.equal(output.text(), '')
+  await assert.rejects(session.steer('cancelled turn'), { status: 409 })
+  assert.deepEqual(await session.prompt('next turn'), finished)
 })
 
 test('Codex dispatches read-only MCP status and gated paused goals without model turns or secret fields', { timeout: 7000 }, async t => {

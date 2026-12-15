@@ -5,6 +5,12 @@ import { attachmentsFor } from "./session-attachments.mjs";
 import { isChild } from "./session-identity.mjs";
 import { titlePrefix } from "./preview-text.mjs";
 import { prepareTurn, withUserMessage, pendingQueueItem } from "./turn-input.mjs";
+function unconfirmedSteer() {
+  return Object.assign(
+    reject(409, "Follow-up not confirmed. Check the conversation before retrying."),
+    { code: "steering_unconfirmed" }
+  );
+}
 function createSessionTurns({
   attachments: { stageAttachments, stageQueueItem, discardQueueFiles, queuedAttachments },
   open,
@@ -114,8 +120,16 @@ function createSessionTurns({
     broadcast(s, "snapshot", snapshot(s));
     broadcastGlobalStatus();
     const finish = async (...[type, result]) => {
-      if (s.steering) await s.steering.promise.catch(() => {
-      });
+      if (s.steering) {
+        const pending2 = s.steering;
+        const timer = setTimeout(pending2.stopWaiting, 12e3);
+        try {
+          await pending2.promise.catch(() => {
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      }
       s.pendingTools?.clear();
       s.permissions.clear();
       s.elicitations.clear();
@@ -301,7 +315,7 @@ function createSessionTurns({
     if (!item || s.queuePaused || s.busy || s.forking || s.cancelling || !canDrain(s.record)) return;
     void startPrompt(s, item.text, [], item).catch((error) => queueFailure(s, error));
   }
-  function steer(s, entries, pauseOnFailure = false) {
+  async function runSteer(s, entries, pauseOnFailure = false) {
     const a = s.adapter;
     const turn = s.turn;
     if (!turn || turn.settling || s.cancelling || typeof a?.steer !== "function") {
@@ -309,11 +323,22 @@ function createSessionTurns({
     }
     if (s.steering) throw reject(409, "Steering is in progress");
     const send = a.steer.bind(a);
+    const deferred = a.steeringConfirmation === "deferred";
     const dispatched = Promise.withResolvers();
     dispatched.promise.catch(() => {
     });
+    const stopped = Promise.withResolvers();
+    stopped.promise.catch(() => {
+    });
+    const controller = new AbortController();
     const pending = {
       items: new Set(entries.flatMap((entry) => entry.item ? [entry.item] : [])),
+      stopWaiting() {
+        pending.cancelled = true;
+        const reason = unconfirmedSteer();
+        stopped.reject(reason);
+        controller.abort(reason);
+      },
       dispatched: dispatched.promise,
       promise: dispatched.promise
     };
@@ -322,7 +347,10 @@ function createSessionTurns({
     pending.promise = Promise.resolve().then(async () => {
       for (const { text, files, item } of entries) {
         const attachments = item ? queuedAttachments(s, item, a.capabilities) : files;
-        const command = await resolvePrompt(s.record.engine, { text, attachmentCount: attachments.length, adapter: a });
+        const command = await Promise.race([
+          stopped.promise,
+          resolvePrompt(s.record.engine, { text, attachmentCount: attachments.length, adapter: a })
+        ]);
         requireWritable(s);
         if (s.turn !== turn || turn.settling || pending.cancelled || command) {
           throw reject(409, "Current turn does not accept steering");
@@ -334,7 +362,7 @@ function createSessionTurns({
           s.afterActivity = false;
           return s.record.messages.length;
         };
-        const dispatch = s.record.engine === "agy" ? boundary() : void 0;
+        const dispatch = deferred ? boundary() : void 0;
         let recorded = false;
         const commit = (position) => {
           if (recorded) return;
@@ -353,13 +381,16 @@ function createSessionTurns({
         try {
           let attempt;
           try {
-            attempt = Promise.resolve(send(prepared.prompt, prepared.media, () => commit(boundary())));
+            const response = send(prepared.prompt, prepared.media, () => {
+              if (!recorded && s.turn === turn && s.steering === pending && !pending.cancelled) commit(boundary());
+            }, controller.signal);
+            attempt = Promise.resolve(response);
           } catch (error) {
             attempt = Promise.reject(error);
           }
           if (!didDispatch) {
             didDispatch = true;
-            if (s.record.engine === "agy") {
+            if (deferred && !recorded) {
               pending.echo = item ? { ids: entries.flatMap((entry) => entry.item ? [entry.item.id] : []) } : {
                 text: prepared.message.text || (prepared.message.attachments ?? []).map((file) => file.name).join(", "),
                 start: dispatch ?? s.record.messages.length
@@ -369,12 +400,14 @@ function createSessionTurns({
             }
             dispatched.resolve();
           }
-          await attempt;
+          await Promise.race([attempt, stopped.promise]);
         } catch (error) {
           if (recorded) continue;
           prepared.discard();
-          if (item && !requestError(error).status) s.queuePaused = true;
-          throw error;
+          const { status, code } = requestError(error);
+          if (status === 409 && code !== "steering_unconfirmed") throw error;
+          if (item) s.queuePaused = true;
+          throw code === "steering_unconfirmed" ? error : unconfirmedSteer();
         }
         if (!recorded) commit(dispatch ?? boundary());
       }
@@ -382,7 +415,7 @@ function createSessionTurns({
     }).catch((error) => {
       dispatched.reject(error);
       if (pauseOnFailure && s.record.queue.some((item) => pending.items.has(item))) s.queuePaused = true;
-      if (didDispatch && s.record.engine === "agy" && !pending.cancelled && !s.cancelling) {
+      if (s.turn === turn && didDispatch && (requestError(error).code === "steering_unconfirmed" || deferred && !pending.cancelled && !s.cancelling)) {
         const message = requestError(error).message;
         turn.steerError = message;
         s.record.lastError = message;
@@ -396,11 +429,7 @@ function createSessionTurns({
       s.steering = null;
       broadcast(s, "snapshot", snapshot(s));
     });
-    return pending;
-  }
-  async function runSteer(s, entries, pauseOnFailure = false) {
-    const pending = steer(s, entries, pauseOnFailure);
-    if (s.record.engine !== "agy") return await pending.promise;
+    if (!deferred) return await pending.promise;
     pending.promise.catch(() => {
     });
     return await pending.dispatched;
@@ -412,9 +441,11 @@ function createSessionTurns({
       taskState(s, "cancelled");
     } else if (s.cancelling) {
       await s.cancelling;
-    } else if (s.turn && !s.turn.settling) {
+    } else if (s.turn?.settling) {
+      s.steering?.stopWaiting();
+    } else if (s.turn) {
       s.turn.cancelChatSend?.();
-      if (s.steering) s.steering.cancelled = true;
+      s.steering?.stopWaiting();
       s.cancelling = Promise.resolve().then(() => s.adapter?.cancel());
       try {
         await s.cancelling;

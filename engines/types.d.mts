@@ -64,7 +64,9 @@ export interface EngineEvents {
   update: { update: EngineUpdate }
   usage: EngineUsage
   turn_usage: { totalTokens: number; uncachedInputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; reasoningTokens?: number }
-  agent: { id: string; name: string; status: string; detail?: string }
+  agent: { id: string; name: string; status: string; detail?: string; startedAt?: number }
+  /** A native child may have been created before its identifier was reported. */
+  agentIndexChanged: Record<string, never>
   history: { messages: readonly HistoryMessage[] }
   retry: { detail: string; attempt?: number; maxAttempts?: number }
   elicitation: { id: string } & Record<string, unknown>
@@ -75,7 +77,7 @@ export interface EngineEvents {
 
 /** A discriminated tuple keeps the payload paired with its event name. */
 export type EngineEmit<Names extends keyof EngineEvents = keyof EngineEvents> = (...event: { [K in Names]: [K, EngineEvents[K]] }[Names]) => void
-type ChatEvents = 'agent' | 'update' | 'usage' | 'turn_usage' | 'history'
+type ChatEvents = 'agent' | 'agentIndexChanged' | 'update' | 'usage' | 'turn_usage' | 'history'
 
 export type DshProtocol = 'anthropic-messages' | 'openai-responses' | 'google-generative-ai'
 type DshRouteMode = 'direct' | 'auto' | 'converted'
@@ -133,7 +135,10 @@ export interface EngineSession {
   close(): Result<void>
   /** Required only for engines that emit permission requests. */
   approve?(toolCallId: string, optionId: string): Result<void>
-  steer?(text: string, attachments: readonly EngineMedia[], acknowledge: () => void): Result<void>
+  /** Default: wait for acknowledgement. Deferred sessions can accept queued input while waiting. */
+  readonly steeringConfirmation?: 'immediate' | 'deferred'
+  /** Abort releases this acknowledgement wait only, never a subsequent turn. */
+  steer?(text: string, attachments: readonly EngineMedia[], acknowledge: () => void, signal?: AbortSignal): Result<void>
   context?(): Result<ContextReport | undefined>
 }
 
@@ -144,6 +149,8 @@ export interface EngineHistoryEntry {
   workspaceDiscovery?: false
   title?: string
   createdAt?: number
+  /** Unix milliseconds for the current run, not the conversation's creation time. */
+  startedAt?: number
   updatedAt?: number
   nativeParent?: string
   archived?: boolean
@@ -171,6 +178,7 @@ interface Definition<Entry extends EngineHistoryEntry, Names extends keyof Engin
   history?: {
     list(query: { home: string; directory?: string; remoteId?: string }): Result<readonly Entry[]>
     messages(entry: Entry): Result<readonly HistoryMessage[]>
+    childActivity?(entry: Entry): Result<Pick<EngineHistoryEntry, 'status' | 'startedAt'>>
     metrics?(entry: Entry): Result<(EngineUsage & { turnMs?: number; tps?: number }) | undefined>
   }
   setArchived?(context: NativeSessionContext & { archived: boolean }): Result<void>

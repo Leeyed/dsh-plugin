@@ -54,7 +54,7 @@ class FixtureResponse<T> extends EventEmitter {
   get data(){assert(this.json !== undefined);return this.json}
 }
 
-async function fixture(t: TestContext, engineId = 'fixture') {
+async function fixture(t: TestContext, engineId = 'fixture', confirmation: 'deferred' | 'immediate' = 'immediate') {
   const dir = await mkdtemp(join(tmpdir(),'dchat-queue-'))
   const env = process.env.DSH_HOME
   process.env.DSH_HOME = dir
@@ -78,6 +78,7 @@ async function fixture(t: TestContext, engineId = 'fixture') {
     },start({resumeId,emit}){
       let current
       return {id:resumeId || randomUUID(),options:[],capabilities:{image:true},
+        steeringConfirmation:${JSON.stringify(confirmation)},
         prompt(text,media){
           const result = Promise.withResolvers()
           const chunk = text => emit('update',{update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}})
@@ -295,6 +296,91 @@ test('queued steering waits for acknowledgement and leaves rejected messages pen
   assert.equal((await session.view()).busy,false)
   assert.deepEqual((await session.view()).queue,[])
   assert.equal((await session.send('steering while idle','steer')).status,409)
+})
+
+for (const status of [408, 500, 502, 503, 504]) {
+  test(`a ${status} after dispatch cannot replay a queued steer`, async t=>{
+    const {engine,mount} = await fixture(t)
+    const session = await mount().start()
+    await session.send('first')
+    const item = (await session.send('execute once','queue')).data.queue[0]
+    const pending = session.queue('steer',item.id)
+    await pause()
+    engine.steering[0].reject(Object.assign(Error('Delivery unknown'),{status}))
+    assert.equal((await pending).data.code,'steering_unconfirmed')
+    engine.turns[0].resolve({stopReason:'end_turn'})
+    await pause()
+    const view = await session.view()
+    assert.equal(view.queuePaused,true)
+    assert.equal(view.queue[0].id,item.id)
+    assert.equal(engine.turns.length,1)
+  })
+}
+
+test('stop during settlement releases an unconfirmed external steer without replay or late writes', { timeout: 3000 }, async t=>{
+  const {engine,mount} = await fixture(t)
+  const session = await mount().start()
+  await session.send('first')
+  const item = (await session.send('uncertain','queue')).data.queue[0]
+  const pending = session.queue('steer',item.id)
+  await pause()
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  await pause()
+  assert.equal((await session.stop()).status,200)
+  assert.equal((await pending).data.code,'steering_unconfirmed')
+  await pause()
+  const view = await session.view()
+  assert.equal(view.busy,false)
+  assert.equal(view.queuePaused,true)
+  assert.equal(engine.cancellations.length,0)
+  assert.equal(engine.turns.length,1)
+  assert.equal(view.queue[0].id,item.id)
+  await session.queue('resume')
+  await pause()
+  engine.steering[0].accepted()
+  engine.steering[0].resolve()
+  engine.turns[1].resolve({stopReason:'end_turn'})
+  await pause()
+  assert.deepEqual((await session.view()).messages.map(row=>row.text),['first','uncertain'])
+})
+
+test('a missing external steering acknowledgement has a deadline only after parent completion', async t=>{
+  const {engine,mount} = await fixture(t)
+  const session = await mount().start()
+  await session.send('first')
+  const item = (await session.send('unconfirmed','queue')).data.queue[0]
+  t.mock.timers.enable({ apis:['setTimeout'] })
+  const pending = session.queue('steer',item.id)
+  await pause()
+  t.mock.timers.tick(60_000)
+  await pause()
+  assert.equal((await session.view()).busy,true)
+  assert.equal((await session.view()).queuePaused,false)
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  await pause()
+  t.mock.timers.tick(12_000)
+  assert.equal((await pending).data.code,'steering_unconfirmed')
+  await pause()
+  assert.equal((await session.view()).busy,false)
+  assert.equal((await session.view()).queuePaused,true)
+  assert.equal(engine.turns.length,1)
+})
+
+test('uncertain AGY acknowledgement pauses the queue instead of sending the same prompt twice', async t=>{
+  const {engine,mount} = await fixture(t,'agy','deferred')
+  const session = await mount().start()
+  await session.send('first')
+  const item = (await session.send('uncertain','queue')).data.queue[0]
+  await session.queue('steer',item.id)
+  engine.turns[0].resolve({stopReason:'end_turn'})
+  engine.steering[0].reject(Object.assign(Error('Not confirmed'),{status:409,code:'steering_unconfirmed'}))
+  await pause()
+  const view = await session.view()
+  assert.equal(view.busy,false)
+  assert.equal(view.queuePaused,true)
+  assert.equal(view.queue[0].id,item.id)
+  assert.equal(view.error,'Not confirmed')
+  assert.equal(engine.turns.length,1)
 })
 
 test('native acceptance removes the queued message and splits streamed replies immediately', async t=>{
@@ -607,8 +693,8 @@ test('a queue startup failure still publishes and pauses when saving the error f
   await pause()
 })
 
-test('AGY steering returns after dispatch, exposes steering state, and allows queueing new messages', async t=>{
-  const {engine,mount} = await fixture(t, 'agy')
+test('external deferred steering exposes pending delivery and allows queueing new messages', {timeout:3000}, async t=>{
+  const {engine,mount} = await fixture(t, 'custom','deferred')
   const session = await mount().start()
   await session.send('first')
   engine.turns[0].chunk('before')
@@ -638,7 +724,7 @@ test('AGY steering returns after dispatch, exposes steering state, and allows qu
 })
 
 test('AGY queued steering and post-dispatch steering errors report cleanly without blocking the composer', async t=>{
-  const {engine,mount} = await fixture(t, 'agy')
+  const {engine,mount} = await fixture(t, 'agy','deferred')
   const session = await mount().start()
   await session.send('first')
   const queued = await session.send('queued item','queue')
@@ -665,7 +751,7 @@ test('AGY queued steering and post-dispatch steering errors report cleanly witho
 })
 
 test('AGY post-dispatch steering error survives turn completion when no queued turn runs next', async t=>{
-  const {engine,mount} = await fixture(t, 'agy')
+  const {engine,mount} = await fixture(t, 'agy','deferred')
   const session = await mount().start()
   await session.send('first')
   assert.equal((await session.send('steered','steer')).status,202)

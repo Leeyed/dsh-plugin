@@ -90,8 +90,14 @@ const finish = () => {
     ? { totalTokens: 85, inputTokens: 61, outputTokens: 11, cachedReadTokens: 13, cachedWriteTokens: 0, thoughtTokens: 3 }
     : undefined;
   send({ id: promptId, result: { stopReason: cancelled ? 'cancelled' : 'end_turn', usage } });
+  if (delayedSuccess !== undefined) {
+    const id = delayedSuccess;
+    delayedSuccess = undefined;
+    setTimeout(() => send({ id, result: { stopReason: 'end_turn' } }), 25);
+  }
   promptId = undefined;
 };
+let delayedSuccess;
 
 createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line => {
   const { id, method, params, result } = JSON.parse(line);
@@ -194,6 +200,11 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
       if (dsh) assert.equal(values.model, dshPromptModel);
       if (promptId !== undefined) {
         const text = params.prompt[0]?.text;
+        if (text === 'stalled follow-up') break;
+        if (text === 'late acknowledgement') {
+          delayedSuccess = id;
+          break;
+        }
         if (text === 'queued follow-up') {
           if (delayedSteerId === undefined) {
             delayedSteerId = id;
@@ -240,12 +251,20 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
         dshPromptModel = 'gemini-3.8-flash';
         update({ sessionUpdate: 'config_option_update', configOptions: configOptions() });
       }
+      if (promptText === 'spawn worker') {
+        update({ sessionUpdate:'tool_call', toolCallId:'browser', toolName:'browser_subagent', status:'completed' });
+        update({ sessionUpdate:'tool_call', toolCallId:'worker', toolName:'invoke_subagent', status:'in_progress' });
+        update({ sessionUpdate:'tool_call_update', toolCallId:'worker', status:'in_progress' });
+        update({ sessionUpdate:'tool_call_update', toolCallId:'worker', status:'completed' });
+      }
       if (promptText === 'file activity') update({ sessionUpdate: 'tool_call', toolCallId: 'new-write', title: 'Write fixture',
         kind: 'edit', status: 'completed', toolName: 'write_file', rawInput: { Path: 'notes.md', Content: 'Fixture content' } });
-      if (promptText === 'command output') {
+      if (promptText === 'start command') {
         update({ sessionUpdate: 'tool_call', toolCallId: 'command', title: 'Run fixture', toolName: 'run_command',
           status: 'in_progress', rawInput: { CommandLine: 'echo fixture', Env: { FIXTURE: 'private runtime data' } } });
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'command', rawOutput: { delta: 'first\n' } });
+      }
+      if (promptText === 'command output') {
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'command', rawOutput: { delta: 'second\n' } });
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'command', status: 'completed',
           content: [{ type: 'content', content: { type: 'text', text: 'Command exited with code 0.\n\nfirst\nsecond\n' } }] });
@@ -561,12 +580,13 @@ test('loads transcript chunks separately from live updates and forwards native s
   assert.deepEqual(tool.locations, [{ path: 'notes.md' }]);
 });
 
-test('streams Antigravity command snapshots and accepts an explicit zero exit code', { timeout: 5_000 }, async t => {
+test('streams Antigravity command snapshots across turns and accepts an explicit zero exit code', { timeout: 5_000 }, async t => {
   const updates: AgyUpdate[] = [];
   const session = await startAgy({ cwd, signal: t.signal, emit(type, params) {
     if (type === 'update' && params.update.toolCallId === 'command') updates.push(params.update);
   } });
   t.after(() => session.close());
+  await session.prompt('start command');
   await session.prompt('command output');
   assert.deepEqual(updates.map(update => update.execution), [
     { command: 'echo fixture' },
@@ -596,6 +616,7 @@ test('uses the negotiated attachment capabilities for mixed and image-only promp
   } });
   t.after(() => session.close());
   assert.deepEqual(session.capabilities, { image: true, audio: false });
+  assert.equal(session.steeringConfirmation, 'deferred');
   const image = { type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' } as const;
   const attachment = { ...image, name: 'image.png' };
   assert.equal((await session.prompt('Describe this', [attachment])).stopReason, 'end_turn');
@@ -696,6 +717,36 @@ test('steering finishes on its echoed input while native prompt responses are pe
   assert.equal(accepted, 2);
   assert.equal((await turn).stopReason, 'end_turn');
 });
+
+test('AGY signals a worker index change at invocation and completion only', async t => {
+  let changes = 0;
+  const session = await startAgy({ cwd, signal:t.signal, emit(type, _data) { if (type === 'agentIndexChanged') changes++; } });
+  t.after(() => session.close());
+  await session.prompt('spawn worker');
+  assert.equal(changes, 2);
+});
+
+for (const action of ['cancel', 'finish', 'abort after finish', 'late acknowledgement']) {
+  test(`AGY steering with no echo: ${action} releases the request and keeps the session usable`, { timeout: 5_000 }, async t => {
+    const permission = Promise.withResolvers<Permission>();
+    const session = await startAgy({ cwd, signal: t.signal, emit(type, params) {
+      if (type === 'permission') permission.resolve(params);
+    } });
+    t.after(() => session.close());
+    const turn = session.prompt('permission');
+    const params = await permission.promise;
+    const late = action === 'late acknowledgement';
+    const controller = new AbortController();
+    const steer = session.steer(late ? action : 'stalled follow-up', [], () => assert.fail('unexpected echo'), controller.signal);
+    if (action === 'cancel') session.cancel();
+    else session.approve(params.toolCall.toolCallId, 'allow-once');
+    if (action === 'abort after finish') { await turn; controller.abort(); }
+    if (late) await steer;
+    else await assert.rejects(steer, { code: 'steering_unconfirmed' });
+    assert.equal((await turn).stopReason, action === 'cancel' ? 'cancelled' : 'end_turn');
+    assert.equal((await session.prompt('stream')).stopReason, 'end_turn');
+  });
+}
 
 test('steering propagates a request rejection and accepts a successful response without an echo', { timeout: 5_000 }, async t => {
   const permission = Promise.withResolvers<Permission>();
@@ -919,17 +970,23 @@ test('an AGY subagent reports running until its transcript goes quiet', async t 
 
   // A tool batch completed seconds ago: the cascade is between planner steps, so it is still running.
   await writeFile(transcript, planner(new Date().toISOString(), 2) + toolResult(new Date().toISOString()));
-  assert.equal(await engine.history.childStatus({ file, remoteId, status: 'idle' }), 'running');
+  const activity = (status = 'idle') => engine.history.childActivity({ file, remoteId, status });
+  assert.equal((await activity()).status, 'running');
+  const startedAt = Date.now() - 20_000;
+  const user = (time: number) => row({ type:'USER_INPUT', created_at:new Date(time).toISOString() });
+  await writeFile(transcript, user(startedAt - 60_000) + user(startedAt) + toolResult(new Date().toISOString()));
+  assert.deepEqual(await activity(), { status: 'running', startedAt });
 
   // The same transcript ten minutes later has gone quiet: the cascade stopped (finished or killed).
   const quiet = new Date(Date.now() - 10 * 60_000).toISOString();
   await writeFile(transcript, planner(quiet, 2) + toolResult(quiet));
-  assert.notEqual(await engine.history.childStatus({ file, remoteId, status: 'idle' }), 'running');
+  assert.notEqual((await activity()).status, 'running');
 
   // A planner reply with no tool calls and an answer ends the subagent.
   await writeFile(transcript, planner(quiet, 0, 'Investigation complete.'));
-  assert.equal(await engine.history.childStatus({ file, remoteId, status: 'idle' }), 'completed');
+  assert.equal((await activity()).status, 'completed');
 
   // The parent row wins while the native cascade reports its own state.
-  assert.equal(await engine.history.childStatus({ file, remoteId, status: 'running' }), 'running');
+  assert.equal((await activity('running')).status, 'running');
+  assert.equal((await activity('running')).startedAt, undefined);
 });

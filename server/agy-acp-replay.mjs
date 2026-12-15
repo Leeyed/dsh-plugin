@@ -47,15 +47,26 @@ function matchesPromptEcho(echo, content) {
 function isToolUpdate(update) {
   return update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update";
 }
-function newAgyToolUpdates() {
+function newAgyToolUpdates(onAgentChange) {
   const executions = /* @__PURE__ */ new Map();
-  return (update) => {
+  return (update, agentCalls) => {
     const { sessionUpdate } = update;
     if (sessionUpdate !== "tool_call" && sessionUpdate !== "tool_call_update") return update;
     const { toolCallId, title, status, kind, locations, rawInput, rawOutput, content, outputDelta } = update;
     const input = record(rawInput);
     const rawName = update.toolName ?? input?.toolName ?? input?.tool_name ?? input?.name ?? title;
     const name = typeof rawName === "string" ? rawName : "";
+    if (agentCalls && toolCallId) {
+      const known = agentCalls.has(toolCallId);
+      const finished = status === "completed" || status === "failed";
+      if (!known && /^invoke[ _-]?subagent\b/i.test(name)) {
+        if (!finished) agentCalls.add(toolCallId);
+        onAgentChange();
+      } else if (known && finished) {
+        agentCalls.delete(toolCallId);
+        onAgentChange();
+      }
+    }
     const args = record(input?.arguments ?? rawInput);
     const metadata = agyToolActivity(name, args, typeof kind === "string" ? kind : void 0, locations);
     const previous = toolCallId == null ? void 0 : executions.get(toolCallId);

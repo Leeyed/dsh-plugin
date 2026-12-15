@@ -106,10 +106,11 @@ function isToolUpdate(update: AgyUpdate): update is ToolUpdate {
   return update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update'
 }
 
-export function newAgyToolUpdates(): (update: RawAgyUpdate) => AgyUpdate {
+export function newAgyToolUpdates(onAgentChange: () => void) {
+  // Command output can span turns. Only worker invocations belong to the current turn.
   const executions = new Map<string, Execution | undefined>()
 
-  return update => {
+  return (update: RawAgyUpdate, agentCalls?: Set<string>): AgyUpdate => {
     const { sessionUpdate } = update
     if (sessionUpdate !== 'tool_call' && sessionUpdate !== 'tool_call_update') return update as AgyUpdate
 
@@ -117,6 +118,17 @@ export function newAgyToolUpdates(): (update: RawAgyUpdate) => AgyUpdate {
     const input = record(rawInput)
     const rawName = update.toolName ?? input?.toolName ?? input?.tool_name ?? input?.name ?? title
     const name = typeof rawName === 'string' ? rawName : ''
+    if (agentCalls && toolCallId) {
+      const known = agentCalls.has(toolCallId)
+      const finished = status === 'completed' || status === 'failed'
+      if (!known && /^invoke[ _-]?subagent\b/i.test(name)) {
+        if (!finished) agentCalls.add(toolCallId)
+        onAgentChange()
+      } else if (known && finished) {
+        agentCalls.delete(toolCallId)
+        onAgentChange()
+      }
+    }
     const args = record(input?.arguments ?? rawInput)
     const metadata = agyToolActivity(name, args, typeof kind === 'string' ? kind : undefined, locations)
     const previous = toolCallId == null ? undefined : executions.get(toolCallId)

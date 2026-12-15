@@ -51,7 +51,7 @@ export type Capabilities = {
   readOnly?: boolean; parallel?: boolean; steer?: boolean
 }
 type Metrics = EngineEvents['usage'] & { turnMs?: number; tps?: number; contextEstimated?: boolean }
-type Agent = EngineEvents['agent'] & { sessionId?: string; kind?: string }
+type Agent = EngineEvents['agent'] & { sessionId?: string; kind?: string; createdAt?: number }
 
 export type SessionState = {
   account?: Account; canSwitchConfig?: boolean

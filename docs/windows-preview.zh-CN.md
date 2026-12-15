@@ -1,6 +1,6 @@
 # Windows 试装 Direct Chat
 
-本次只测 **Direct Chat `0.2.0-pre.1` + DSH `0.2.2-rc.5`** 的 Web 配置。见[逐版兼容表](compatibility.zh-CN.md)。不要用 WSL 代替 Windows 原生测试，也不要把 Web 试装当成桌面版安装。
+本次只测 **Direct Chat `0.2.0-pre.2` + DSH `0.2.2-rc.5`** 的 Web 配置。见[逐版兼容表](compatibility.zh-CN.md)。不要用 WSL 代替 Windows 原生测试，也不要把 Web 试装当成桌面版安装。
 
 ## 先隔离数据
 
@@ -13,7 +13,7 @@
 在 `.tgz` 所在目录打开**新的 PowerShell 窗口**，先核对哈希与分发方提供的 SHA-256。需要可执行的 `dsh`、`pnpm` 和至少一个引擎。找不到命令时先用 `Get-Command dsh,pnpm,codex,claude,agy -All` 检查实际路径，只需安装要测的引擎。
 
 ```powershell
-$pkg = (Resolve-Path -LiteralPath '.\dsh-direct-chat-0.2.0-pre.1.tgz' -ErrorAction Stop).Path
+$pkg = (Resolve-Path -LiteralPath '.\dsh-direct-chat-0.2.0-pre.2.tgz' -ErrorAction Stop).Path
 Get-FileHash -Algorithm SHA256 -LiteralPath $pkg
 ```
 
@@ -27,7 +27,7 @@ dsh plugin --profile web add $pkg
 if ($LASTEXITCODE -ne 0) { throw 'Plugin installation failed' }
 $file = Join-Path $env:DSH_HOME 'profiles\web\node_modules\dsh-direct-chat\package.json'
 $plugin = Get-Content -Raw -LiteralPath $file -ErrorAction Stop | ConvertFrom-Json
-if ($plugin.version -ne '0.2.0-pre.1' -or $plugin.engines.dsh -ne '0.2.2-rc.5') { throw 'Unexpected package' }
+if ($plugin.version -ne '0.2.0-pre.2' -or $plugin.engines.dsh -ne '0.2.2-rc.5') { throw 'Unexpected package' }
 dsh web --host 127.0.0.1 --port 0
 ```
 
@@ -40,6 +40,8 @@ dsh web --host 127.0.0.1 --port 0
 3. **账号与链接**：Windows 目录使用 junction；文件符号链接失败时可能回退到硬链接，硬链接不能跨卷。先避开网络盘和同步盘。遇到权限或跨卷错误时记录路径类型和错误码，别删除共享目标或强制改权限。AGY 要区分系统凭据与隔离文件，不能仅凭目录判断隔离成功。
 4. **能力边界**：先测原生默认配置。Claude 命名配置仅测支持的 API Key 来源；Linux AGY 的命名配置与隔离账号默认 MCP 补充不作为 Windows 验收项。不支持的组合应明确不可用，不能悄悄换账号。
 5. **终端**：检查侧栏 shell、中文输入、窗口缩放、`Ctrl+C`、关闭后子进程退出。仅对允许原生恢复的会话，待网页释放写入后再从原生终端继续，确认仍是同一会话。
+6. **插话**：在长回复期间排队一条消息，选择发给当前轮后立即停止。确认下一轮可用，已确认的消息只有一条；若提示未确认，确认队列已暂停，先核对历史再手动恢复。另测等待确认期间的工具审批、提问和计划确认，检查可以提交且不重复发送。
+7. **子代理**：让支持子代理的引擎启动一个耗时任务，检查无需重开会话就能看到子代理；有本轮开始时间才显示计时，主轮先结束时子代理应继续更新，结束后不再计时。
 
 ## 退出与反馈
 

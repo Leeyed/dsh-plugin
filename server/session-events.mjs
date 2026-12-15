@@ -21,6 +21,7 @@ function createSessionEvents({
   setNativeTitle,
   scheduleRelease,
   notifyAgents,
+  refreshAgents,
   taskState
 }) {
   function isExecutionProgress(previous, next) {
@@ -91,12 +92,20 @@ function createSessionEvents({
       broadcast(s, "metrics", metrics);
       return;
     }
+    if (type === "agentIndexChanged") return refreshAgents(s);
     if (type === "agent" && data?.id) {
       const agents = s.record.nativeAgents ??= [];
       const id = "native:" + data.id;
-      const existing = agents.find((agent) => agent.id === id);
-      if (existing) Object.assign(existing, data, { id });
-      else agents.push({ ...data, id, kind: "native" });
+      const existing = agents.find((agent2) => agent2.id === id);
+      const running = data.status === "running" || data.status === "in_progress";
+      const wasRunning = existing?.status === "running" || existing?.status === "in_progress";
+      const reported = data.startedAt && Number.isSafeInteger(data.startedAt) && data.startedAt > 0 ? data.startedAt : void 0;
+      const startedAt = reported ?? (wasRunning ? existing.startedAt : Date.now());
+      const agent = existing ? Object.assign(existing, data, { id }) : { ...data, id, kind: "native" };
+      if (!existing) agents.push(agent);
+      if (running && startedAt) agent.startedAt = startedAt;
+      else delete agent.startedAt;
+      if (!existing || running && !wasRunning) refreshAgents(s);
       if (!s.busy && !s.importViewOnly && s.record.messages.length) scheduleSave(s);
       notifyAgents(s);
       broadcastGlobalStatus();

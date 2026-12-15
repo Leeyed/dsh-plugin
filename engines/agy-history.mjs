@@ -43,12 +43,18 @@ function ageMs(step) {
   const createdAt = typeof step?.created_at === "string" ? Date.parse(step.created_at) : NaN;
   return Number.isFinite(createdAt) ? Date.now() - createdAt : Infinity;
 }
-async function childStatus({ file, remoteId, status: status2 }) {
-  if (status2 && status2 !== "idle") return status2;
-  if (!file || !nativeUuid.test(remoteId)) return;
+async function childActivity({ file, remoteId, status: status2 }) {
+  if (status2 && status2 !== "idle" && status2 !== "running") return { status: status2 };
+  if (!file || !nativeUuid.test(remoteId)) return { status: status2 === "running" ? status2 : void 0 };
   const logs = join(dirname(file), "brain", remoteId, ".system_generated", "logs");
   let rows = await recentTranscript(join(logs, "transcript.jsonl")).catch(() => []);
   if (!rows.length) rows = await recentTranscript(join(logs, "transcript_full.jsonl")).catch(() => []);
+  const observed = transcriptStatus(rows);
+  const current = status2 === "running" ? status2 : observed;
+  const startedAt = observed === "running" ? messageClock(rows.findLast((row) => row.type === "USER_INPUT")?.created_at).timestamp : void 0;
+  return { status: current, startedAt };
+}
+function transcriptStatus(rows) {
   const last = rows.at(-1);
   if ((last?.type === "GENERIC" || last?.type === "USER_INPUT") && ageMs(last) < CHILD_ACTIVE_WINDOW_MS) return "running";
   const step = rows.findLast((row) => row.type === "USER_INPUT" || row.type === "PLANNER_RESPONSE" && row.source === "MODEL" || row.type === "ERROR_MESSAGE" && row.source === "SYSTEM");
@@ -546,7 +552,7 @@ function conversationDirectory(remoteId, home = homedir()) {
   if (!foundIndex) throw Object.assign(new Error("AGY conversation index was not found"), { status: 409 });
   throw Object.assign(new Error("AGY conversation was not found"), { status: 404 });
 }
-const history = { list, messages, metrics, context: sessionContext, childStatus };
+const history = { list, messages, metrics, context: sessionContext, childActivity };
 export {
   conversationDirectory,
   hasAgyConversationData,

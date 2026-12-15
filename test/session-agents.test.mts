@@ -3,6 +3,63 @@ import { test } from 'node:test'
 import { createSessionAgents } from '../server/session-agents.mjs'
 import type { SessionRecord } from '../server/session-storage.mjs'
 
+test('native timing keeps indexed creation metadata separate from the current run', async () => {
+  const base = { engine: 'example', cwd: '/', messages: [], queue: [], createdAt: 1000, updatedAt: 3000 }
+  const parent: { record: SessionRecord } = { record: { ...base, id: 'p', remoteId: 'parent' } }
+  const indexed = { engine: 'example', remoteId: 'worker', status: 'running', createdAt: 1000 }
+  const reportedStart = { ...indexed, remoteId: 'timed', startedAt: 2500 }
+  const agents = createSessionAgents({ sessions: new Map([['p', parent]]), signal: new AbortController().signal,
+    interval: () => 5000, notify() {}, broadcastGlobalStatus() {},
+    async children() { return [indexed, reportedStart, { ...indexed, remoteId: 'invalid', createdAt: NaN, startedAt: 0 }] } })
+  const timing = (id: string) => {
+    const row = agents.agentList(parent).find(row => row.id === `native:${id}`)
+    assert.ok(row)
+    return { status: row.status, createdAt: 'createdAt' in row ? row.createdAt : undefined,
+      startedAt: 'startedAt' in row ? row.startedAt : undefined }
+  }
+  await agents.refreshIndexedAgents(parent)
+  assert.deepEqual(timing('worker'), { status: 'running', createdAt: 1000, startedAt: undefined })
+  assert.deepEqual(timing('timed'), { status: 'running', createdAt: 1000, startedAt: 2500 })
+  assert.deepEqual(timing('invalid'), { status: 'running', createdAt: undefined, startedAt: undefined })
+
+  const resumed = { id: 'native:worker', name: 'Resumed worker', status: 'in_progress', startedAt: 2900 }
+  parent.record.nativeAgents = [resumed, { id: 'native:timed', name: 'Timed worker', status: 'unknown' }]
+  assert.deepEqual(timing('worker'), { status: 'in_progress', createdAt: 1000, startedAt: 2900 })
+  assert.deepEqual(timing('timed'), { status: 'running', createdAt: 1000, startedAt: 2500 })
+
+  parent.record.nativeAgents = [{ ...resumed, id: 'native:timed' }]
+  assert.deepEqual(timing('timed'), { status: 'in_progress', createdAt: 1000, startedAt: 2900 })
+
+  parent.record.nativeAgents = [{ id: 'native:timed', name: 'Resumed without a start', status: 'running' }]
+  assert.deepEqual(timing('timed'), { status: 'running', createdAt: 1000, startedAt: undefined })
+})
+
+test('parallel timing uses the live turn start, not the session creation or update time', () => {
+  const base = { engine: 'example', cwd: '/', messages: [], queue: [], createdAt: 1000, updatedAt: 3000 }
+  const parent: { record: SessionRecord } = { record: { ...base, id: 'p' } }
+  const child: { record: SessionRecord; turnStartedAt?: number | null } = {
+    record: { ...base, id: 'c', parentId: 'p', requestId: 'request', taskStatus: 'queued' },
+  }
+  const agents = createSessionAgents({ sessions: new Map([['p', parent], ['c', child]]), signal: new AbortController().signal,
+    interval: () => 5000, notify() {}, broadcastGlobalStatus() {} })
+  const start = () => {
+    const [row] = agents.agentList(parent)
+    assert.equal(row.kind, 'parallel')
+    return 'startedAt' in row ? row.startedAt : undefined
+  }
+  child.turnStartedAt = 2500
+  assert.equal(start(), undefined)
+  child.record.taskStatus = 'running'
+  assert.equal(start(), 2500)
+  child.turnStartedAt = Infinity
+  assert.equal(start(), undefined)
+  child.turnStartedAt = null
+  assert.equal(start(), undefined)
+  child.turnStartedAt = 2500
+  child.record.taskStatus = 'completed'
+  assert.equal(start(), undefined)
+})
+
 test('child polls read only that worker, preserve siblings and yield to newer parent evidence', async () => {
   const base = { engine:'example', cwd:'/', messages:[], queue:[], createdAt:0, updatedAt:0 }
   const parent: {record:SessionRecord} = {record:{...base, id:'p', remoteId:'parent'}}

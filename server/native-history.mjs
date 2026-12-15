@@ -199,12 +199,16 @@ function catalogForDirectories(registry, home, directories) {
     },
     async children(engine, remoteId, refresh = false, childId) {
       await registry.ready;
+      if (refresh) await cache.get(engine)?.pending;
       const definition = registry.get(engine);
       const values = await entries(definition, refresh);
       const children = values.filter((entry) => entry.nativeParent === remoteId && (!childId || entry.remoteId === childId));
-      const childStatus = definition?.history?.childStatus;
-      if (!childStatus) return children;
-      return Promise.all(children.map(async (child) => ({ ...child, status: await childStatus(child) })));
+      const childActivity = definition?.history?.childActivity;
+      if (!childActivity) return children;
+      return Promise.all(children.map(async (child) => {
+        const { status, startedAt } = await childActivity(child);
+        return { ...child, status, startedAt };
+      }));
     },
     async messages(entry) {
       await registry.ready;

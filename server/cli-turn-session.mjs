@@ -102,9 +102,10 @@ function cliTurnSession(driver, closeWire, clearPrompts, signal) {
     await interrupt(turn);
   }
   const steerTurn = driver.steer?.bind(driver);
-  const steer = steerTurn && (async (text, attachments = []) => {
+  const steer = steerTurn && (async (text, attachments = [], _acknowledge, wait) => {
+    wait?.throwIfAborted();
     validateInput(text, attachments);
-    await steerTurn(text, active, attachments);
+    await steerTurn(text, active, attachments, wait);
   });
   return { getTurn: () => active, beginContinuation, onFailure, commands: {
     disconnected: disconnected.promise,

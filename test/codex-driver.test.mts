@@ -78,14 +78,20 @@ test('Codex settles only the matching turn of a known child after the parent sto
   assert.deepEqual(events,['child:queued','child:running','child:completed','child:running','child:failed','child:running','child:interrupted'])
 })
 
-test('Codex refuses a start acknowledgement for a different turn than the stream', async () => {
+for (const scenario of ['started', 'completed', 'unrelated completions'] as const) {
+test(`Codex validates the start acknowledgement against the stream: ${scenario}`, async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
   const started = Promise.withResolvers<unknown>()
   let getTurn: () => CliTurn | undefined = () => undefined
   let closes = 0
+  let wait: AbortSignal | undefined
   const wire = {
-    async request(method: string) {
+    async request(method: string, _params?: unknown, _timeout?: number, signal?: AbortSignal) {
       if (method === 'thread/start') return { thread: { id: 'thread' }, model: 'native' }
-      if (method === 'turn/start') return started.promise
+      if (method === 'turn/start') {
+        wait = signal
+        return started.promise
+      }
       if (method === 'initialize') return {}
       return { data: [] }
     },
@@ -99,9 +105,24 @@ test('Codex refuses a start acknowledgement for a different turn than the stream
   getTurn = session.getTurn
   assert.equal(await driver.start(), 'thread')
   const pending = session.commands.prompt('hello')
+  const complete = (threadId: string, id: string, status = 'completed', turnId = id) => driver.onMessage({
+    method: 'turn/completed', params: { threadId, turnId, turn: { id, status } },
+  })
+  complete('thread','event-id')
   driver.onMessage({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'event-id' } } })
+  if (scenario === 'unrelated completions') {
+    complete('other','event-id')
+    complete('thread','old')
+    complete('thread','old','completed','event-id')
+    complete('thread','event-id','inProgress')
+    t.mock.timers.tick(1000)
+    assert.equal(wait?.aborted, false)
+    assert.ok(!getTurn()?.finished)
+  }
+  if (scenario === 'completed') complete('thread','event-id')
   started.resolve({ turn: { id: 'different-id' } })
   await assert.rejects(pending, /Codex returned an invalid turn/)
   assert.equal(closes, 1)
   assert.equal(getTurn(), undefined)
 })
+}

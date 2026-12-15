@@ -28,6 +28,7 @@ export type SessionView = Pick<EngineSession, 'capabilities'> & {
 export type Turn = { settling?: Promise<void>; userMessage?: SessionMessage; footerUsage?: EngineEvents['turn_usage']; steerError?: string; cancelChatSend?: () => void }
 export type Steering = {
   items: Set<QueueItem>; dispatched: Promise<void>; promise: Promise<void>; cancelled?: boolean
+  stopWaiting(): void
   echo?: { ids: string[] } | { text: string; start: number } | null
 }
 export type Elicitation = EngineEvents['elicitation'] & {

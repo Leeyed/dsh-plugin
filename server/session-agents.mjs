@@ -4,10 +4,12 @@ import { activeTask } from "./transcript-activity.mjs";
 const pollLimit = 30 * 6e4;
 const running = ({ status }) => status === "running" || status === "in_progress";
 const unfinished = ({ status }) => activeTask(status) || status === "in_progress";
+const timestamp = (value) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
 function createSessionAgents({ sessions, signal, children, findChild, notify, notifyStatus, broadcastGlobalStatus, interval }) {
   const states = /* @__PURE__ */ new WeakMap();
   function detach(session) {
     clearInterval(states.get(session)?.timer);
+    clearTimeout(states.get(session)?.refreshTimer);
     states.delete(session);
   }
   signal.addEventListener("abort", () => {
@@ -45,19 +47,22 @@ function createSessionAgents({ sessions, signal, children, findChild, notify, no
       const history = indexed.get(id);
       if (!history) return agent;
       indexed.delete(id);
-      const status = agent.status && agent.status !== "unknown" ? agent.status : history.status;
-      return { ...history, ...agent, status, sessionId: history.sessionId, kind: "native" };
+      const liveStatus = agent.status && agent.status !== "unknown";
+      const status = liveStatus ? agent.status : history.status;
+      const startedAt = timestamp(agent.startedAt) ?? (liveStatus ? void 0 : history.startedAt);
+      return { ...history, ...agent, status, startedAt, sessionId: history.sessionId, kind: "native" };
     });
     return [...native, ...indexed.values()];
   }
   function agentList(session) {
-    const parallel = [...sessions.values()].filter(({ record }) => record.parentId === session.record.id && record.requestId).map(({ record }) => ({
+    const parallel = [...sessions.values()].filter(({ record }) => record.parentId === session.record.id && record.requestId).map(({ record, turnStartedAt }) => ({
       id: record.id,
       sessionId: record.id,
       kind: "parallel",
       name: record.title,
       status: record.taskStatus,
-      detail: record.taskDetail
+      detail: record.taskDetail,
+      startedAt: running({ status: record.taskStatus }) ? timestamp(turnStartedAt) : void 0
     }));
     return [...nativeRows(session), ...parallel];
   }
@@ -130,7 +135,9 @@ function createSessionAgents({ sessions, signal, children, findChild, notify, no
       sessionId: localIdFor(child.engine, child.remoteId) ?? nativeId(child.engine, child.remoteId),
       kind: "native",
       name: child.title || child.remoteId,
-      status: child.status || "unknown"
+      status: child.status || "unknown",
+      createdAt: timestamp(child.createdAt),
+      startedAt: timestamp(child.startedAt)
     };
   }
   async function refreshForView(session) {
@@ -148,13 +155,26 @@ function createSessionAgents({ sessions, signal, children, findChild, notify, no
     }
     await Promise.all([refreshIndexedAgents(session), state.observing]);
   }
-  async function refreshIndexedAgents(session) {
+  function scheduleAgentRefresh(session) {
+    const state = stateFor(session);
+    if (!state || state.refreshTimer || !children || !session.record.remoteId) return;
+    state.refreshTimer = setTimeout(async () => {
+      await state.pending?.catch(() => {
+      });
+      state.refreshTimer = void 0;
+      if (stateFor(session) !== state) return;
+      await refreshIndexedAgents(session, true).catch(() => {
+      });
+      if (stateFor(session) === state) ensureAgentPoll(session);
+    }, 250).unref();
+  }
+  async function refreshIndexedAgents(session, refresh = false) {
     const { remoteId, engine } = session.record;
     const state = stateFor(session);
     if (!remoteId || !children || !state) return;
     if (state.pending) return state.pending;
     state.scan++;
-    state.pending = children(engine, remoteId).then((rows) => {
+    state.pending = children(engine, remoteId, refresh).then((rows) => {
       if (stateFor(session) !== state) return;
       const next = rows.map(indexedRow);
       if (JSON.stringify(next) === JSON.stringify(state.indexed)) return;
@@ -192,6 +212,7 @@ function createSessionAgents({ sessions, signal, children, findChild, notify, no
     showsRunningAgents,
     hasRunningAgents,
     refreshIndexedAgents,
+    scheduleAgentRefresh,
     ensureAgentPoll,
     detach
   };

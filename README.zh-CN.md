@@ -88,7 +88,7 @@ AGY 的模型菜单可以单独选择同一提供商的标题模型，默认跟�
 ## 前置条件
 
 - 已安装 [DeepSeek Harness (`dsh`)](https://github.com/deepseek-ai/deepseek-harness)。
-- Direct Chat `0.2.0-pre.1` 仅适配 DSH `0.2.2-rc.5`。先运行 `dsh --version` 对照[逐版兼容表](docs/compatibility.zh-CN.md)。本地 `.tgz` 见 [Windows 试装指南](docs/windows-preview.zh-CN.md)。
+- Direct Chat `0.2.0-pre.2` 仅适配 DSH `0.2.2-rc.5`。先运行 `dsh --version` 对照[逐版兼容表](docs/compatibility.zh-CN.md)。本地 `.tgz` 见 [Windows 试装指南](docs/windows-preview.zh-CN.md)。
 - 本机至少已安装一个支持的 CLI（`claude`、`codex` 或 `agy`）。
 
 ## 安装使用（开箱即用）

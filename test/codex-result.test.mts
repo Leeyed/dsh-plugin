@@ -112,11 +112,10 @@ test('Codex resets follow-up state and gives trimmed feedback priority over impl
   for (const feedback of ['', '  Revise the plan.  ']) {
     const items: Turn['items'] = new Map([['item-1', { id: 'item-1', type: 'plan' }]])
     const streamed = new Set(['item-1'])
-    const run = fixture({ planText: 'Plan', starting: { id: 'turn-1' }, items, streamed, reviewText: true }, {
+    const run = fixture({ planText: 'Plan', items, streamed, reviewText: true }, {
       startTurn: async turn => {
         assert.equal(turn.awaitingPlanDecision, false)
         assert.equal(turn.id, undefined)
-        assert.equal(turn.starting, undefined)
         assert.equal(turn.planText, undefined)
         assert.equal(turn.reviewText, false)
         assert.equal(turn.items, items)
@@ -139,12 +138,11 @@ test('Codex resets follow-up state and gives trimmed feedback priority over impl
 
 test('Codex cancellation during the awaited mode switch prevents a follow-up turn', async () => {
   const switching = Promise.withResolvers<void>()
-  const run = fixture({ planText: 'Plan', starting: { id: 'turn-1' } }, { switchToDefault: () => switching.promise })
+  const run = fixture({ planText: 'Plan' }, { switchToDefault: () => switching.promise })
   run.handle({ status: 'completed' })
   const decision = run.request()[2](acceptImplementation)
   assert.deepEqual(run.calls.slice(3), ['switch'])
   assert.equal(run.turn.id, undefined)
-  assert.equal(run.turn.starting, undefined)
   assert.equal(run.turn.finished, undefined)
   run.turn.cancelled = true
   switching.resolve()

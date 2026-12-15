@@ -87,12 +87,21 @@ function ageMs(step: Row) {
   return Number.isFinite(createdAt) ? Date.now() - createdAt : Infinity
 }
 
-async function childStatus({ file, remoteId, status }: HistoryLocation & { status?: string }) {
-  if (status && status !== 'idle') return status
-  if (!file || !nativeUuid.test(remoteId)) return
+async function childActivity({ file, remoteId, status }: HistoryLocation & { status?: string }) {
+  if (status && status !== 'idle' && status !== 'running') return { status }
+  if (!file || !nativeUuid.test(remoteId)) return { status: status === 'running' ? status : undefined }
   const logs = join(dirname(file), 'brain', remoteId, '.system_generated', 'logs')
   let rows = await recentTranscript(join(logs, 'transcript.jsonl')).catch(() => [])
   if (!rows.length) rows = await recentTranscript(join(logs, 'transcript_full.jsonl')).catch(() => [])
+  const observed = transcriptStatus(rows)
+  const current = status === 'running' ? status : observed
+  // A resumed worker can be much younger than its conversation. Use only a
+  // current request visible in the bounded transcript tail.
+  const startedAt = observed === 'running' ? messageClock(rows.findLast(row => row.type === 'USER_INPUT')?.created_at).timestamp : undefined
+  return { status: current, startedAt }
+}
+
+function transcriptStatus(rows: Row[]) {
   const last = rows.at(-1)
   if ((last?.type === 'GENERIC' || last?.type === 'USER_INPUT') && ageMs(last) < CHILD_ACTIVE_WINDOW_MS) return 'running'
   // A parent invoke_subagent result only confirms creation. A background tool can also outlive the worker.
@@ -551,4 +560,4 @@ export function conversationDirectory(remoteId: string, home = homedir()) {
   throw Object.assign(new Error('AGY conversation was not found'), { status: 404 })
 }
 
-export const history = { list, messages, metrics, context: sessionContext, childStatus }
+export const history = { list, messages, metrics, context: sessionContext, childActivity }

@@ -75,7 +75,8 @@ function useTranscriptPolicy(settings: SessionPaneProps['performanceSettings']) 
 }
 type Prompt = { text: string; delivery?: string }
 type PromptInput = Prompt | ((media?: Capabilities) => Promise<Prompt>)
-type Action = 'prepare' | 'configure' | 'cancel' | 'prompt' | 'queue' | 'account' | 'approve' | 'elicit' | 'fork'
+type Action = 'prepare' | 'configure' | 'cancel' | 'prompt' | 'queue' | 'account' | 'fork'
+type TurnResponse = { action: 'approve' | 'elicit'; request: object; inFlight: boolean }
 type ActionInput = PromptInput | { action?: string; id?: string; text?: string; value?: string; option?: string;
   profileId?: string; tail?: { index: number; text?: string }; content?: unknown }
 type ActionError = (message: string) => void
@@ -198,8 +199,18 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   const modelSave = useRef<Promise<Session> | null>(null)
   useLayoutEffect(() => () => { modelSave.current = null }, [id])
   const [pendingAction, setPending] = useState<string | null>(null)
-  const pending = sending ? 'prompt' : pendingAction
+  const [stoppingSteer, setStoppingSteer] = useState(false)
+  const responseLock = useRef(false)
+  const [turnResponse, setTurnResponse] = useState<TurnResponse | null>(null)
   const [steerEcho, setSteerEcho] = useState<Parameters<typeof pendingSteerText>[0] | null>(null)
+  const waitingForSteer = Boolean(steerEcho && steerEcho.id === id)
+  const responsePending = turnResponse && (turnResponse.inFlight || (turnResponse.action === 'approve'
+    ? session?.permissions?.some(request => request === turnResponse.request)
+    : session?.elicitations?.some(request => request === turnResponse.request))) ? turnResponse.action : null
+  const mainPending = sending ? 'prompt' : stoppingSteer ? 'cancel' : pendingAction
+  const pending = mainPending ?? responsePending
+  const responseBlocked = connection !== 'ready' || stoppingSteer || Boolean(responsePending || (mainPending && !waitingForSteer))
+  const stopBlocked = stoppingSteer || (Boolean(pending) && !waitingForSteer)
   const [queueEcho, setQueueEcho] = useState<ReturnType<typeof pendingQueueSubmission> | null>(null)
   const subscribeSubmission = useCallback((listener: () => void) => submissionSettings?.subscribe(listener) ?? (() => {}), [submissionSettings])
   const readSubmission = useCallback(() => submissionSettings?.getSnapshot()?.value?.busyEnter, [submissionSettings])
@@ -328,10 +339,17 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   }, [id])
 
   const perform = async (...[action, data, onError = setError]: ActionArgs) => {
-    if (!id || pending || connection !== 'ready') return false
-    setPending(action)
+    const interrupt = action === 'cancel' && waitingForSteer
+    if (!id || (interrupt ? stopBlocked : pending) || connection !== 'ready') return false
+    if (interrupt) setStoppingSteer(true)
+    else setPending(action)
     setError('')
     try {
+      // Leave the original request in charge of its draft and delivery state.
+      if (interrupt) {
+        await sessionAction(id, 'cancel')
+        return true
+      }
       const savedModel = modelSave.current && await modelSave.current
       if (action === 'config') {
         if (!session) return false
@@ -340,7 +358,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
         return true
       }
       const payload = typeof data === 'function' ? await data(savedModel?.capabilities) : data ?? {}
-      if (session?.engine === 'agy') {
+      if (session) {
         if (action === 'prompt' && 'delivery' in payload && payload.delivery === 'steer') {
           setSteerEcho({ id, text: payload.text, start: session.messages.length })
         } else if (action === 'queue' && 'action' in payload && (payload.action === 'steer' || payload.action === 'steer-all')) {
@@ -365,15 +383,31 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
       onError(translated && translated !== error.code ? translated : error.message || t('request.failed'))
       return false
     } finally {
-      setSteerEcho(null)
-      setPending(null)
+      if (interrupt) setStoppingSteer(false)
+      else {
+        setSteerEcho(null)
+        setPending(null)
+      }
     }
   }
 
-  const performReviewAction = async (action: 'elicit', data: ActionInput) => {
-    let failure = ''
-    const ok = await perform(action, data, message => { failure = message })
-    if (!ok) throw new Error(failure || t('request.failed'))
+  const respondToTurn = async (action: TurnResponse['action'], request: object, data: { id: string; option?: string; action?: string; content?: unknown }) => {
+    if (!id || responseBlocked || responseLock.current) throw new Error(t('request.failed'))
+    responseLock.current = true
+    setTurnResponse({ action, request, inFlight: true })
+    setError('')
+    try {
+      // SSE resolves or replaces the request; the POST snapshot can be stale.
+      await sessionAction(id, action, data)
+      setTurnResponse({ action, request, inFlight: false })
+    } catch (reason) {
+      setTurnResponse(null)
+      const error = requestError(reason)
+      const translated = error.code ? t(error.code) : ''
+      throw new Error(translated && translated !== error.code ? translated : error.message || t('request.failed'))
+    } finally {
+      responseLock.current = false
+    }
   }
 
   const busy = Boolean(session?.busy)
@@ -439,7 +473,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   const effectiveText = stagedCommand ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ''}` : draft.trim() ? draft : ''
   const question = sideQuestionText(effectiveText)
   const canSendPrompt = ready && !draftConfigBlocked && !pending && hasDraft
-  const steeringActive = Boolean(session?.steering) || Boolean(steerEcho && steerEcho.id === id)
+  const steeringActive = Boolean(session?.steering) || waitingForSteer
   const canSteer = busy && capabilities.steer === true && !steeringActive
   const canSteerDraft = canSteer && !stagedCommand && !attachments.length && !draft.trimStart().startsWith('/')
   const queue = session?.queue ?? noAgents
@@ -815,10 +849,10 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
         busy,
         pending,
         nativeConflict,
-        stop: busy && ready && !pending ? stopCurrentTurn : null,
+        stop: busy && ready && !stopBlocked ? stopCurrentTurn : null,
       })
     }
-  }, [blank, id, runtimeTools, busy, ready, pending, nativeConflict, stopCurrentTurn, onRuntimeSummary])
+  }, [blank, id, runtimeTools, busy, ready, pending, stopBlocked, nativeConflict, stopCurrentTurn, onRuntimeSummary])
 
   const resolvedActiveTurn = (followingTail ? null : activeTurn) ?? turnItems.at(-1)?.turn ?? null
   const showLiveActivity = hasLiveActivity && (transcriptPolicyState.stepGrouping !== 'collapsed' || transcriptPolicyState.liveProcessDetail)
@@ -970,7 +1004,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
           {atTail && <>
           {waitingText && <article className="dchat-message" data-role="user" aria-label={t('you')}>
             <MessageBubble><UserMessage text={waitingText} />
-            <span className="dchat-status" role="status"><StateDot state="ongoing" />{t('send.awaitingAgy')}</span></MessageBubble>
+            <span className="dchat-status" role="status"><StateDot state="ongoing" />{t('send.awaitingConfirmation')}</span></MessageBubble>
           </article>}
           {showLiveActivity &&
             <TranscriptActivity activity={activity} openFile={openFile} markdown={reasoningMarkdown} streaming={busy}
@@ -1069,15 +1103,16 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
       {!readOnly && (session?.permissions?.length ?? 0) > 0 && <div className="dchat-approvals">
         {(session?.permissions ?? []).map(permission => <PermissionCard key={permissionId(permission)} request={permission} t={t}
           openFile={openFile}
-          disabled={!ready || Boolean(pending)} select={option => perform('approve', { id: permissionId(permission), option })} />)}
+          disabled={responseBlocked} select={option => void respondToTurn('approve', permission, { id: permissionId(permission), option })
+            .catch((error: Error) => setError(error.message))} />)}
       </div>}
       {!readOnly && (session?.elicitations?.length ?? 0) > 0 && (session?.elicitations ?? []).map(elicitation => {
-        const submitElicitation = (action: 'accept' | 'decline', content?: unknown) => performReviewAction('elicit', {
+        const submitElicitation = (action: 'accept' | 'decline', content?: unknown) => respondToTurn('elicit', elicitation, {
           id: elicitation.id, action, ...(content !== undefined ? { content } : {}),
         })
         const plan = elicitationPlanReview(elicitation)
         if (plan) return <DirectPlanReview key={elicitation.id} source={questionComposer} sessionId={id} requestKey={elicitation.id}
-          plan={plan} preview={planPreview} t={t} disabled={!ready || Boolean(pending)}
+          plan={plan} preview={planPreview} t={t} disabled={responseBlocked}
           openSidebar={diffId && diffCwd ? () => diffController.openPlan(diffId, {
             key: elicitation.id, title: plan.title || t('planReview.title'), markdown: plan.markdown,
           }) : undefined}
@@ -1085,13 +1120,13 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
           submit={(value, feedback) => submitElicitation('accept', planReviewContent(plan, value, feedback))} />
         const renderFallback = () => <div className="dchat-approvals">
           <ElicitationCard request={elicitation} t={t}
-            disabled={!ready || Boolean(pending)}
+            disabled={responseBlocked}
             submit={content => void submitElicitation('accept', content).catch(() => {})}
             decline={() => void submitElicitation('decline').catch(() => {})} />
         </div>
         if (!questionComposer) return <div key={elicitation.id}>{renderFallback()}</div>
         return <NativeQuestion key={elicitation.id} source={questionComposer} sessionId={id} request={elicitation}
-          disabled={!ready || Boolean(pending)}
+          disabled={responseBlocked}
           submit={content => submitElicitation('accept', content)}
           decline={() => submitElicitation('decline')}
           fallbackT={t}
@@ -1332,9 +1367,9 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
                     <IconDataOutlineRegular size={16} /><span>{t(pending === 'prepare' ? 'connecting' : 'model.pending')}</span>
                   </Button>
                 : <span className="dchat-status" role="status"><StateDot state="ongoing" />{t('connecting')}</span>)}
-            {promptBusy && !hasDraft ? <button type="button" className={inputLayout.primary + ' dchat-send'}
+            {promptBusy && (!hasDraft || waitingForSteer) ? <button type="button" className={inputLayout.primary + ' dchat-send'}
               title={t('stop.current')} aria-label={t('stop.current')}
-              disabled={!ready || Boolean(pending)} onClick={() => perform('cancel')}>
+              disabled={!ready || stopBlocked} onClick={() => perform('cancel')}>
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                 <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
               </svg>

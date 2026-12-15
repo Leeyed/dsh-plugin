@@ -2,15 +2,17 @@ import { nativeId } from './native-history.mjs'
 import type { SessionRecord } from './session-storage.mjs'
 import { activeTask } from './transcript-activity.mjs'
 
-type Session = { record: SessionRecord }
-type Child = { engine: string; remoteId: string; title?: string; status?: string; agentId?: string }
+type Session = { record: SessionRecord; turnStartedAt?: number | null }
+type Child = { engine: string; remoteId: string; title?: string; status?: string; agentId?: string
+  createdAt?: number; startedAt?: number }
 type Indexed = Omit<Child, 'engine' | 'title'> & { id: string; sessionId: string; kind: 'native'; name: string }
 type Observation = { parent: string; agentId: string; status: string }
 type State = { key: string; indexed: Indexed[]; scan: number; pending?: Promise<void>; timer?: NodeJS.Timeout
-  observation?: Observation; observing?: Promise<void> }
+  refreshTimer?: NodeJS.Timeout; observation?: Observation; observing?: Promise<void> }
 const pollLimit = 30 * 60_000
 const running = ({status}: {status?: string}) => status === 'running' || status === 'in_progress'
 const unfinished = ({status}: {status?: string}) => activeTask(status) || status === 'in_progress'
+const timestamp = (value?: number | null) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 
 export function createSessionAgents<S extends Session>({ sessions, signal, children, findChild, notify, notifyStatus, broadcastGlobalStatus, interval }: {
   sessions: ReadonlyMap<string, S>
@@ -25,6 +27,7 @@ export function createSessionAgents<S extends Session>({ sessions, signal, child
   const states = new WeakMap<S, State>()
   function detach(session: S) {
     clearInterval(states.get(session)?.timer)
+    clearTimeout(states.get(session)?.refreshTimer)
     states.delete(session)
   }
   signal.addEventListener('abort', () => { for (const session of sessions.values()) detach(session) }, { once: true })
@@ -62,15 +65,19 @@ export function createSessionAgents<S extends Session>({ sessions, signal, child
       const history = indexed.get(id)
       if (!history) return agent
       indexed.delete(id)
-      const status = agent.status && agent.status !== 'unknown' ? agent.status : history.status
-      return { ...history, ...agent, status, sessionId: history.sessionId, kind: 'native' }
+      const liveStatus = agent.status && agent.status !== 'unknown'
+      const status = liveStatus ? agent.status : history.status
+      // A new live run without a start must not inherit the indexed run's clock.
+      const startedAt = timestamp(agent.startedAt) ?? (liveStatus ? undefined : history.startedAt)
+      return { ...history, ...agent, status, startedAt, sessionId: history.sessionId, kind: 'native' }
     })
     return [...native, ...indexed.values()]
   }
   function agentList(session: S) {
     const parallel = [...sessions.values()].filter(({ record }) => record.parentId === session.record.id && record.requestId)
-      .map(({ record }) => ({ id: record.id, sessionId: record.id, kind: 'parallel', name: record.title,
-        status: record.taskStatus, detail: record.taskDetail }))
+      .map(({ record, turnStartedAt }) => ({ id: record.id, sessionId: record.id, kind: 'parallel', name: record.title,
+        status: record.taskStatus, detail: record.taskDetail,
+        startedAt: running({ status: record.taskStatus }) ? timestamp(turnStartedAt) : undefined }))
     return [...nativeRows(session), ...parallel]
   }
   function observedAgentStatus(session: S) {
@@ -144,6 +151,7 @@ export function createSessionAgents<S extends Session>({ sessions, signal, child
       id: 'native:' + (child.agentId || child.remoteId), agentId: child.agentId, remoteId: child.remoteId,
       sessionId: localIdFor(child.engine, child.remoteId) ?? nativeId(child.engine, child.remoteId),
       kind: 'native', name: child.title || child.remoteId, status: child.status || 'unknown',
+      createdAt: timestamp(child.createdAt), startedAt: timestamp(child.startedAt),
     }
   }
   async function refreshForView(session: S) {
@@ -160,13 +168,25 @@ export function createSessionAgents<S extends Session>({ sessions, signal, child
     }
     await Promise.all([refreshIndexedAgents(session), state.observing])
   }
-  async function refreshIndexedAgents(session: S) {
+  function scheduleAgentRefresh(session: S) {
+    const state = stateFor(session)
+    if (!state || state.refreshTimer || !children || !session.record.remoteId) return
+    // A burst of spawn events can precede the index write. Don't join a stale view scan.
+    state.refreshTimer = setTimeout(async () => {
+      await state.pending?.catch(() => {})
+      state.refreshTimer = undefined
+      if (stateFor(session) !== state) return
+      await refreshIndexedAgents(session, true).catch(() => {})
+      if (stateFor(session) === state) ensureAgentPoll(session)
+    }, 250).unref()
+  }
+  async function refreshIndexedAgents(session: S, refresh = false) {
     const { remoteId, engine } = session.record
     const state = stateFor(session)
     if (!remoteId || !children || !state) return
     if (state.pending) return state.pending
     state.scan++
-    state.pending = children(engine, remoteId).then(rows => {
+    state.pending = children(engine, remoteId, refresh).then(rows => {
       if (stateFor(session) !== state) return
       const next = rows.map(indexedRow)
       if (JSON.stringify(next) === JSON.stringify(state.indexed)) return
@@ -193,5 +213,5 @@ export function createSessionAgents<S extends Session>({ sessions, signal, child
     }, interval(session.record)).unref()
   }
   return { localIdFor, agentList, notifyAgents, observedAgentStatus, refreshForView, showsRunningAgents,
-    hasRunningAgents, refreshIndexedAgents, ensureAgentPoll, detach }
+    hasRunningAgents, refreshIndexedAgents, scheduleAgentRefresh, ensureAgentPoll, detach }
 }

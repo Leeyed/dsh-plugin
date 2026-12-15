@@ -153,7 +153,10 @@ stream_max_retries=0
   const mid = await call(session)
   const tools = mid.messages.flatMap(m=>m.tools??[]).concat(mid.updates.map(u=>u.update).filter(u=>u.toolCallId))
   assert.equal(mid.busy,engine==='agy')
-  if (agent) assert.deepEqual(mid.agents.map(a=>a.status),['running'])
+  if (agent) {
+    assert.deepEqual(mid.agents.map(a=>a.status),['running'])
+    assert.ok('startedAt' in mid.agents[0] && typeof mid.agents[0].startedAt === 'number')
+  }
   else {
     assert.equal(tools.length,1)
     assert.equal(tools[0].status,'in_progress')
@@ -174,6 +177,7 @@ stream_max_retries=0
     assert.deepEqual(output,expected)
     if (agent) {
       assert.deepEqual(state.agents.map(a=>a.status),['completed'])
+      assert.ok(!('startedAt' in state.agents[0]))
       assert.equal(state.agents[0].id,mid.agents[0].id)
       console.log(engine,phase,'child completed after parent')
       continue

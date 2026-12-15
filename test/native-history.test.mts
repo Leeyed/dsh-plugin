@@ -551,6 +551,23 @@ test('opening a known history only cold-loads its engine and reuses its index', 
   assert.deepEqual(listed, ['fixture','unrelated'])
 })
 
+test('a worker hint during an older catalog scan waits for a fresh index', async () => {
+  const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>()
+  let calls = 0
+  const engine = { id:'fixture', label:'Fixture', history:{ messages:()=>[], async list() {
+    if (++calls === 1) { started.resolve(); await finish.promise; return [] }
+    return [{ cwd:process.cwd(), remoteId:'worker', nativeParent:'parent' }]
+  } } }
+  const catalog = nativeCatalog({registry:{ready:Promise.resolve(), list:()=>[engine], get:()=>engine}})
+  const first = catalog.list()
+  await started.promise
+  const fresh = catalog.children('fixture','parent',true)
+  finish.resolve()
+  assert.equal((await first).size, 0)
+  assert.equal((await fresh)[0]?.remoteId, 'worker')
+  assert.equal(calls, 2)
+})
+
 test('loads a new engine from configured local ESM and delegates history without changing core', async t => {
   const home = await testHome(t)
   const provider = join(home, 'external-engine.mjs')

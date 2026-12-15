@@ -22,7 +22,7 @@ export interface CliDriver<O extends CliOption, Item> {
   options(): O[]
   configure(id: string, value: string): Promise<void>
   prompt(text: string, turn: CliTurn<Item>, attachments: readonly EngineMedia[]): void | Promise<void>
-  steer?(text: string, turn: CliTurn<Item> | undefined, attachments: readonly EngineMedia[]): void | Promise<void>
+  steer?(text: string, turn: CliTurn<Item> | undefined, attachments: readonly EngineMedia[], wait?: AbortSignal): void | Promise<void>
   interrupt(turn: CliTurn<Item>): Promise<void>
   close?(): void
 }
@@ -136,9 +136,10 @@ export function cliTurnSession<O extends CliOption, Item = unknown>(driver: CliD
   }
 
   const steerTurn = driver.steer?.bind(driver)
-  const steer = steerTurn && (async (text: string, attachments: readonly EngineMedia[] = []) => {
+  const steer = steerTurn && (async (text: string, attachments: readonly EngineMedia[] = [], _acknowledge?: () => void, wait?: AbortSignal) => {
+    wait?.throwIfAborted()
     validateInput(text, attachments)
-    await steerTurn(text, active, attachments)
+    await steerTurn(text, active, attachments, wait)
   })
   return { getTurn: () => active, beginContinuation, onFailure, commands: {
     disconnected: disconnected.promise,

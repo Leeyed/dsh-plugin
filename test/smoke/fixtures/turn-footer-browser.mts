@@ -83,6 +83,83 @@ async function checkQueueLayout(page: Page, id: string) {
     await notice.waitFor({state:'detached'})
   }
   assert.deepEqual(failures,[])
+  const steerSnapshot = {capabilities:{steer:true},queue:[]}
+  const steerUpdate = (extra: object = {}) => page.evaluate(detail=>window.dispatchEvent(new CustomEvent('queue-fixture',{detail})),
+    {...steerSnapshot,...extra})
+  await steerUpdate()
+  const gate = Promise.withResolvers<void>()
+  const approvalGate = Promise.withResolvers<void>()
+  const prompt = `**/sessions/${id}/prompt`
+  const cancel = `**/sessions/${id}/cancel`
+  const approve = `**/sessions/${id}/approve`
+  const elicit = `**/sessions/${id}/elicit`
+  const approval = page.getByRole('button',{name:'Allow fixture action',exact:true})
+  const stop = page.locator('.dchat-send[type=button]')
+  const waiting = page.locator('.dchat-message .dchat-status').filter({hasText:/确认|confirm/i})
+  const permission = {toolCall:{toolCallId:'steer-approval',title:'Fixture permission'},options:[{optionId:'allow',name:'Allow fixture action'}]}
+  const question = {id:'steer-question',mode:'form',message:'Fixture question',requestedSchema:{type:'object',required:['choice'],
+    properties:{choice:{type:'string',title:'Choose a fixture',oneOf:[{const:'one',title:'First fixture'},{const:'two',title:'Second fixture'}]}}}}
+  const plan = {id:'steer-plan',kind:'plan-review',message:'Fixture plan',planText:'## Fixture plan',requestedSchema:{type:'object',
+    properties:{decision:{oneOf:[{const:'approve',title:'Approve fixture plan'},{const:'revise',title:'Revise fixture plan'}]}}}}
+  let approvals = 0
+  let prompts = 0
+  await page.route(prompt,async route=>{
+    prompts++
+    await gate.promise
+    await route.fulfill({status:409,json:{code:'steering_unconfirmed'}})
+  })
+  await page.route(cancel,route=>route.fulfill({json:{}}),{times:1})
+  await page.route(approve,async route=>{
+    approvals++
+    await approvalGate.promise
+    await route.fulfill({json:{id,busy:false,messages:[],permissions:[]}})
+  })
+  await page.route(elicit,route=>route.fulfill({json:{id,busy:false,messages:[],elicitations:[]}}),{times:2})
+  try {
+    await input.fill('Unconfirmed follow-up')
+    const sent = page.waitForRequest(prompt,{timeout:5000})
+    const steerKey = await send.getAttribute('aria-label') === '发给当前轮' ? 'Enter' : 'Control+Enter'
+    await input.press(steerKey)
+    assert.equal(jsonObject((await sent).postDataJSON()).delivery,'steer')
+    await steerUpdate({permissions:[permission]})
+    await approval.click({timeout:4000})
+    await waiting.waitFor({timeout:4000})
+    assert.match(await waiting.innerText(),/^(等待确认|Waiting for confirmation)$/)
+    assert.equal(await approval.isDisabled(),true)
+    await input.press(steerKey)
+    const stopped = page.waitForRequest(cancel,{timeout:5000})
+    await stop.click({timeout:4000})
+    await stopped
+    const approved = page.waitForResponse(approve,{timeout:5000})
+    approvalGate.resolve()
+    assert.deepEqual(jsonObject((await approved).request().postDataJSON()),{id:'steer-approval',option:'allow'})
+    await stop.click({trial:true,timeout:4000})
+    assert.equal(await waiting.isVisible(),true)
+    assert.equal(await approval.isDisabled(),true)
+    assert.equal(approvals,1)
+    await steerUpdate({elicitations:[question]})
+    await approval.waitFor({state:'detached',timeout:4000})
+    const nativeQuestion = page.locator('div.dchat-native-question')
+    await nativeQuestion.getByText('First fixture',{exact:true}).click({timeout:4000})
+    const submit = nativeQuestion.getByRole('button',{name:/提交|Submit/i})
+    assert.equal(await submit.count(),1,await nativeQuestion.ariaSnapshot())
+    const answer = page.waitForResponse(elicit,{timeout:5000})
+    await submit.click({timeout:4000})
+    assert.deepEqual(jsonObject((await answer).request().postDataJSON()),{id:'steer-question',action:'accept',content:{choice:'one'}})
+    await steerUpdate({elicitations:[plan]})
+    await nativeQuestion.waitFor({state:'detached',timeout:4000})
+    const planButton = page.getByRole('button',{name:'Approve fixture plan',exact:true})
+    const planResponse = page.waitForResponse(elicit,{timeout:5000})
+    await planButton.click({timeout:4000})
+    assert.deepEqual(jsonObject((await planResponse).request().postDataJSON()),{id:'steer-plan',action:'accept',content:{decision:'approve'}})
+    assert.equal(await planButton.isDisabled(),true)
+    await steerUpdate()
+    await planButton.waitFor({state:'detached',timeout:4000})
+    assert.equal(await waiting.isVisible(),true)
+    assert.equal(prompts,1)
+  } finally { approvalGate.resolve(); gate.resolve() }
+  await send.waitFor({timeout:4000})
+  assert.equal(await input.inputValue(),'Unconfirmed follow-up')
 }
 
 export async function checkTurnFooter({ context, address, home, agentTheme }: { context: BrowserContext; address: string; home: string; agentTheme?: string }) {

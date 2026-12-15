@@ -20,7 +20,14 @@ import { codexGoalStatus, listCodexMcp, type GoalCommand } from './codex-status.
 import { codexCommandList, codexOptions, codexPermissionMode, defaultCodexModel, codexImageTypes, codexModes, codexCapabilities, readCodexGoals, readCodexModels, readCodexSkills, refreshCodexModels } from './codex-catalog.mjs'
 
 type Wire = ReturnType<typeof connect>
-type Turn = Parameters<ReturnType<typeof codexResult>>[1] & Pick<CliTurn, 'startTimer'> & { interrupted?: boolean }
+type PendingStart = {
+  controller: AbortController
+  timer?: NodeJS.Timeout
+  completed?: Parameters<ReturnType<typeof codexResult>>[0]
+}
+type Turn = Parameters<ReturnType<typeof codexResult>>[1] & Pick<CliTurn, 'startTimer'> & {
+  interrupted?: boolean; starting?: PendingStart
+}
 type StreamParams = Parameters<ReturnType<typeof codexStream>['content']>[1]
 type Permission = Parameters<typeof codexPermissionMode>[0]
 type ThreadResponse = Permission & { thread?: { id: string; cwd?: string; ephemeral?: boolean }; model?: string; modelProvider?: string; reasoningEffort?: string }
@@ -111,10 +118,11 @@ export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvide
     const { method, params = {} as NonNullable<Frame['params']> } = message
     const turn = getTurn() as Turn | undefined
     const id = params.turnId ?? params.turn?.id
+    if (params.threadId === threadId && (method === 'turn/started' || method === 'turn/completed') &&
+        (typeof id !== 'string' || !id || params.turn?.id !== id)) return
     if (turn && !turn.id && params.threadId === threadId && typeof id === 'string' && id !== previousTurnId &&
         (method === 'turn/started' || (turn.command === 'compact' && params.item?.type === 'contextCompaction'))) {
       turn.id = id
-      if (turn.starting) turn.starting.id = id
       clearTimeout(turn.startTimer)
       if (turn.cancelled) void interrupt(turn).catch(() => {
         if (getTurn() === turn && !turn.finished) return wire.close()
@@ -166,12 +174,20 @@ export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvide
     const item = params.item
     if (method === 'item/completed' && agents.onItem(item)) return
     if (stream.command(method, params, id, turn)) return
-    if (!turn || turn.finished || turn.awaitingPlanDecision || !id || id !== turn.id) return
+    if (!turn || turn.finished || turn.awaitingPlanDecision || turn.starting?.completed || !id || id !== turn.id) return
     if (turn.command && method === 'error' && params.willRetry === false) turn.commandError = params.error
     if (method === 'turn/completed') {
+      const result = params.turn
+      if (!result || !['completed','interrupted','failed'].includes(result.status ?? '')) return
       previousTurnId = turn.id
-      stream.finishTurn(id,!turn.cancelled && params.turn?.status === 'completed')
-      finishResult(params.turn!, turn)
+      stream.finishTurn(id,!turn.cancelled && result.status === 'completed')
+      const starting = turn.starting
+      if (starting) {
+        // A matching started/completed pair can outlive its RPC. Give the reply
+        // time to validate the ID before releasing the result or a plan decision.
+        starting.completed = result
+        starting.timer = setTimeout(() => starting.controller.abort(), 250)
+      } else finishResult(result, turn)
       return
     }
     if (turn.cancelled) return
@@ -179,7 +195,7 @@ export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvide
   }
 
   async function interrupt(turn: Turn) {
-    if (turn.finished) return
+    if (turn.finished || turn.starting?.completed) return
     if (turn.awaitingPlanDecision) {
       turn.awaitingPlanDecision = false
       turn.finished = true
@@ -234,20 +250,27 @@ export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvide
   }
 
   async function startTurn(turn: Turn, input: InputItem[]) {
-    const starting: { id?: string } = turn.starting = {}
-    const response = await wire.request('turn/start', {
-      threadId, input, model, effort,
-      ...(mode.collaborationMode === 'plan' ? { collaborationMode: collaboration('plan') } : {}),
-    }) as { turn?: { id?: string } }
-    const id = response?.turn?.id
-    if (!id || (starting.id && starting.id !== id)) {
-      void wire.close()
-      throw new Error('Codex returned an invalid turn')
-    }
-    if (turn.starting === starting) {
+    const starting: PendingStart = turn.starting = { controller: new AbortController() }
+    const { signal } = starting.controller
+    const previous = previousTurnId
+    try {
+      const response = await wire.request('turn/start', {
+        threadId, input, model, effort,
+        ...(mode.collaborationMode === 'plan' ? { collaborationMode: collaboration('plan') } : {}),
+      }, undefined, signal) as { turn?: { id?: string } }
+      const id = response?.turn?.id
+      if (typeof id !== 'string' || !id || id === previous || (turn.id && turn.id !== id)) {
+        void wire.close()
+        throw new Error('Codex returned an invalid turn')
+      }
       turn.id = id
+    } catch (error) {
+      if (!signal.aborted || error !== signal.reason) throw error
+    } finally {
+      clearTimeout(starting.timer)
       turn.starting = undefined
     }
+    if (starting.completed) finishResult(starting.completed, turn)
   }
 
   return {
@@ -385,14 +408,14 @@ export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvide
       }
       await startTurn(turn, inputItems(text, attachments))
     },
-    async steer(text: string, turn: Turn | undefined, attachments: readonly EngineMedia[]) {
+    async steer(text: string, turn: Turn | undefined, attachments: readonly EngineMedia[], wait?: AbortSignal) {
       const expectedTurnId = turn?.id
-      if (typeof expectedTurnId !== 'string' || !expectedTurnId || turn.command || turn.cancelled || turn.finished || turn.awaitingPlanDecision) {
+      if (typeof expectedTurnId !== 'string' || !expectedTurnId || turn.command || turn.cancelled || turn.finished || turn.awaitingPlanDecision || turn.starting?.completed) {
         throw Object.assign(new Error('No active Codex turn can receive steering'), { status: 409 })
       }
       const response = await wire.request('turn/steer', {
         threadId, expectedTurnId, clientUserMessageId: randomUUID(), input: inputItems(text, attachments),
-      }, 10_000) as { turnId?: string }
+      }, 10_000, wait) as { turnId?: string }
       if (response?.turnId !== expectedTurnId) throw new Error('Codex returned an invalid steering acknowledgement')
     },
     interrupt,

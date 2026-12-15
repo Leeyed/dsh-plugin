@@ -21,7 +21,6 @@ type IndexRow = Omit<EngineHistoryEntry, 'cwd' | 'title' | 'createdAt' | 'update
 type PublicHistory = NonNullable<EngineDefinition['history']>
 type History = Omit<PublicHistory, 'list'> & {
   list(query: Parameters<PublicHistory['list']>[0]): readonly IndexRow[] | Promise<readonly IndexRow[]>
-  childStatus?(entry: EngineHistoryEntry): string | undefined | Promise<string | undefined>
   context?(entry: EngineHistoryEntry): unknown
 }
 type Source = Pick<EngineDefinition,'id'|'label'> & { history?: History }
@@ -221,12 +220,17 @@ function catalogForDirectories(registry: Registry, home: string, directories: Re
     },
     async children(engine: string, remoteId: string, refresh = false, childId?: string) {
       await registry.ready
+      // A scan already in flight can predate the worker creation event.
+      if (refresh) await cache.get(engine)?.pending
       const definition = registry.get(engine)
       const values = await entries(definition, refresh)
       const children = values.filter(entry => entry.nativeParent === remoteId && (!childId || entry.remoteId === childId))
-      const childStatus = definition?.history?.childStatus
-      if (!childStatus) return children
-      return Promise.all(children.map(async child => ({ ...child, status: await childStatus(child) })))
+      const childActivity = definition?.history?.childActivity
+      if (!childActivity) return children
+      return Promise.all(children.map(async child => {
+        const { status, startedAt } = await childActivity(child)
+        return { ...child, status, startedAt }
+      }))
     },
     async messages(entry: TranscriptLocation): Promise<readonly SessionMessage[]> {
       await registry.ready

@@ -10,6 +10,10 @@ import { prepareTurn, withUserMessage, pendingQueueItem } from './turn-input.mjs
 
 type SteerEntry = { text: string } & ({ files: Attachment[]; item?: never } | { item: QueueItem; files?: never })
 type TurnResult = ['done', { stopReason?: string }] | ['error', { message: string; stopReason?: never }]
+function unconfirmedSteer() {
+  return Object.assign(reject(409,'Follow-up not confirmed. Check the conversation before retrying.'),
+    {code:'steering_unconfirmed'})
+}
 export type PromptInput = { text: string; attachmentCount: number; adapter?: Adapter | null }
 type Services = Pick<ReturnType<typeof createSessionEvents>, 'emit' | 'finishActivity' | 'settlePendingQuestions'> & {
   attachments: Pick<ReturnType<typeof createSessionAttachments>, 'stageAttachments' | 'stageQueueItem' | 'discardQueueFiles' | 'queuedAttachments'>
@@ -122,7 +126,13 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
     broadcast(s,'snapshot',snapshot(s))
     broadcastGlobalStatus()
     const finish = async (...[type, result]: TurnResult) => {
-      if (s.steering) await s.steering.promise.catch(()=>{})
+      if (s.steering) {
+        // Give a late acknowledgement time to arrive, even for an external adapter
+        // with no RPC deadline. Never time out the main turn itself.
+        const pending = s.steering
+        const timer = setTimeout(pending.stopWaiting, 12_000)
+        try { await pending.promise.catch(()=>{}) } finally { clearTimeout(timer) }
+      }
       s.pendingTools?.clear()
       s.permissions.clear()
       s.elicitations.clear()
@@ -305,7 +315,7 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
     if (!item || s.queuePaused || s.busy || s.forking || s.cancelling || !canDrain(s.record)) return
     void startPrompt(s,item.text,[],item).catch(error=>queueFailure(s,error))
   }
-  function steer(s: LiveSession, entries: SteerEntry[], pauseOnFailure = false) {
+  async function runSteer(s: LiveSession, entries: SteerEntry[], pauseOnFailure = false) {
     const a = s.adapter
     const turn = s.turn
     if (!turn || turn.settling || s.cancelling || typeof a?.steer !== 'function') {
@@ -313,16 +323,27 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
     }
     if (s.steering) throw reject(409,'Steering is in progress')
     const send = a.steer.bind(a)
+    const deferred = a.steeringConfirmation === 'deferred'
     const dispatched = Promise.withResolvers<void>()
     dispatched.promise.catch(()=>{})
+    const stopped = Promise.withResolvers<never>()
+    stopped.promise.catch(()=>{})
+    const controller = new AbortController()
     const pending: Steering = { items: new Set(entries.flatMap(entry => entry.item ? [entry.item] : [])),
+      stopWaiting() {
+        pending.cancelled = true
+        const reason = unconfirmedSteer()
+        stopped.reject(reason)
+        controller.abort(reason)
+      },
       dispatched: dispatched.promise, promise: dispatched.promise }
     s.steering = pending
     let didDispatch = false
     pending.promise = Promise.resolve().then(async()=>{
       for (const {text,files,item} of entries) {
         const attachments = item ? queuedAttachments(s,item,a.capabilities) : files
-        const command = await resolvePrompt(s.record.engine, {text,attachmentCount:attachments.length,adapter:a})
+        const command = await Promise.race([stopped.promise,
+          resolvePrompt(s.record.engine, {text,attachmentCount:attachments.length,adapter:a})])
         requireWritable(s)
         if (s.turn!==turn || turn.settling || pending.cancelled || command) {
           throw reject(409,'Current turn does not accept steering')
@@ -334,8 +355,8 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
           s.afterActivity = false
           return s.record.messages.length
         }
-        // Without a native echo, keep the dispatch position until ACP acknowledges.
-        const dispatch = s.record.engine === 'agy' ? boundary() : undefined
+        // Deferred input belongs at dispatch unless a native echo gives its exact position.
+        const dispatch = deferred ? boundary() : undefined
         let recorded = false
         const commit = (position: number) => {
           if (recorded) return
@@ -354,13 +375,16 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
         try {
           let attempt
           try {
-            attempt = Promise.resolve(send(prepared.prompt,prepared.media,() => commit(boundary())))
+            const response = send(prepared.prompt,prepared.media,() => {
+              if (!recorded && s.turn === turn && s.steering === pending && !pending.cancelled) commit(boundary())
+            }, controller.signal)
+            attempt = Promise.resolve(response)
           } catch (error) {
             attempt = Promise.reject(error)
           }
           if (!didDispatch) {
             didDispatch = true
-            if (s.record.engine === 'agy') {
+            if (deferred && !recorded) {
               pending.echo = item
                 ? { ids: entries.flatMap(entry => entry.item ? [entry.item.id] : []) }
                 : {
@@ -373,12 +397,16 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
             }
             dispatched.resolve()
           }
-          await attempt
+          await Promise.race([attempt,stopped.promise])
         } catch (error) {
           if (recorded) continue
           prepared.discard()
-          if (item && !requestError(error).status) s.queuePaused = true
-          throw error
+          const {status,code} = requestError(error)
+          // Only an explicit rejection permits normal draining. Timeouts and
+          // gateway failures can follow successful delivery to the engine.
+          if (status === 409 && code !== 'steering_unconfirmed') throw error
+          if (item) s.queuePaused = true
+          throw code === 'steering_unconfirmed' ? error : unconfirmedSteer()
         }
         if (!recorded) commit(dispatch ?? boundary())
       }
@@ -386,7 +414,8 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
     }).catch(error=>{
       dispatched.reject(error)
       if (pauseOnFailure && s.record.queue.some(item=>pending.items.has(item))) s.queuePaused = true
-      if (didDispatch && s.record.engine === 'agy' && !pending.cancelled && !s.cancelling) {
+      if (s.turn === turn && didDispatch && (requestError(error).code === 'steering_unconfirmed' ||
+          (deferred && !pending.cancelled && !s.cancelling))) {
         const message = requestError(error).message
         turn.steerError = message
         s.record.lastError = message
@@ -397,12 +426,7 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
       s.steering = null
       broadcast(s,'snapshot',snapshot(s))
     })
-    return pending
-  }
-  async function runSteer(s: LiveSession, entries: SteerEntry[], pauseOnFailure = false) {
-    const pending = steer(s,entries,pauseOnFailure)
-    if (s.record.engine !== 'agy') return await pending.promise
-    // AGY ACP holds a second session/prompt until turn completion; return after dispatch so new prompts can still queue.
+    if (!deferred) return await pending.promise
     pending.promise.catch(()=>{})
     return await pending.dispatched
   }
@@ -413,9 +437,12 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
       taskState(s,'cancelled')
     } else if (s.cancelling) {
       await s.cancelling
-    } else if (s.turn && !s.turn.settling) {
+    } else if (s.turn?.settling) {
+      // The adapter may already own another turn by now. Stop only this wait.
+      s.steering?.stopWaiting()
+    } else if (s.turn) {
       s.turn.cancelChatSend?.()
-      if (s.steering) s.steering.cancelled = true
+      s.steering?.stopWaiting()
       s.cancelling = Promise.resolve().then(()=>s.adapter?.cancel())
       try { await s.cancelling }
       finally {

@@ -24207,20 +24207,20 @@ function RunningJobsAction({ sessionId, summary, t }) {
     tools.forEach((tool, index2) => {
       const id = JobId(String(tool.toolCallId ?? `tool-${index2}`));
       const status = toJobStatus(tool);
-      const isRunning = status === "running";
+      const isRunning2 = status === "running";
       let timing = timestamps.get(id);
       if (!timing) {
         timing = { startedAt: now };
         timestamps.set(id, timing);
       }
-      if (!isRunning && timing.finishedAt === void 0) timing.finishedAt = now;
-      else if (isRunning && timing.finishedAt !== void 0) delete timing.finishedAt;
+      if (!isRunning2 && timing.finishedAt === void 0) timing.finishedAt = now;
+      else if (isRunning2 && timing.finishedAt !== void 0) delete timing.finishedAt;
       const { execution, locations, title, command, detailedCommand, summary: toolSummary } = describeTool(tool, t);
       const label = command || toolSummary || title || t("permission.tool");
       const exitCode = execution?.exitCode;
-      const detail = isRunning ? locations[0]?.path ?? locations[0]?.uri : typeof exitCode === "number" && Number.isSafeInteger(exitCode) ? t("activity.exitCode", { code: exitCode }) : void 0;
+      const detail = isRunning2 ? locations[0]?.path ?? locations[0]?.uri : typeof exitCode === "number" && Number.isSafeInteger(exitCode) ? t("activity.exitCode", { code: exitCode }) : void 0;
       const text = toolOutputText(execution, command, detailedCommand, t);
-      if (text || isRunning) observed[id] = { jobId: id, text, gapBefore: false, streaming: false };
+      if (text || isRunning2) observed[id] = { jobId: id, text, gapBefore: false, streaming: false };
       rows.push({
         id,
         kind: title,
@@ -25442,20 +25442,20 @@ var Virtualizer = class {
             flat = next;
             this._flatMeasurements = flat;
           }
-          let runningStart;
+          let runningStart2;
           if (min === 0) {
-            runningStart = paddingStart + scrollMargin;
+            runningStart2 = paddingStart + scrollMargin;
           } else {
             const prevIdx = min - 1;
-            runningStart = flat[prevIdx * 2] + flat[prevIdx * 2 + 1] + gap;
+            runningStart2 = flat[prevIdx * 2] + flat[prevIdx * 2 + 1] + gap;
           }
           for (let i = min; i < count; i++) {
             const key = getItemKey(i);
             const measuredSize = itemSizeCache.get(key);
             const size = typeof measuredSize === "number" ? measuredSize : this.options.estimateSize(i);
-            flat[i * 2] = runningStart;
+            flat[i * 2] = runningStart2;
             flat[i * 2 + 1] = size;
-            runningStart += size + gap;
+            runningStart2 += size + gap;
           }
           const view = createLazyMeasurementsView(count, flat, getItemKey);
           this.measurementsCache = view;
@@ -29082,8 +29082,14 @@ var import_react63 = require("react");
 var import_react_dom7 = require("react-dom");
 var import_dsh_client_ui_primitives58 = require("@deepseek-ai/dsh-client-ui-primitives");
 var import_jsx_runtime65 = require("react/jsx-runtime");
+var isRunning = (agent) => agent.status === "running" || agent.status === "in_progress";
+function runningStart(agent) {
+  const { startedAt } = agent;
+  if (isRunning(agent) && typeof startedAt === "number" && Number.isFinite(startedAt) && startedAt > 0) return startedAt;
+}
 function SubagentCatalog({ summary, openChild, t }) {
   const [open, setOpen] = (0, import_react63.useState)(false);
+  const [now, setNow] = (0, import_react63.useState)(() => Date.now());
   const root = (0, import_react63.useRef)(null);
   const trigger = (0, import_react63.useRef)(null);
   const count = (0, import_react63.useRef)(null);
@@ -29094,7 +29100,8 @@ function SubagentCatalog({ summary, openChild, t }) {
   const id = (0, import_react63.useId)();
   const anchorName = `--dchat-subagents-${id.replace(/[^a-z\d-]/gi, "")}`;
   const agents = summary?.agents ?? [];
-  const running = agents.filter((agent) => agent.status === "running" || agent.status === "in_progress").length;
+  const running = agents.filter(isRunning).length;
+  const timing = open && agents.some((agent) => runningStart(agent) !== void 0);
   const label = summary?.ready || agents.length ? t(agents.length === 1 ? "agents.count.one" : "agents.count.other", { count: agents.length }) : t("agents.title");
   const rows = () => Array.from(panel.current?.querySelectorAll('[role="treeitem"]:not([aria-disabled="true"])') ?? []);
   const close = (0, import_react63.useCallback)((restoreFocus = false) => {
@@ -29104,6 +29111,12 @@ function SubagentCatalog({ summary, openChild, t }) {
     setOpen(false);
     if (restoreFocus && trigger.current) (0, import_dsh_client_ui_primitives58.focusWithoutRing)(trigger.current);
   }, []);
+  (0, import_react63.useLayoutEffect)(() => {
+    if (!timing) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1e3);
+    return () => clearInterval(timer);
+  }, [timing]);
   (0, import_react63.useEffect)(() => {
     if (!open) return;
     const inside = (node2) => node2 instanceof Node && (root.current?.contains(node2) || panel.current?.contains(node2));
@@ -29206,7 +29219,7 @@ function SubagentCatalog({ summary, openChild, t }) {
         onPointerLeave: hoverClose,
         children: /* @__PURE__ */ (0, import_jsx_runtime65.jsxs)("div", { className: "dchat-agent-panel-body", children: [
           summary?.error && /* @__PURE__ */ (0, import_jsx_runtime65.jsx)("p", { className: "dchat-agent-notice", role: "alert", children: summary.error }),
-          agents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime65.jsx)("div", { role: "tree", "aria-label": t("agents.catalog"), children: agents.map((agent) => /* @__PURE__ */ (0, import_jsx_runtime65.jsx)(SubagentRow, { agent, openChild: (id2) => {
+          agents.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime65.jsx)("div", { role: "tree", "aria-label": t("agents.catalog"), children: agents.map((agent) => /* @__PURE__ */ (0, import_jsx_runtime65.jsx)(SubagentRow, { agent, now, openChild: (id2) => {
             close();
             openChild(id2);
           }, t }, agent.id)) }) : !summary?.error && /* @__PURE__ */ (0, import_jsx_runtime65.jsx)("p", { className: "dchat-agent-notice", role: "status", children: t(summary?.ready ? "agents.empty" : "agents.loading") })
@@ -29241,11 +29254,13 @@ function agentPresentation(status, t) {
     state: Object.hasOwn(states2, status) ? states2[status] : "idle"
   };
 }
-function SubagentRow({ agent, openChild, t }) {
+function SubagentRow({ agent, now, openChild, t }) {
   const name = agent.name || agent.id;
   const parallel = agent.kind === "parallel" || !agent.kind && agent.sessionId;
   const caption = [parallel ? t("agents.parallel") : null, agent.detail].filter(Boolean).join(" \xB7 ");
-  const { label: status, state } = agentPresentation(agent.status, t);
+  const { label, state } = agentPresentation(agent.status, t);
+  const startedAt = runningStart(agent);
+  const status = startedAt === void 0 ? label : `${label} \xB7 ${formatDuration(Math.max(0, now - startedAt), t)}`;
   const sessionId = agent.sessionId;
   const launch = sessionId ? () => openChild(sessionId) : void 0;
   return /* @__PURE__ */ (0, import_jsx_runtime65.jsxs)(
@@ -31535,8 +31550,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     modelSave.current = null;
   }, [id]);
   const [pendingAction, setPending] = (0, import_react75.useState)(null);
-  const pending2 = sending ? "prompt" : pendingAction;
+  const [stoppingSteer, setStoppingSteer] = (0, import_react75.useState)(false);
+  const responseLock = (0, import_react75.useRef)(false);
+  const [turnResponse, setTurnResponse] = (0, import_react75.useState)(null);
   const [steerEcho, setSteerEcho] = (0, import_react75.useState)(null);
+  const waitingForSteer = Boolean(steerEcho && steerEcho.id === id);
+  const responsePending = turnResponse && (turnResponse.inFlight || (turnResponse.action === "approve" ? session?.permissions?.some((request3) => request3 === turnResponse.request) : session?.elicitations?.some((request3) => request3 === turnResponse.request))) ? turnResponse.action : null;
+  const mainPending = sending ? "prompt" : stoppingSteer ? "cancel" : pendingAction;
+  const pending2 = mainPending ?? responsePending;
+  const responseBlocked = connection !== "ready" || stoppingSteer || Boolean(responsePending || mainPending && !waitingForSteer);
+  const stopBlocked = stoppingSteer || Boolean(pending2) && !waitingForSteer;
   const [queueEcho, setQueueEcho] = (0, import_react75.useState)(null);
   const subscribeSubmission = (0, import_react75.useCallback)((listener) => submissionSettings?.subscribe(listener) ?? (() => {
   }), [submissionSettings]);
@@ -31679,10 +31702,16 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
     };
   }, [id]);
   const perform = async (...[action, data, onError = setError]) => {
-    if (!id || pending2 || connection !== "ready") return false;
-    setPending(action);
+    const interrupt = action === "cancel" && waitingForSteer;
+    if (!id || (interrupt ? stopBlocked : pending2) || connection !== "ready") return false;
+    if (interrupt) setStoppingSteer(true);
+    else setPending(action);
     setError("");
     try {
+      if (interrupt) {
+        await sessionAction(id, "cancel");
+        return true;
+      }
       const savedModel = modelSave.current && await modelSave.current;
       if (action === "config") {
         if (!session) return false;
@@ -31691,7 +31720,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         return true;
       }
       const payload = typeof data === "function" ? await data(savedModel?.capabilities) : data ?? {};
-      if (session?.engine === "agy") {
+      if (session) {
         if (action === "prompt" && "delivery" in payload && payload.delivery === "steer") {
           setSteerEcho({ id, text: payload.text, start: session.messages.length });
         } else if (action === "queue" && "action" in payload && (payload.action === "steer" || payload.action === "steer-all")) {
@@ -31715,16 +31744,29 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
       onError(translated && translated !== error2.code ? translated : error2.message || t("request.failed"));
       return false;
     } finally {
-      setSteerEcho(null);
-      setPending(null);
+      if (interrupt) setStoppingSteer(false);
+      else {
+        setSteerEcho(null);
+        setPending(null);
+      }
     }
   };
-  const performReviewAction = async (action, data) => {
-    let failure = "";
-    const ok = await perform(action, data, (message) => {
-      failure = message;
-    });
-    if (!ok) throw new Error(failure || t("request.failed"));
+  const respondToTurn = async (action, request3, data) => {
+    if (!id || responseBlocked || responseLock.current) throw new Error(t("request.failed"));
+    responseLock.current = true;
+    setTurnResponse({ action, request: request3, inFlight: true });
+    setError("");
+    try {
+      await sessionAction(id, action, data);
+      setTurnResponse({ action, request: request3, inFlight: false });
+    } catch (reason) {
+      setTurnResponse(null);
+      const error2 = requestError2(reason);
+      const translated = error2.code ? t(error2.code) : "";
+      throw new Error(translated && translated !== error2.code ? translated : error2.message || t("request.failed"));
+    } finally {
+      responseLock.current = false;
+    }
   };
   const busy = Boolean(session?.busy);
   const observed = !busy && session?.observedAgentStatus ? agentPresentation(session.observedAgentStatus, t) : void 0;
@@ -31794,7 +31836,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
   const effectiveText = stagedCommand ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ""}` : draft.trim() ? draft : "";
   const question = sideQuestionText(effectiveText);
   const canSendPrompt = ready && !draftConfigBlocked && !pending2 && hasDraft;
-  const steeringActive = Boolean(session?.steering) || Boolean(steerEcho && steerEcho.id === id);
+  const steeringActive = Boolean(session?.steering) || waitingForSteer;
   const canSteer = busy && capabilities.steer === true && !steeringActive;
   const canSteerDraft = canSteer && !stagedCommand && !attachments.length && !draft.trimStart().startsWith("/");
   const queue = session?.queue ?? noAgents;
@@ -32214,10 +32256,10 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
         busy,
         pending: pending2,
         nativeConflict,
-        stop: busy && ready && !pending2 ? stopCurrentTurn : null
+        stop: busy && ready && !stopBlocked ? stopCurrentTurn : null
       });
     }
-  }, [blank, id, runtimeTools, busy, ready, pending2, nativeConflict, stopCurrentTurn, onRuntimeSummary]);
+  }, [blank, id, runtimeTools, busy, ready, pending2, stopBlocked, nativeConflict, stopCurrentTurn, onRuntimeSummary]);
   const resolvedActiveTurn = (followingTail ? null : activeTurn) ?? turnItems.at(-1)?.turn ?? null;
   const showLiveActivity = hasLiveActivity && (transcriptPolicyState.stepGrouping !== "collapsed" || transcriptPolicyState.liveProcessDetail);
   const renderMessageArticle = (message, i, { suppressActivity, actions, forkIndex, forkDisabledReason }) => {
@@ -32450,7 +32492,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 /* @__PURE__ */ (0, import_jsx_runtime76.jsx)(UserMessage, { text: waitingText }),
                 /* @__PURE__ */ (0, import_jsx_runtime76.jsxs)("span", { className: "dchat-status", role: "status", children: [
                   /* @__PURE__ */ (0, import_jsx_runtime76.jsx)(import_dsh_client_ui_primitives69.StateDot, { state: "ongoing" }),
-                  t("send.awaitingAgy")
+                  t("send.awaitingConfirmation")
                 ] })
               ] }) }),
               showLiveActivity && /* @__PURE__ */ (0, import_jsx_runtime76.jsx)(
@@ -32599,13 +32641,13 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 request: permission,
                 t,
                 openFile,
-                disabled: !ready || Boolean(pending2),
-                select: (option) => perform("approve", { id: permissionId(permission), option })
+                disabled: responseBlocked,
+                select: (option) => void respondToTurn("approve", permission, { id: permissionId(permission), option }).catch((error2) => setError(error2.message))
               },
               permissionId(permission)
             )) }),
             !readOnly && (session?.elicitations?.length ?? 0) > 0 && (session?.elicitations ?? []).map((elicitation) => {
-              const submitElicitation = (action, content) => performReviewAction("elicit", {
+              const submitElicitation = (action, content) => respondToTurn("elicit", elicitation, {
                 id: elicitation.id,
                 action,
                 ...content !== void 0 ? { content } : {}
@@ -32620,7 +32662,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   plan,
                   preview: planPreview,
                   t,
-                  disabled: !ready || Boolean(pending2),
+                  disabled: responseBlocked,
                   openSidebar: diffId && diffCwd ? () => diffController.openPlan(diffId, {
                     key: elicitation.id,
                     title: plan.title || t("planReview.title"),
@@ -32636,7 +32678,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                 {
                   request: elicitation,
                   t,
-                  disabled: !ready || Boolean(pending2),
+                  disabled: responseBlocked,
                   submit: (content) => void submitElicitation("accept", content).catch(() => {
                   }),
                   decline: () => void submitElicitation("decline").catch(() => {
@@ -32650,7 +32692,7 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                   source: questionComposer,
                   sessionId: id,
                   request: elicitation,
-                  disabled: !ready || Boolean(pending2),
+                  disabled: responseBlocked,
                   submit: (content) => submitElicitation("accept", content),
                   decline: () => submitElicitation("decline"),
                   fallbackT: t,
@@ -33002,14 +33044,14 @@ function SessionPane({ queueDock, questionComposer, onAgentSummary, onRuntimeSum
                               /* @__PURE__ */ (0, import_jsx_runtime76.jsx)(import_dsh_client_ui_primitives69.StateDot, { state: "ongoing" }),
                               t("connecting")
                             ] })),
-                            promptBusy && !hasDraft ? /* @__PURE__ */ (0, import_jsx_runtime76.jsx)(
+                            promptBusy && (!hasDraft || waitingForSteer) ? /* @__PURE__ */ (0, import_jsx_runtime76.jsx)(
                               "button",
                               {
                                 type: "button",
                                 className: InputBar_default.primary + " dchat-send",
                                 title: t("stop.current"),
                                 "aria-label": t("stop.current"),
-                                disabled: !ready || Boolean(pending2),
+                                disabled: !ready || stopBlocked,
                                 onClick: () => perform("cancel"),
                                 children: /* @__PURE__ */ (0, import_jsx_runtime76.jsx)("svg", { viewBox: "0 0 16 16", width: "16", height: "16", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime76.jsx)("rect", { x: "3", y: "3", width: "10", height: "10", rx: "3", fill: "currentColor" }) })
                               }
@@ -35370,6 +35412,7 @@ var en4 = {
   send: "Send",
   stop: "Stop",
   "stop.current": "Stop current reply",
+  "steering_unconfirmed": "Delivery was not confirmed. Check the conversation before retrying.",
   "composer.sessionOptions": "Session options and account",
   "composer.sessionConfig": "Session configuration",
   "composer.sessionConfigDefault": "Native default",
@@ -35391,7 +35434,7 @@ var en4 = {
   "config_history_unavailable": "Check that the CLI history is available, in sync and idle before switching configurations.",
   "session_config_unsupported": "This source does not support the selected configuration. Choose another configuration or source.",
   "agy_history_account_required": "Switch to the account that owns this Antigravity history before continuing.",
-  "send.awaitingAgy": "Waiting for AGY to confirm",
+  "send.awaitingConfirmation": "Waiting for confirmation",
   "send.queue": "Send after this reply",
   "send.steer": "Send to current turn",
   "send.options": "Send options",
@@ -36027,6 +36070,7 @@ var zh4 = {
   send: "\u53D1\u9001",
   stop: "\u505C\u6B62",
   "stop.current": "\u505C\u6B62\u5F53\u524D\u56DE\u590D",
+  "steering_unconfirmed": "\u672A\u6536\u5230\u63D2\u8BDD\u786E\u8BA4\uFF0C\u8BF7\u5148\u67E5\u770B\u4F1A\u8BDD\u5185\u5BB9\u518D\u51B3\u5B9A\u662F\u5426\u91CD\u8BD5\u3002",
   "composer.sessionOptions": "\u4F1A\u8BDD\u9009\u9879\u548C\u8D26\u53F7",
   "composer.sessionConfig": "\u4F1A\u8BDD\u914D\u7F6E",
   "composer.sessionConfigDefault": "\u539F\u751F\u9ED8\u8BA4",
@@ -36048,7 +36092,7 @@ var zh4 = {
   "config_history_unavailable": "\u8BF7\u786E\u8BA4 CLI \u5386\u53F2\u53EF\u7528\u3001\u5DF2\u540C\u6B65\u4E14\u4F1A\u8BDD\u7A7A\u95F2\uFF0C\u518D\u5207\u6362\u914D\u7F6E\u3002",
   "session_config_unsupported": "\u5F53\u524D\u6765\u6E90\u4E0D\u652F\u6301\u6240\u9009\u914D\u7F6E\uFF0C\u8BF7\u6539\u9009\u914D\u7F6E\u6216\u5207\u6362\u6765\u6E90\u3002",
   "agy_history_account_required": "\u8BF7\u5148\u5207\u56DE\u4FDD\u5B58\u8FD9\u6BB5 Antigravity \u4F1A\u8BDD\u5386\u53F2\u7684\u8D26\u53F7\uFF0C\u518D\u7EE7\u7EED\u6216\u5206\u53C9\u3002",
-  "send.awaitingAgy": "\u7B49\u5F85 AGY \u786E\u8BA4",
+  "send.awaitingConfirmation": "\u7B49\u5F85\u786E\u8BA4",
   "send.queue": "\u6392\u961F\u53D1\u9001",
   "send.steer": "\u53D1\u7ED9\u5F53\u524D\u8F6E",
   "send.options": "\u53D1\u9001\u9009\u9879",
@@ -38907,7 +38951,10 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 .dchat-agent-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .dchat-agent-open {

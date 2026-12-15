@@ -100,7 +100,11 @@ test('closing a disconnected adapter cannot turn an in-flight failure into user 
 test('steering delegates turn identity to the driver and validates the current media capability', async () => {
   const targets: (CliTurn | undefined)[] = []
   const capabilities = { image: false }
-  const session = cliTurnSession({ ...defaults, capabilities, steer(_text, turn) { targets.push(turn) } }, async () => {}, () => {})
+  const controller = new AbortController()
+  const session = cliTurnSession({ ...defaults, capabilities, steer(_text, turn, _files, signal) {
+    if (turn) assert.equal(signal, controller.signal)
+    targets.push(turn)
+  } }, async () => {}, () => {})
   const steer = session.commands.steer!
   const files = [{ type: 'image', name: 'test', mimeType: 'image/png', data: '' }] as const
   await assert.rejects(steer('', files), /attachment type/)
@@ -108,7 +112,9 @@ test('steering delegates turn identity to the driver and validates the current m
   await steer('before')
   const result = session.commands.prompt('one')
   capabilities.image = true
-  await steer('', files)
+  await steer('', files, undefined, controller.signal)
+  controller.abort()
+  await assert.rejects(steer('after stop', [], undefined, controller.signal), { name: 'AbortError' })
   assert.deepEqual(targets, [undefined, session.getTurn()])
   session.getTurn()!.result.resolve(done)
   await result

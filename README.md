@@ -76,7 +76,7 @@ The AGY model menu can select a separate title model from the same provider. It 
 ## Prerequisites
 
 - [DeepSeek Harness (`dsh`)](https://github.com/deepseek-ai/deepseek-harness) installed and available.
-- Direct Chat `0.2.0-pre.1` targets **only DSH `0.2.2-rc.5`**. Check `dsh --version` against the [version matrix](docs/compatibility.zh-CN.md) before installing. See the [Windows preview instructions](docs/windows-preview.zh-CN.md) for the local `.tgz` package.
+- Direct Chat `0.2.0-pre.2` targets **only DSH `0.2.2-rc.5`**. Check `dsh --version` against the [version matrix](docs/compatibility.zh-CN.md) before installing. See the [Windows preview instructions](docs/windows-preview.zh-CN.md) for the local `.tgz` package.
 - At least one supported CLI installed on your machine (`claude`, `codex`, or `agy`).
 
 ## Installation (Prebuilt)

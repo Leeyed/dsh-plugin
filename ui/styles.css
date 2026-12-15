@@ -279,7 +279,10 @@ html [data-sidebar-drawer] .dchat-title {
 }
 
 .dchat-agent-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .dchat-agent-open {

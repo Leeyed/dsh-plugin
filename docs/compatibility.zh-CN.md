@@ -4,8 +4,11 @@
 
 | Direct Chat | 适配 DSH（精确版本） | 发布状态 | 验证范围 |
 | --- | --- | --- | --- |
+| `0.2.0-pre.2` | `0.2.2-rc.5` | 本地预览包 | Linux Web 试装；[Windows 待验](windows-preview.zh-CN.md)，macOS 待验 |
 | `0.2.0-pre.1` | `0.2.2-rc.5` | 本地预览包 | Linux Web 试装；[Windows 待验](windows-preview.zh-CN.md)，macOS 待验 |
 | `0.1.0` | 未记录 | 历史开发版本 | 不追认兼容范围 |
+
+`pre.2` 参考 lizi002 的 [PR #5](https://github.com/lizi002/dsh-direct-chat/pull/5)，适配当前 TypeScript 实现：修复 AGY 插话等待、停止和队列重复发送，按引擎事件刷新子代理并显示本次运行时长。各引擎在等待插话确认时仍可审批、答题或停止；结果不明时暂停相关队列。修复 Codex 已完成但仍等待启动回执的问题。
 
 ## 版本规则
 

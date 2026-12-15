@@ -53,7 +53,6 @@ function codexResult({
           return;
         }
         turn.id = void 0;
-        turn.starting = void 0;
         turn.planText = void 0;
         turn.items.clear();
         turn.streamed.clear();

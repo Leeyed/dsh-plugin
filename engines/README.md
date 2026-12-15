@@ -77,10 +77,18 @@ engineModules:
 | --- | --- |
 | `update` | `{ update }`，其中 `update.sessionUpdate` 使用 ACP 更新格式 |
 | `permission` | `{ toolCall, options }`。需要交互审批的模块使用 `satisfies PermissionEngineDefinition` 代替 `EngineDefinition`，这样编译器会要求适配器实现 `approve(toolCallId, optionId)` |
-| `agent` | `{ id, name, status, detail? }`，使用 CLI 提供的代理标识和状态 |
+| `agent` | `{ id, name, status, detail?, startedAt? }`，使用 CLI 提供的代理标识和状态。`startedAt` 是本次运行开始的 Unix 毫秒数，不是会话创建时间 |
+| `agentIndexChanged` | `{}`，已知创建了子代理但还拿不到 ID 时通知插件合并刷新本引擎的历史索引。无需在每个进度事件中重复发送 |
 | `usage` | `{ inputTokens?, outputTokens?, cacheReadTokens?, cacheWriteTokens?, reasoningTokens?, contextUsed?, contextSize? }`，使用本轮计数 |
 
 可选的 `history.list({ home, directory })` 返回终端会话列表。每项需要 `remoteId` 和绝对路径 `cwd`，可以提供 `title`、以毫秒表示的 `createdAt` 和 `updatedAt`、`status` 以及同引擎父会话的 `nativeParent`。列表项中用于读取本机记录的信息会传给 `history.messages(entry)`。此方法返回按顺序排列的 `{ role, text }` 消息。可选的 `history.metrics(entry)` 在打开对应会话时读取最近已完成轮次的用量，返回 `{ inputTokens?, outputTokens?, cacheReadTokens?, cacheWriteTokens?, reasoningTokens?, contextUsed?, contextSize?, turnMs?, tps? }`。上下文取最近一次窗口快照，和整轮累计 Token 分开。推理 Token 是输出的子集。无法核实的字段省略。
+
+子代理可在索引项或 `history.childActivity(entry)` 中提供 `{ status, startedAt? }`。仅在有当前任务证据时提供开始时间。实时 `agent` 从非运行态进入运行态时，若没有时间戳，插件从收到事件时计时。
+
+可选的 `steer(text, attachments, acknowledge, signal)` 只向当前轮插话。收到明确回显时可调用 `acknowledge()`，返回的 Promise 应在协议确认后结束。`signal` 中止只释放此次确认等待，不中断下一轮。
+
+- 会话的 `steeringConfirmation` 默认为 `'immediate'`，HTTP 请求等待确认。若协议可能到主轮结束才确认，声明 `'deferred'`，插件在派发后先返回，等待期间显示待确认状态并允许继续排队。两种模式都不允许同时插话两次。
+- 仅在明确未接收时抛出 `status: 409`，单条消息仍按原队列顺序投递。结果不明时抛出 `code: 'steering_unconfirmed'`。超时、网关故障及其他非明确拒绝也按结果不明处理：保留并暂停相关队列，等用户核对后再恢复。主轮结束后最多再等 12 秒，适配器可提前结束等待。
 
 无法经 CLI 继续的历史条目可以返回 `resumable: false`。需要 CLI 回放历史的引擎可声明 `replayHistory: true`，并在支持回放的 `start` 中处理宿主传入的同名选项。回放成功后发送 `emit('history', { messages })`。当引擎能恢复已保存的空会话时，可以声明 `resumeEmpty: true`。
 

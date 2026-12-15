@@ -80,7 +80,10 @@ function interruptPending(record: SessionRecord, repairMessages: boolean) {
     changed = true
   }
   for (const agent of record.nativeAgents ?? []) {
-    if (activeTask(agent.status) || agent.status === 'in_progress') interrupt(agent)
+    if (activeTask(agent.status) || agent.status === 'in_progress') {
+      interrupt(agent)
+      delete agent.startedAt
+    }
   }
   if (!repairMessages) return changed
   for (const [pos,row] of record.messages.entries()) {

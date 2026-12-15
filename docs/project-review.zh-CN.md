@@ -16,6 +16,8 @@
 
 ## 下版适配计划（2026-12-15 盘点）
 
+- [x] **Codex 启动回执迟到。** 仅在主线程收到同一轮的 `turn/started` 和有效终态 `turn/completed` 后，给 `turn/start` 回执再留 250 毫秒核对 ID。冲突仍断开，缺失只撤销本次 RPC 等待，之后的旧回执不影响下一轮。没有匹配事件对时保留原 30 秒启动超时。模拟 CLI 覆盖迟到、缺失、ID 冲突与计划切换。
+
 以下为调研和回归计划，不升级当前依赖，不代表新版本已兼容。版本取 npm 主包 `latest` 和官方发布记录，执行时重新核对。
 
 - [ ] **优先：DSH 0.2.2-rc.5 → [0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) / [rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)。** 在隔离副本对齐各宿主包并跑构建、安装、启停、权限和浏览器回归。会话状态已拆到 `dsh-client-ui-session-status`，核对 `package.json`、`ui/chat-panel.ts` 的注入声明、未读与后台状态。rc.2 包中仍能找到 `sidebar.workspaces.directoryFlow`、`conversation.input.dock` 和 `inputTriggers`，不等于签名或行为不变。核对目录选择器、嵌入会话工作区、cwd 写入边界、远程鉴权、工作树和工作区批量归档。对照新侧栏行尾和用户消息操作插槽，优先移除可替代的源码补丁；复测 `@` 引用、草稿、状态栏、主题和移动端。
