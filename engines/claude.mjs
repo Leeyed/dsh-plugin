@@ -12,6 +12,8 @@ import { messages, metrics, context } from "../server/claude-transcript.mjs";
 import { nativeUuid, transcriptFiles } from "../server/native-history.mjs";
 import { claudeCliAdmin, claudeExternalAuthEnvKeys } from "./claude-cli-admin.mjs";
 const engine = {
+  chatTool: true,
+  capabilities: { sideQuestion: true },
   dshLaunchOptions: (binding) => ({ claudeModel: binding.model, claudeDsh: binding }),
   id: "claude",
   label: "Claude Code",

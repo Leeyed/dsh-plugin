@@ -1,7 +1,51 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { atMentionAt, commandEntries, composerMenuEntries, filterCommandEntries, replaceAtMention, replaceSlashCommand, slashCommandAt } from './composer-commands.mts'
+import { recipientCandidates, recipientQuery } from './recipient-candidates.mts'
+import { createComposerDrafts } from './composer-draft.mts'
 import { codexPromptCommand, reviewDraft } from './review-command.mts'
+import { mentionedSessions, sessionMention } from '../shared/session-mention.mts'
+
+test('recipient aliases work after Chinese prose without claiming email or paths', () => {
+  assert.deepEqual(atMentionAt('发给@会话 后续',5),{start:2,end:5,query:'会话'})
+  assert.equal(atMentionAt('发给@Codex',8)?.query,'Codex')
+  assert.equal(atMentionAt('x@session',9),null)
+  assert.deepEqual(['', '会话', 'Session', 'session.md', 'docs/', 'foo'].map(value => recipientQuery(value)),['','','','session.md',undefined,'foo'])
+  assert.equal(recipientQuery('session', true),undefined)
+  const id='native:test[]: 工作'
+  const marker=sessionMention(id,'a\n」[other] @会话「test','session')
+  assert.deepEqual(mentionedSessions(`send ${marker} and ${marker}`),[id])
+  assert.deepEqual(mentionedSessions('read @session.md'),[])
+})
+
+test('side question drafts stay out of saved composer text in both input modes', () => {
+  const saved = new Map<string,string>()
+  const draft = createComposerDrafts({ getItem:key=>saved.get(key) ?? null, setItem:(key,value)=>saved.set(key,value),
+    removeItem:key=>saved.delete(key) }).forTarget({id:'test'})
+  draft.setText('ordinary draft')
+  assert.equal(saved.size,1)
+  draft.setText('/btw private')
+  assert.equal(saved.size,0)
+  draft.setCommand('btw')
+  draft.setText('also private')
+  assert.equal(saved.size,0)
+})
+
+test('inline recipients are searchable by agent, title, workspace and group but only insert the exact identity', () => {
+  const common = { cwd: '/workspace', title:'Private title', updatedAt:1, engine:'custom',sessionGroup:{id:'id',name:'Tasks'} }
+  const rows = [{...common,id:'source'},{...common,id:'target'}, {...common,id:'archived',archived:true},
+    {...common,id:'native:target',engine:'native',native:true,nativeSessionId:'target'}]
+  const context = { engines:[{id:'custom',label:'Agent X'}], t:(k:string)=>k, sourceCwd:'',
+    workspaceSource:{getSnapshot:()=>({items:[{path:common.cwd,title:'Project'}]}),subscribe:()=>()=>{},mentionDetails:(cwd?:string)=>[cwd,'2h']} }
+  for (const query of ['Agent','Private','Project','Tasks']) {
+    const [item] = recipientCandidates(rows,'source',query,context)
+    assert.equal(item.description,'Agent X · Tasks · /workspace · 2h')
+    assert.equal(item.value,'@session「Agent X」[target]')
+  }
+  assert.equal(recipientCandidates([{...common,id:'old',readOnly:true}],'source','',{...context,sourceCwd:'/workspace/'})[0].description,
+    'Agent X · mention.readOnly · Tasks · 2h')
+  assert.deepEqual(recipientCandidates(rows,'native:parent','',context).map(x=>x.value),['@session「Agent X」[source]','@session「Agent X」[target]'])
+})
 
 const t = (key: 'plus.add' | 'plus.commands') => ({ 'plus.add': '添加', 'plus.commands': '指令' })[key]
 

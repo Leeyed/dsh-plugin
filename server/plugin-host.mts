@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { EngineRegistryConfig } from '../engines/registry-types.mjs'
 import type { createDshGateway } from './dsh-gateway.mjs'
 import type { resolveDshMessage } from './dsh-message-source.mjs'
+import type { DshChatHost } from './dsh-chat-tool.mjs'
 import type { deliverDshMessage } from './dsh-message-target.mjs'
 import type { readNativeSessionForHandoff } from './handoff-messages.mjs'
 import type { HandoffNativeHost } from './handoff-http.mjs'
@@ -26,11 +27,12 @@ type Services = Pick<Parameters<typeof readNativeSessionForHandoff>[0], 'session
   sessionController?: { list(options: object, signal: AbortSignal): Promise<{ items: readonly Summary[] }> }
 } & HandoffNativeHost
 
-export type PluginHost = Services & Parameters<typeof createDshGateway>[0] & Parameters<typeof handleTerminal>[0]['ctx'] &
+export type PluginHost = Services & DshChatHost & Parameters<typeof createDshGateway>[0] & Parameters<typeof handleTerminal>[0]['ctx'] &
   Parameters<typeof deliverDshMessage>[0] & Parameters<typeof resolveDshMessage>[0] & NativeHandoffHost<string> & {
     get?<K extends keyof Services>(key: K): Services[K]
     root?: { get?<K extends keyof HandoffNativeHost>(key: K): HandoffNativeHost[K] }
     effect(start: () => () => Promise<void>): void
+    on?(event: 'domain/changed', listener: (change: { domain:string; table:string; operation:string; value?:unknown }) => void): () => void
     connection: { admit(req: IncomingMessage): { rejection?: number; peer?: { principal: { kind: string } } } }
     webServer: { register(route: {
       kind: 'prefix'; path: string; handler(req: IncomingMessage, res: ServerResponse): Promise<void>

@@ -5,6 +5,7 @@ import { TurnUsagePanel } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/
 import { assistantFooter } from './turn-footer.mts'
 import footerStyles from './turn-footer.module.css'
 import { TurnNavigator } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/TurnNavigator.tsx'
+import chatLayout from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/ChatView.module.css'
 import { RunningStatus } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/RunningStatus.tsx'
 import bubbleLayout from './user-message.module.css'
 import inputLayout from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/InputBar.module.css'
@@ -54,10 +55,12 @@ import type { Capabilities, Tool, Message, SessionEvent } from './session-events
 import type { SessionPaneProps } from './chat-panel.ts'
 import { SessionAccount, hasClaudeStyle, subscribeClaudeStyle, ConfigMenu } from './session-config-menus.tsx'
 import { ModelConfigMenu } from './session-model-menu.tsx'
-import { McpStatusDialog, ParallelTasks } from './session-dialogs.tsx'
+import { McpStatusDialog, ParallelTasks, useSideQuestion } from './session-dialogs.tsx'
+import { sideQuestionText } from '../shared/side-question.mts'
 import { QueuedMessages, Attachments, MessageRouteDetails, UserMessage, AssistantMessage } from './session-messages.tsx'
 import { PermissionCard } from './session-permission.tsx'
 import { ElicitationCard } from './session-elicitation.tsx'
+import { ChatSendApproval, ChatSendGrantNotice } from './ChatSend.tsx'
 
 const noAgents: never[] = []
 const noTools: never[] = []
@@ -97,6 +100,23 @@ function MessageBubble({ children }: { children: ReactNode }) {
   return UserMessageBubble
     ? <UserMessageBubble data-message-bubble="">{children}</UserMessageBubble>
     : <div className={bubbleLayout.bubble} data-message-bubble="">{children}</div>
+}
+
+// The keyboard can shrink the draft scrollport without resizing the textarea.
+function observeDraftViewport(port: HTMLDivElement | null) {
+  if (!port || typeof ResizeObserver !== 'function') return
+  let height = port.clientHeight
+  const observer = new ResizeObserver(() => {
+    const previous = height
+    height = port.clientHeight
+    if (!height || height >= previous) return
+    const editor = port.querySelector('textarea')
+    if (!editor || editor !== document.activeElement || editor.selectionStart !== editor.value.length) return
+    const gap = port.scrollHeight - port.scrollTop - previous
+    if (gap < parseFloat(getComputedStyle(editor).lineHeight)) port.scrollTop = port.scrollHeight
+  })
+  observer.observe(port)
+  return () => observer.disconnect()
 }
 
 function localizeError(t: SessionPaneProps['t'], value: unknown, code: unknown) {
@@ -167,16 +187,9 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   const switchToNative = async (targetCwd: string) => {
     if (blank && configId !== 'default') { setError(t('session_config_unsupported')); return }
     const workspace = workspaceSource.getSnapshot().items.find(item => sameCwd(item.path, targetCwd))
-    const { text, command } = composer.getSnapshot()
-    const prompt = command ? `/${command}${text.trim() ? ` ${text.trim()}` : ''}` : text
+    if (composer.getSnapshot().sending) return
     navigation.selectNative()
-    if (await startNative(workspace?.workspaceId, targetCwd, prompt, target)) {
-      const latest = composer.getSnapshot()
-      if (!latest.sending && latest.text === text && latest.command === command) {
-        setDraft('')
-        setStagedCommand(null)
-      }
-    }
+    await startNative(workspace?.workspaceId, targetCwd, composer, target)
   }
   const [draggingFiles, setDraggingFiles] = useState(false)
   const fileDragDepth = useRef(0)
@@ -230,7 +243,6 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   const focusReviewInput = useRef(false)
   const agyReviewRef = useRef<{ approve(artifact: ReviewArtifact): Promise<boolean>; sendFeedback(artifact: ReviewArtifact, note: string): Promise<boolean> }>({ approve: async () => false, sendFeedback: async () => false })
   const [dismissedReviews, setDismissedReviews] = useState<Record<string, Record<string, number>>>({})
-  const nextAttachment = useRef(Math.max(-1,...attachments.map(item => item.id)) + 1)
   const diffId = blank && !cwd ? undefined : id
   const diffCwd = diffId ? session?.cwd || (blank ? cwd : diffController?.knownCwd(diffId)) : undefined
 
@@ -373,6 +385,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   }, [busy, session?.runStartedAt, id])
   const runStartedAt = busy ? (session?.runStartedAt ?? fallbackStartedAt) : undefined
   const ready = connection === 'ready'
+  const chatSend = session?.chatSend
   const capabilities = session?.capabilities ?? {}
   const currentEngine = session?.engine ?? (blank ? engine : undefined)
   const engineInfo = engines.find(item => item.id === currentEngine)
@@ -421,6 +434,10 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   const commandTitle = commandKey && t(commandKey)
   const stagedTitle = commandTitle === commandKey ? null : commandTitle
   const hasDraft = Boolean(draft.trim()) || attachments.length > 0 || Boolean(stagedCommand)
+  const side = useSideQuestion(id, t)
+  const canAskSide = !blank && !nativeConflict && !readOnly && currentCapabilities?.sideQuestion === true
+  const effectiveText = stagedCommand ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ''}` : draft.trim() ? draft : ''
+  const question = sideQuestionText(effectiveText)
   const canSendPrompt = ready && !draftConfigBlocked && !pending && hasDraft
   const steeringActive = Boolean(session?.steering) || Boolean(steerEcho && steerEcho.id === id)
   const canSteer = busy && capabilities.steer === true && !steeringActive
@@ -429,7 +446,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   const canSteerQueue = ready && !pending && !hasDraft && canSteer && queue.length > 0
   const deliveryFor = (alternate: boolean) => promptDelivery(busy, canSteerDraft, busyEnter, alternate, queue.length > 0)
   const primaryDelivery = deliveryFor(false)
-  const sendLabel = t(primaryDelivery ? `send.${primaryDelivery}` : 'send')
+  const sendLabel = t(question !== undefined ? 'cmd.btw' : primaryDelivery ? `send.${primaryDelivery}` : 'send')
   const imageIssue = (files: File[], media: Capabilities) => {
     if (!dshProvider) return ''
     const images = files.filter(file => file.type.startsWith('image/'))
@@ -459,7 +476,8 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
     const issue = attachmentIssue([...current.map(item => item.file), ...files]) || (!modelSave.current && imageIssue(files, media))
     if (issue) { setError(t(issue)); return }
     setError('')
-    setAttachments([...current, ...files.map(file => ({ id: nextAttachment.current++, file }))])
+    const nextId = Math.max(-1,...current.map(item => item.id)) + 1
+    setAttachments([...current, ...files.map((file,index) => ({ id: nextId + index, file }))])
   }
   const submitPrompt = async (data: PromptInput) => {
     if (draftConfigBlocked || !id) return
@@ -520,9 +538,18 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   }
   const send = async (delivery = primaryDelivery) => {
     if (!canSendPrompt) return
-    const effectiveText = stagedCommand
-      ? `/${stagedCommand}${draft.trim() ? ` ${draft.trim()}` : ''}`
-      : (draft.trim() ? draft : '')
+    if (question !== undefined) {
+      if (!canAskSide) return setError(t('btw.unavailable'))
+      if (attachments.length) return setError(t('composer.commandNoAttachments'))
+      if (!question) return setError(t('btw.empty'))
+      setError('')
+      const previous = composer.getSnapshot()
+      return side.ask(question, () => {
+        if (previous !== composer.getSnapshot()) return
+        setDraft('')
+        setStagedCommand(null)
+      })
+    }
     const promptCommand = codexPromptCommand(effectiveText)
     const commandDialogs = capabilities.commandDialogs ?? currentCapabilities?.commandDialogs
     const hasCommandDialog = promptCommand && commandDialogs?.includes(promptCommand)
@@ -645,7 +672,8 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
   const canStartParallel = !blank && capabilities.parallel === true
   const commands = session?.updates?.some(item => item.update?.sessionUpdate === 'available_commands_update')
     ? activity.commands : projectActivity(preparation?.session?.updates ?? []).commands
-  const entries = commandEntries(commands)
+  const entries = commandEntries(commands).filter(item => item.name.toLowerCase() !== 'btw')
+  if (canAskSide) entries.unshift({ id: 'cli:btw', name: 'btw', label: '/btw', description: t('btw.description'), hint: '' })
   const modeOption = otherOptions.find(option => option.category === 'mode')
   const teamCommands = ['teamwork', 'swarm'].map(name => entries.find(command => command.name === name)).filter(item => item !== undefined)
   const addItems = [
@@ -659,7 +687,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
     }] : []),
     // The trailing row keeps the native send/stop swap, so a draft typed during a running
     // turn picks its delivery (queue or steer) here instead of on a second trailing button.
-    ...(promptBusy && hasDraft ? [{
+    ...(promptBusy && hasDraft && question === undefined ? [{
       id: 'ui:send-queue', name: 'send-queue', title: t('send.queue'), icon: IconSendOutlineRegular,
       onSelect: () => { void send('queue') },
     }] : []),
@@ -713,6 +741,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
     return true
   }
   const commandPicker = useComposerCommands({ input, draft, onDraft: setDraft, onNativeChoice: chooseNative,
+    engines, workspaceSource, sourceCwd: session?.cwd || cwd,
     entries: pickerEntries, addItems, sessionId: id, disabled: readOnly || needsEngine || pending === 'prompt', t })
   const agents = session?.agents ?? noAgents
   const manualSendBlocked = readOnly ? 'session.readOnly'
@@ -957,12 +986,12 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
           </>}
         </div></MarkdownDelegateProvider>
       </div>
+      {!blank && !followingTail && <div className={chatLayout.toBottomSlot}>
+        <button type="button" className={chatLayout.toBottom + ' dchat-to-bottom'} aria-label={t('transcript.toBottom')} onClick={returnToBottom}>
+          <IconChevronDownOutlineRegular />
+        </button>
+      </div>}
     </div>
-    {!blank && !followingTail && <div className="dchat-to-bottom-slot">
-      <button type="button" className="dchat-to-bottom" aria-label={t('transcript.toBottom')} onClick={returnToBottom}>
-        <IconChevronDownOutlineRegular />
-      </button>
-    </div>}
     <div className={[conversationLayout.composerStack, !blank && conversationLayout.composerSeat, blank && inputLayout.hero, 'dchat-input-region'].filter(Boolean).join(' ')}
       data-conversation-region="composer" data-composer-seat={blank ? undefined : ''} data-centered={blank || undefined}>
       {blank && <>
@@ -1023,12 +1052,19 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
           </div>}
         </div>
       </>}
+      <div className="dchat-composer-notices">
       {needsEngine && engines.some(item => item.id === target.engine && item.status?.installed === false) && <p role="alert" className="dchat-error">
         {t('engine.cliMissing', { engine: target.engine })}
       </p>}
       {needsEngine && (engineStatus !== 'ready' || !engines.some(item => item.status?.installed !== false)) && <div className="dchat-connection" role="status">
         <span>{t(engineStatus === 'ready' ? 'engine.empty' : engineStatus === 'error' ? 'engine.failed' : 'engine.loading')}</span>
         {engineStatus === 'error' && <Button size="sm" onClick={() => void reloadEngines()}>{t('engine.retry')}</Button>}
+      </div>}
+      {id && (chatSend?.request || chatSend?.grant) && <div className="dchat-approvals dchat-chat-send-approvals" key={id}>
+        {chatSend.grant && <ChatSendGrantNotice key={`grant:${chatSend.grant.id}`} sourceSessionId={id} grant={chatSend.grant}
+          engines={engines} ready={ready} t={t} />}
+        {chatSend.request && <ChatSendApproval key={`request:${chatSend.request.id}`} sourceSessionId={id} request={chatSend.request}
+          engines={engines} ready={ready} t={t} />}
       </div>}
       {!readOnly && (session?.permissions?.length ?? 0) > 0 && <div className="dchat-approvals">
         {(session?.permissions ?? []).map(permission => <PermissionCard key={permissionId(permission)} request={permission} t={t}
@@ -1094,6 +1130,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
         }}>{t('reconnect')}</Button>
       </div>}
       {readOnly && <p className="dchat-history-notice" role="status">{t(session?.archived ? 'session.archived' : 'session.readOnly')}</p>}
+      </div>
       {!needsEngine && !readOnly && (() => {
         const planItems = activity.plan.length ? activity.plan : (session?.messages?.at(-1)?.plan ?? [])
         const todos = planItems.map(item => ({
@@ -1113,6 +1150,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
         fallback={<QueuedMessages queue={queue} canSteer={canSteer} disabled={!ready || Boolean(pending)}
           activeSteerIds={session?.steering && 'ids' in session.steering ? session.steering.ids : undefined}
           change={(action, queuedId) => perform('queue', { action, id: queuedId })} t={t} />} />}
+      <div className={inputLayout.root + ' dchat-input-bar'}>
       {!needsEngine && !readOnly && (() => {
         const hasElicitations = (session?.elicitations?.length ?? 0) > 0
         return <form key={String(nativeComposerHooks)} tabIndex={-1}
@@ -1170,7 +1208,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
             </button>
           </span>
         </div>}
-        <div className={inputLayout.scroll + ' dchat-composer-scroll'}>
+        <div className={inputLayout.scroll + ' dchat-composer-scroll'} ref={blank ? undefined : observeDraftViewport}>
           <div className={inputLayout.grow + ' dchat-composer-input-wrap'}>
             <textarea data-composer-input className={inputLayout.input} ref={input} value={draft} {...commandPicker.inputProps} aria-label={t('message')}
               rows={blank ? 2 : 1} readOnly={pending === 'prompt'} onBlur={event => {
@@ -1276,17 +1314,14 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
                     return
                   }
                   const nextCwd = session?.cwd || cwd
-                  if (blank) {
-                    if (configId !== 'default') selectDraftConfig(next, nextCwd, configId)
-                    navigation.switchDraftEngine(target, engine, next, nextCwd)
-                  } else {
-                    navigation.start(next, nextCwd)
-                  }
+                  if (blank && configId !== 'default') selectDraftConfig(next, nextCwd, configId)
+                  navigation.switchDraftEngine(target, currentEngine, next, nextCwd, blank ? undefined : session?.id)
                 }}
                 t={t}
               />
             )}
-            {model || effort ? <ModelConfigMenu titleModel={titleModel} engine={currentEngine} dshProvider={dshProvider}
+            {model || effort ? <ModelConfigMenu key={id} titleModel={titleModel} engine={currentEngine} dshProvider={dshProvider}
+              refreshModels={id && capabilities.refreshModels ? force => sessionAction(id,'refresh-models',{force}) : undefined}
               nativeComposerHooks={nativeComposerHooks} model={model} effort={effort} commands={teamCommands}
               chooseCommand={commandPicker.stageNative} change={changeModel} triggerRef={modelTriggerRef}
               disabled={configDisabled} t={t} /> :
@@ -1321,7 +1356,7 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
         </div>
       </form>
       })()}
-      <div className="dchat-session-footer">
+      <div className={inputLayout.dock + ' dchat-session-footer'}>
         {!blank && readOnly && sessionConfigPicker}
         {(needsEngine || readOnly) && displayedAccount && <SessionAccount engine={currentEngine} account={displayedAccount}
           disabled={blank ? Boolean(pending) || busy : configDisabled || readOnly}
@@ -1333,7 +1368,9 @@ export function SessionPane({ queueDock, questionComposer, onAgentSummary, onRun
           modelName={configGroups(model).flatMap(group => group.choices).find(choice => choice.value === model?.currentValue)?.name} effort={effort?.currentValue} agentCount={session?.agents?.length}
           createdAt={session?.createdAt} updatedAt={session?.updatedAt} usage={activity.usage} metrics={session?.metrics} settings={performanceSettings} t={t} />
       </div>
+      </div>
     </div>
+    {side.dialog}
     {commandDialog === 'review' && <ReviewCommand t={t}
       replaceDraft={Boolean(stagedCommand || (draft.trim() && !'/review'.startsWith(draft.trim().toLowerCase())))}
       close={() => setCommandDialog(null)} stage={text => {

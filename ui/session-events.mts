@@ -2,6 +2,7 @@ import type { EngineEvents, EngineOption, EngineUpdate } from '../engines/types.
 import type { commandExecution } from '../server/command-execution.mjs'
 import type { HandoffSource, buildHandoffDisplayContext } from '../server/handoff.mjs'
 import type { Account } from './engine-catalog.mts'
+import type { ChatSendGrant, ChatSendRequest } from './chat-send.mts'
 import { streamText } from '../shared/stream-text.mjs'
 
 type PermissionOption = EngineEvents['permission']['options'][number]
@@ -44,6 +45,7 @@ export type Message = {
 export type MessageStep = { kind: 'thought'; text: string } | { kind: 'tool'; tool: Tool } | PlanStep |
   { kind: 'question'; question: { id?: string; status?: string; message?: string; requestedSchema?: unknown; answer?: Record<string, unknown> } }
 export type Capabilities = {
+  refreshModels?: boolean
   commandDialogs?: readonly string[]
   image?: boolean; audio?: boolean; imageMimeTypes?: readonly string[]; cacheWriteOptional?: boolean
   readOnly?: boolean; parallel?: boolean; steer?: boolean
@@ -52,16 +54,18 @@ type Metrics = EngineEvents['usage'] & { turnMs?: number; tps?: number; contextE
 type Agent = EngineEvents['agent'] & { sessionId?: string; kind?: string }
 
 export type SessionState = {
+  account?: Account; canSwitchConfig?: boolean
   id?: string; parentId?: string; observedAgentStatus?: string; busy?: boolean; runStartedAt?: number; stopReason?: string
   error?: string; errorCode?: string; retry?: EngineEvents['retry'] | null
   messages?: readonly Message[]; updates?: readonly UpdateParams[]
   permissions?: readonly Permission[]; elicitations?: readonly EngineEvents['elicitation'][]
   options?: readonly Option[]; capabilities?: Capabilities; metrics?: Metrics; agents?: readonly Agent[]
   queue?: readonly { id: string }[]
+  chatSend?: { request?: ChatSendRequest; grant?: ChatSendGrant }
 }
 
 export type ReviewArtifact = { name: string; path: string; updatedAt: number; pending?: boolean; title?: string; summary?: string; artifactType?: string }
-export type Session = SessionState & { id: string; engine: string; cwd: string; title: string; account?: Account;
+export type Session = SessionState & { id: string; engine: string; cwd: string; title: string;
   createdAt?: number; updatedAt?: number; historyNotice?: string; codexLoginWarning?: boolean; engineReady?: boolean; composerReady: boolean
   forkTailIndex?: number; forkUnavailableReason?: string; reviewArtifacts?: readonly ReviewArtifact[]
   manualHandoffs?: readonly { id: string; source: { id: string; engine: string; title?: string } }[]
@@ -70,7 +74,7 @@ export type Session = SessionState & { id: string; engine: string; cwd: string; 
   messages: readonly Message[]
   queue: readonly { id: string; text: string; clientRequestId?: string; attachments?: readonly { name: string; type: 'file' | 'audio' | 'image' }[] }[]
   handoffContext?: ReturnType<typeof buildHandoffDisplayContext>;
-  options: readonly EngineOption[]; configId: string; canSwitchConfig?: boolean; nativeConflict: boolean; canFork: boolean; archived: boolean }
+  options: readonly EngineOption[]; configId: string; nativeConflict: boolean; canFork: boolean; archived: boolean }
 
 type Snapshot<T extends SessionState = SessionState> = { type: 'snapshot'; data: T }
 type EventData = Pick<EngineEvents, 'elicitation' | 'elicitation_resolved'> & {
@@ -79,6 +83,7 @@ type EventData = Pick<EngineEvents, 'elicitation' | 'elicitation_resolved'> & {
   retry: EngineEvents['retry'] | null
   options: readonly EngineOption[]
   capabilities: Capabilities
+  bindings: Pick<Session, 'account' | 'canSwitchConfig'>
   metrics: Metrics
   agents: readonly Agent[]
   observedAgentStatus: string
@@ -113,13 +118,19 @@ export function applyEvent(session: Feed, event: SessionEvent): Feed {
     // Turn and queue updates arrive in order on the session stream. The POST
     // response can arrive after that same turn has finished or its queue drained.
     if (type === 'action_response' && ['cancel', 'prompt', 'queue'].includes(event.action)) return session
-    return {
+    const next = {
       ...data,
       ...(type === 'action_response' && session?.observedAgentStatus && session.id === data.id && session.parentId === data.parentId
         ? { observedAgentStatus: session.observedAgentStatus } : {}),
       ...(Array.isArray(data?.updates) ? { updates: compactToolUpdates(data.updates) } : {}),
       error: typeof data?.error === 'string' ? data.error : '',
     }
+    // Only snapshots can change chat-send state, including clearing it.
+    if (type === 'action_response') {
+      if (session?.id === data.id && session?.chatSend) next.chatSend = session.chatSend
+      else delete next.chatSend
+    }
+    return next
   }
   if (!session) return session
   switch (type) {
@@ -129,6 +140,8 @@ export function applyEvent(session: Feed, event: SessionEvent): Feed {
       return { ...session, options: data }
     case 'capabilities':
       return { ...session, capabilities: data }
+    case 'bindings':
+      return { ...session, account: data.account, canSwitchConfig: data.canSwitchConfig }
     case 'metrics':
       return { ...session, metrics: data }
     case 'agents':

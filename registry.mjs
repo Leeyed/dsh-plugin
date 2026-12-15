@@ -28,6 +28,7 @@ function validate(input) {
     "excludesSubscriptionQuota",
     "readableRoots",
     "resolvePrompt",
+    "inspectModels",
     "terminalResumeArgs",
     "dshLaunchOptions",
     "cliInfo",

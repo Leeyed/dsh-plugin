@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { inspectCodexThread, readCodexAccountUsage, renameCodexThread, setCodexArchived } from '../server/codex-catalog.mjs'
+import { inspectCodexModels, inspectCodexThread, readCodexAccountUsage, renameCodexThread, setCodexArchived } from '../server/codex-catalog.mjs'
 import { startCodex } from '../server/codex-driver.mjs'
 import { parseCodexCommand } from '../server/codex-commands.mjs'
 import { nativeUuid } from '../server/native-history.mjs'
@@ -16,6 +16,7 @@ type Launch = Omit<Parameters<typeof startCodex>[0], 'forkFrom'>
 type Remote = { remoteId: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal }
 
 export const engine = {
+  chatTool: true,
   dshLaunchOptions: (binding: NonNullable<Launch['codexDsh']>) => ({ codexDsh: binding }),
   id: 'codex',
   label: 'Codex',
@@ -25,6 +26,7 @@ export const engine = {
   meta: { accentColor: '#8a74f4' },
   ...codexCliAdmin,
   capabilities: {
+    sideQuestion: true,
     cacheWriteOptional: true,
     structuredUserReply: true,
     commandDialogs: ['review', 'compact'],
@@ -47,6 +49,10 @@ export const engine = {
     await renameCodexThread({ remoteId, title: title.trim(), cwd: homedir(), signal, env })
   },
   accountUsage: ({ signal, env, extraArgs }: Omit<Parameters<typeof readCodexAccountUsage>[0], 'cwd'>) => readCodexAccountUsage({ cwd: homedir(), signal, env, extraArgs }),
+  inspectModels({ remoteId, cwd, ...launch }: Parameters<typeof inspectCodexModels>[0]) {
+    if (!nativeUuid.test(remoteId)) throw new Error('A native Codex session ID is required')
+    return inspectCodexModels({ remoteId, cwd: workspaceExists(cwd) ? cwd : homedir(), ...launch })
+  },
   async inspect({ remoteId, cwd, savedOptions, signal, env, extraArgs }: Parameters<typeof inspectCodexThread>[0]) {
     if (typeof remoteId !== 'string' || !nativeUuid.test(remoteId)) throw new Error('A native Codex session ID is required')
     return inspectCodexThread({ remoteId, cwd: workspaceExists(cwd) ? cwd : homedir(), savedOptions, signal, env, extraArgs, ...persistedOptions(remoteId, env) })

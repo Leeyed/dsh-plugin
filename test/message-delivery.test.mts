@@ -80,6 +80,27 @@ function option(id: string, currentValue: string, ...values: string[]): EngineOp
   return { id, name: id, type: 'select', currentValue, options: values.map(value => ({ value, name: value })) }
 }
 
+test('edited sends bind both the original and the reviewed body, delivering only the latter', async () => {
+  const f = fixture()
+  const input = {...f.input, sourceText:text, text:'Please review the implementation.\n'}
+  const send = (changes: object = {}) => deliverManualHandoff({...input,...changes},f.createDestination,f.deps)
+  for (const composedText of [' ', null, '/clear', '<conversation_handoff>hidden', 'Attached files (local paths):\nfile']) {
+    await assert.rejects(send({text:composedText}),{status:400})
+    await assert.rejects(send({sourceText:composedText}),{status:400})
+  }
+  await assert.rejects(send({sourceText:'forged'}),{status:409})
+  await assert.rejects(send({sourceText:undefined}),{status:409})
+  const receipt = await send()
+  assert.deepEqual(await send(),receipt)
+  await assert.rejects(send({sourceText:'different'}),{status:409})
+  await assert.rejects(send({text:'different'}),{status:409})
+  assert.deepEqual(f.started.map(item=>item.text),[input.text])
+  assert.equal(JSON.stringify(f.started[0].receipt).includes(input.text.trim()),false)
+  assert.equal(f.source.record.messages[0].text,text)
+  await send({requestId:uuid(12),targetSessionId:nativeId,targetEngine:'native'})
+  assert.equal(f.nativeDeliveries[0].text,input.text)
+})
+
 test('selects only live model and permission choices, rereading modes after model configuration', () => {
   const model = { ...option('engine-model', 'first'), category: 'model', options: [{ group: 'fixture', name: 'Fixture', options: [{ value: 'second', name: 'Second' }] }] }
   let mode = option('mode', 'ask', 'ask')

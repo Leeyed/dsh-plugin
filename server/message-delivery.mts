@@ -8,7 +8,8 @@ import { nativeUuid } from './native-history.mjs'
 import { changeKey, isChild, type NativeSendLink } from './session-identity.mjs'
 import { hasSessionHistory } from './session-profiles.mjs'
 import { validSessionId, type Delivery, type SessionRecord } from './session-storage.mjs'
-import { hasLocalAttachmentPaths, isFinalReply, turnMessageText } from './turn-reply.mjs'
+import { messageTextIssue } from '../shared/message-text.mjs'
+import { isFinalReply, turnMessageText } from './turn-reply.mjs'
 
 type OptionsAdapter = Pick<EngineSession, 'options'>
 type Selection = { model?: string; permission?: string }
@@ -48,7 +49,7 @@ type SelectedDestination = { kind: 'native'; id: string; cwd: string } |
   { kind: 'direct'; id: string; engine: string; cwd: string } |
   { kind: 'new'; engine: string; cwd: string; selection: NewSession }
 type Role = 'assistant' | 'user'
-type DeliveryRequest = { source: SelectedSource; destination: SelectedDestination; requestId: string; role: Role; text: string }
+type DeliveryRequest = { source: SelectedSource; destination: SelectedDestination; requestId: string; role: Role; text: string; sourceText?: string }
 
 const invalidHandoff = () => reject(400, 'Invalid message handoff')
 const notFound = () => reject(404, 'Handoff session not found')
@@ -61,11 +62,17 @@ function isNewSession(value: unknown): value is NewSession {
       typeof field === 'string' && Boolean(field.trim()))
 }
 
-function readDeliveryRequest(data: Record<string, unknown>): DeliveryRequest {
-  const { sourceSessionId, targetSessionId, targetEngine, targetCwd, requestId, messageIndex, nativeMessage, role, text, newSession, scope } = data
-  if (typeof targetEngine !== 'string' || typeof targetCwd !== 'string' || typeof text !== 'string' || !text.trim() ||
-      typeof requestId !== 'string' || !nativeUuid.test(requestId) || Object.hasOwn(data, 'returnTaskId') ||
-      (role !== 'assistant' && role !== 'user') || (scope !== undefined && (scope !== 'turnText' || role !== 'assistant'))) throw invalidHandoff()
+function ordinaryText(text: unknown): asserts text is string {
+  if (typeof text !== 'string' || !text.trim()) throw invalidHandoff()
+  if (messageTextIssue(text)) {
+    throw reject(400, 'Choose an ordinary text message, not a CLI command or generated handoff')
+  }
+}
+
+export function readMessageSource(data: Record<string, unknown>): Pick<DeliveryRequest,'source'|'role'|'text'> {
+  const { sourceSessionId, messageIndex, nativeMessage, role, text, scope } = data
+  ordinaryText(text)
+  if ((role !== 'assistant' && role !== 'user') || (scope !== undefined && (scope !== 'turnText' || role !== 'assistant'))) throw invalidHandoff()
 
   let source: SelectedSource
   if (Object.hasOwn(data, 'nativeMessage')) {
@@ -79,6 +86,28 @@ function readDeliveryRequest(data: Record<string, unknown>): DeliveryRequest {
     source = { kind: 'direct', id: sourceSessionId, index: messageIndex, scope }
   }
 
+  return {source,role,text}
+}
+
+export function checkDirectMessage(record: SessionRecord, source: Extract<SelectedSource,{kind:'direct'}>, role: Role, text: string, busy: boolean) {
+  const { index, scope } = source
+  const { messages } = record
+  const message = messages[index]
+  const matches = scope === 'turnText' ? turnMessageText(messages, index) === text
+    : message?.role === role && message.text === text && !message.interrupted &&
+      (role !== 'assistant' || isFinalReply(messages, index))
+  if (!matches || busy) throw reject(409, 'The source message is busy or has changed')
+}
+
+function readDeliveryRequest(data: Record<string, unknown>): DeliveryRequest {
+  const { source, role, text } = readMessageSource(data)
+  const { targetSessionId, targetEngine, targetCwd, requestId, newSession, sourceText } = data
+  if (typeof targetEngine !== 'string' || typeof targetCwd !== 'string' ||
+      typeof requestId !== 'string' || !nativeUuid.test(requestId) || Object.hasOwn(data, 'returnTaskId')) throw invalidHandoff()
+  if (sourceText !== undefined) {
+    ordinaryText(sourceText)
+    if (data.scope !== undefined) throw invalidHandoff()
+  }
   let destination: SelectedDestination
   if (targetEngine === 'native') {
     if (source.kind === 'native' || Object.hasOwn(data, 'newSession') || !validHostSessionId(targetSessionId)) throw invalidHandoff()
@@ -91,13 +120,10 @@ function readDeliveryRequest(data: Record<string, unknown>): DeliveryRequest {
     destination = { kind: 'direct', id: targetSessionId, engine: targetEngine, cwd: targetCwd }
   }
 
-  if (text.trimStart().startsWith('<conversation_handoff>') || hasLocalAttachmentPaths(text) || /^\s*\/[\w:-]+(?:\s|$)/u.test(text)) {
-    throw reject(400, 'Choose an ordinary text message, not a CLI command or generated handoff')
-  }
-  return { source, destination, requestId, role, text }
+  return { source, destination, requestId, role, text, sourceText }
 }
 
-function deliveryDigest({ source, destination, role, text }: DeliveryRequest, canonicalSourceId: string) {
+function deliveryDigest({ source, destination, role, text, sourceText }: DeliveryRequest, canonicalSourceId: string) {
   // Keep ordinary-send fingerprints stable for retries across an upgrade.
   const selection = destination.kind === 'new' ? destination.selection : undefined
   const binding = destination.kind === 'new'
@@ -107,6 +133,7 @@ function deliveryDigest({ source, destination, role, text }: DeliveryRequest, ca
   const fingerprint = [canonicalSourceId, message, role, text, binding]
   if (destination.kind === 'native') fingerprint.push(['native', destination.id, destination.cwd])
   if (source.kind === 'direct' && source.scope === 'turnText') fingerprint.push(source.scope)
+  if (sourceText !== undefined) fingerprint.push(['source', sourceText])
   return createHash('sha256').update(JSON.stringify(fingerprint)).digest('hex')
 }
 
@@ -151,8 +178,39 @@ export async function deliverManualHandoff<Session extends MessageDeliverySessio
   createDestination: (input: MessageDestinationDraft) => Promise<Session>,
   deps: MessageDeliveryDependencies<Session>,
 ): Promise<DeliveryResult> {
-  const request = readDeliveryRequest(data)
+  return deliver(readDeliveryRequest(data), deps, createDestination)
+}
+
+export type NativeChatSource = {kind:'native'; info:Awaited<ReturnType<typeof resolveDshMessage>>['source']; locator:NativeLocator}
+export type ChatDelivery = {
+  source: NativeChatSource | {kind:'direct'; id:string; index:number}
+  requestId: string; text: string
+  target: { id: string; cwd: string; engine: string }
+  check(): void
+}
+
+// Only the live tool binding can supply this guard. No HTTP request can opt out
+// of the ordinary message picker's settled-source validation.
+export function deliverChatMessage<Session extends MessageDeliverySession>(input: ChatDelivery, deps: MessageDeliveryDependencies<Session>) {
+  const {source, target, text, requestId, check} = input
+  ordinaryText(text)
+  const destination: SelectedDestination = target.engine === 'native'
+    ? {kind:'native', id:target.id.slice('native:'.length), cwd:target.cwd}
+    : {kind:'direct', id:target.id, engine:target.engine, cwd:target.cwd}
+  if (source.kind === 'native') {
+    if (destination.kind !== 'direct') throw invalidHandoff()
+    return deliver({source:{kind:'native',id:source.info.id,locator:source.locator}, destination, text, requestId, role:'user'},
+      {...deps, resolveNativeSource:async () => ({source:source.info,check})})
+  }
+  return deliver({source, destination, text, requestId, role:'user'}, deps, undefined, check)
+}
+
+async function deliver<Session extends MessageDeliverySession>(
+  request: DeliveryRequest, deps: MessageDeliveryDependencies<Session>,
+  createDestination?: (input: MessageDestinationDraft) => Promise<Session>, checkLiveTurn?: () => void,
+): Promise<DeliveryResult> {
   const { source, destination, requestId, role, text } = request
+  const original = request.sourceText ?? text
   const directSource = source.kind === 'direct' ? await deps.lookup(source.id) : undefined
   if (source.kind === 'direct' && !directSource) throw notFound()
   const digest = deliveryDigest(request, directSource?.record.id ?? source.id)
@@ -186,23 +244,18 @@ export async function deliverManualHandoff<Session extends MessageDeliverySessio
   let checkSource: () => void
   let directRecord: SessionRecord | undefined
   if (source.kind === 'native') {
-    const hostSource = await deps.resolveNativeSource(source.id, source.locator, role, text)
+    const hostSource = await deps.resolveNativeSource(source.id, source.locator, role, original)
     sourceInfo = hostSource.source
     checkSource = hostSource.check
   } else {
     const session = directSource
     if (!session) throw notFound()
-    const { index, scope } = source
     directRecord = session.record
     sourceInfo = { id: directRecord.id, engine: directRecord.engine, cwd: directRecord.cwd, title: deps.displayTitle(directRecord) }
     checkSource = () => {
       checkParticipant(session)
-      const messages = session.record.messages
-      const message = messages[index]
-      const matches = scope === 'turnText' ? turnMessageText(messages, index) === text
-        : message?.role === role && message.text === text && !message.interrupted &&
-          (role !== 'assistant' || isFinalReply(messages, index))
-      if (!matches || deps.activeSession(session)) throw reject(409, 'The source message is busy or has changed')
+      if (checkLiveTurn) checkLiveTurn()
+      else checkDirectMessage(session.record, source, role, original, deps.activeSession(session))
     }
   }
 
@@ -226,7 +279,7 @@ export async function deliverManualHandoff<Session extends MessageDeliverySessio
 
   checkSource()
   const target = destination.kind === 'new'
-    ? await createDestination({ engine: destination.engine, cwd: destination.cwd, ...destination.selection, draft: true }) : existing
+    ? await createDestination?.({ engine: destination.engine, cwd: destination.cwd, ...destination.selection, draft: true }) : existing
   if (!target) throw notFound()
   const to = target.record
   if (directRecord && (directRecord.id === to.id || changeKey(directRecord) === changeKey(to))) throw reject(409, 'Choose a different target session')

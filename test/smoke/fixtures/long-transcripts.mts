@@ -18,7 +18,7 @@ export async function seedLongTranscripts(dsh: string, cwd: string) {
     const id = randomUUID()
     const messages = Array.from({ length: turns }, (_, i) => {
       const tools = Array.from({ length: 4 }, (_, j) => engine === 'codex' && i === turns - 2 && j === 3
-        ? { kind:'search', title:'Web search', toolCallId:`call-${i}-${j}`, status:'completed' } : ({
+        ? { kind:'search', title:'Web search: fixture web query', toolCallId:`call-${i}-${j}`, status:'completed' } : ({
         kind: 'execute', title: 'fixture', toolCallId: `call-${i}-${j}`, status: 'completed',
         execution: { command: `fixture-command-${j}`, exitCode: 0,
           output: outputSize ? `${outputMarker(engine, i, j)}\n${'x'.repeat(outputSize)}` : '' },

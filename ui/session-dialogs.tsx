@@ -2,11 +2,51 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } f
 import {
   Button, IconCloseOutlineRegular, IconPlusOutlineRegular, MarkdownText, Modal, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { sessionAction } from './chat-api.mts'
+import { askSideQuestion, sessionAction } from './chat-api.mts'
 import { canCreateRequestId, createRequestId } from './request-id.mts'
 import type { Translate } from './SidebarActions.tsx'
 
 type DialogProps = { id?: string; close(): void; t: Translate }
+type SideState = { question: string; text?: string; failed?: true }
+
+export function useSideQuestion(id: string | undefined, t: Translate) {
+  const active = useRef<AbortController | null>(null)
+  const [state, setState] = useState<SideState | null>(null)
+  const close = () => {
+    active.current?.abort()
+    active.current = null
+    setState(null)
+  }
+  useLayoutEffect(() => {
+    setState(null)
+    return () => { active.current?.abort(); active.current = null }
+  }, [id])
+  async function ask(question: string, accepted: () => void) {
+    if (!id || active.current) return
+    const controller = active.current = new AbortController()
+    setState({ question })
+    try {
+      const { text } = await askSideQuestion(id, question, controller.signal)
+      if (controller.signal.aborted) return
+      setState({ question, text })
+      accepted()
+    } catch {
+      if (!controller.signal.aborted) setState({ question, failed: true })
+    } finally {
+      if (active.current === controller) active.current = null
+    }
+  }
+  const label = t(state?.text || state?.failed ? 'close' : 'cancel')
+  const labels = { footnotes: t('footnotes'), code: { copyLabel: t('copy'), copiedLabel: t('copied') } }
+  const dialog = state && <Modal open title={t('cmd.btw')} closeLabel={label} onClose={close}
+    contentClassName="dchat-side-answer" footer={<Button variant="outline" data-modal-autofocus onClick={close}>{label}</Button>}>
+    <p className="dchat-side-question">{state.question}</p>
+    {state.failed ? <p role="alert" className="dchat-error">{t('btw.failed')}</p>
+      : state.text ? <MarkdownText text={state.text} labels={labels} />
+      : <p className="dchat-status" role="status"><StateDot state="ongoing" />{t('btw.pending')}</p>}
+  </Modal>
+  return { ask, dialog }
+}
 type McpState = { loading: true } | { loading: false; error?: string; status?: string; text?: string }
 
 function errorMessage(error: unknown) {

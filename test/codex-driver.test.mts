@@ -4,6 +4,49 @@ import { codexAdapter } from '../server/codex-driver.mjs'
 import { approvalPrompt, elicitationPrompt } from '../server/cli-prompts.mjs'
 import { cliTurnSession, type CliTurn } from '../server/cli-turn-session.mjs'
 
+test('Codex refreshes the active provider without changing selections or losing the last complete catalog', async () => {
+  let phase = 'initial'
+  const delayed = Promise.withResolvers<unknown>()
+  const driver = codexAdapter({
+    async request(method, params, timeout) {
+      if (method === 'thread/start') return {thread:{id:'thread'}, model:'original', modelProvider:'fixture', reasoningEffort:'low'}
+      if (method !== 'model/list') return {data:[]}
+      assert.equal(params?.modelProvider, 'fixture')
+      if (phase !== 'initial') assert.equal(timeout, 5000)
+      if (phase === 'empty') return {data:[]}
+      if (phase === 'delayed') return delayed.promise
+      if (phase === 'failed') {
+        if (params?.cursor) throw Error('timeout')
+        return {data:[{model:'partial'}],nextCursor:'next'}
+      }
+      if (phase === 'updated') return {data:[{model:'new',inputModalities:['text']}]}
+      return {data:[{model:'old'}, {model:'original', inputModalities:['image'], supportedReasoningEfforts:[{reasoningEffort:'low'}]}]}
+    }, send() {}, async close() {},
+  }, {
+    cwd:'/fixture', update(){}, publish(){}, getTurn:()=>undefined, emit(){},
+    approvals:approvalPrompt(()=>{}), elicitations:elicitationPrompt(()=>{}),
+  })
+  await driver.start()
+  const before = driver.options()
+  assert.ok(driver.refreshModels)
+  for (phase of ['failed','empty']) {
+    await assert.rejects(driver.refreshModels())
+    assert.deepEqual(driver.options(),before)
+  }
+  phase = 'updated'
+  await driver.refreshModels()
+  assert.deepEqual(driver.options()[0].options.map(choice=>choice.value),['new','original'])
+  assert.deepEqual(driver.options().map(o=>o.currentValue),before.map(o=>o.currentValue))
+  assert.equal(driver.capabilities.image,true)
+  phase = 'delayed'
+  const refreshing = driver.refreshModels()
+  await driver.configure('model','new')
+  delayed.resolve({data:[{model:'newer'}]})
+  await refreshing
+  assert.equal(driver.options()[0].currentValue,'new')
+  assert.deepEqual(driver.options()[0].options.map(choice=>choice.value),['newer','new'])
+})
+
 test('Codex settles only the matching turn of a known child after the parent stops', async () => {
   const events: string[] = []
   const driver = codexAdapter({

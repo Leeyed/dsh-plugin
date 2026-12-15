@@ -35,7 +35,7 @@ type Session = {
   canFork: boolean; forkTailIndex?: number; messages: Message[]; updates: Update[]
   agents: {sessionId?: string; status: string}[]
   metrics: EngineUsage & {turnMs: number; tps: number; sessionTokens?: {total: number; input: number; output: number}}
-  capabilities: {image?: boolean}
+  capabilities: {image?: boolean; refreshModels?: boolean}
   options: {id: string; currentValue: string; options: {options?: {value: string}[]}[]}[]
   elicitations: {id: string; requestedSchema: Schema}[]
   reviewArtifacts: {title: string; summary: string; artifactType: string; pending: boolean; updatedAt: number}[]
@@ -62,7 +62,7 @@ type NativeHistory = {
   }): void
 }
 type Registry = {
-  readAttempts: number; resumeAttempts: number; starts: {resumeId?: string; replayHistory?: boolean}[]
+  readAttempts: number; modelReads: number; resumeAttempts: number; starts: {resumeId?: string; replayHistory?: boolean}[]
   archiveImplementation(fn: NativeHistory['setArchived'] | undefined): void
   renameImplementation(fn: ((input: {title: string}) => void) | undefined): void
 }
@@ -130,7 +130,7 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     import {parseCodexCommand} from './server/codex-commands.mjs'
     import {setArchived,setTitle} from './server/native-history.mjs'
     import agy from ${JSON.stringify(new URL('../engines/agy.mjs',import.meta.url).href)}
-    export let readAttempts=0, resumeAttempts=0
+    export let readAttempts=0, resumeAttempts=0, modelReads=0
     export const starts=[]
     let archiveFn=setArchived
     let renameFn=({title})=>setTitle(title)
@@ -144,6 +144,11 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
         if(args.resumeId==='held-thread'){resumeAttempts++; throw Object.assign(Error('Codex session is in use'),{status:409})}
         return startAgy(args)
       },inspect:id==='codex'?async()=>{readAttempts++;return {commands:[{name:'review'}],options:[],capabilities:{image:true}}}:undefined,
+        inspectModels:id==='codex'?async()=>{
+          modelReads++
+          await new Promise(resolve=>setTimeout(resolve,30))
+          return [{value:'current',name:'Current'},{value:'new',name:'New'}]
+        }:undefined,
         composerVersion:id==='agy'?agy.composerVersion:undefined,
         reviewArtifacts:id==='agy'?agy.reviewArtifacts:undefined,
         lastUserInputAt:id==='agy'?agy.lastUserInputAt:undefined,
@@ -586,6 +591,34 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     assert.deepEqual((await viewer.call('GET','/'+id)).data.messages,messages)
   })
 
+  await t.test('refreshes a saved model menu on demand without resuming or changing the stored session', async t => {
+    const id='44444444-4444-4444-8444-444444444445'
+    const model={id:'model',type:'select',category:'model',currentValue:'current',options:[{value:'current',name:'Current'}]}
+    await writeFile(join(dir,'direct-chat',id+'.json'),JSON.stringify({id,remoteId:'saved-thread',engine:'codex',cwd:dir,
+      title:'Saved',messages:[{role:'user',text:'saved message'}],options:[model]}))
+    const viewer=await mount()
+    t.after(()=>viewer.dispose())
+    const starts=registry.starts.length
+    const refresh=(force=false)=>viewer.call('POST','/'+id+'/refresh-models',{force})
+    assert.equal((await refresh()).status,409)
+    const stream=await viewer.call('GET','/'+id+'/events')
+    t.after(()=>stream.emit('close'))
+    assert.equal((await viewer.call('GET','/'+id)).data.capabilities.refreshModels,true)
+    const stored=savedSession(join(dir,'direct-chat'),id)
+    assert.equal(registry.modelReads,0)
+    for(const result of await Promise.all([refresh(),refresh(true)])) assert.equal(result.status,200)
+    assert.equal((await refresh()).status,200)
+    assert.equal(registry.modelReads,1)
+    const state=(await viewer.call('GET','/'+id)).data
+    assert.equal(state.options[0].currentValue,'current')
+    assert.equal(state.options[0].options.length,2)
+    assert.equal((await refresh(true)).status,200)
+    assert.equal(registry.modelReads,2)
+    assert.equal(registry.starts.length,starts)
+    assert.ok(stream.chunks.some(data=>data.includes('"type":"options"')))
+    assert.equal(savedSession(join(dir,'direct-chat'),id),stored)
+  })
+
   await t.test('loads AGY model choices only on demand when indexed messages exist', async t => {
     const remoteId='indexed-agy'
     const id=native.nativeId('agy',remoteId)
@@ -599,6 +632,8 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     const stream=await viewer.call('GET','/'+id+'/events')
     t.after(()=>stream.emit('close'))
     await new Promise(done=>setImmediate(done))
+    assert.equal(registry.starts.length,starts)
+    assert.equal((await viewer.call('POST','/'+id+'/refresh-models',{})).status,409)
     assert.equal(registry.starts.length,starts)
     assert.equal((await viewer.call('POST','/'+id+'/prepare',{})).status,200)
     const snapshots=stream.chunks.filter(frame=>frame.startsWith('data: '))

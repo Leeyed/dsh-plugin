@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { createRequire } from 'node:module'
+import { terminalRuntime } from './terminal-runtime.mjs'
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
 import { terminalBufferBytes } from '../shared/terminal-buffer.mjs'
@@ -38,20 +38,6 @@ type TerminalHost = {
   signal: AbortSignal
   requirePresent(): void
   scheduleRelease(): void
-}
-
-// The plugin may ship xterm while only the host provides the native PTY.
-function terminalRuntime(...modules: string[]) {
-  const roots = [process.argv[1], new URL('../index.mjs', import.meta.url), '/usr/lib/node_modules/@deepseek-ai/dsh/package.json']
-  for (const root of roots) {
-    if (!root) continue
-    try {
-      const candidate = createRequire(root)
-      for (const name of modules) candidate.resolve(name)
-      return candidate
-    } catch {}
-  }
-  throw new Error('DSH terminal runtime is unavailable')
 }
 
 export async function handleTerminal({ctx, signal, session: s, requirePresent, scheduleRelease}: TerminalHost,

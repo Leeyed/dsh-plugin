@@ -35,7 +35,7 @@ export function atMentionAt(text: string, caret: number, selectionEnd = caret) {
     const close = /^[^"\r\n]*"/.exec(tail)
     return { start: caret - quoted[1].length - 2, end: caret + (close?.[0].length ?? 0), query: quoted[1] }
   }
-  const match = /(?:^|\s)@([^\s@"]*)$/.exec(before)
+  const match = /(?:^|\s|\p{Script=Han})@([^\s@"「」]*)$/u.exec(before)
   if (!match) return null
   const query = match[1]
   const start = caret - query.length - 1

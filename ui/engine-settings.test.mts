@@ -6,15 +6,16 @@ import { compileFunction } from 'node:vm'
 import { transform } from 'esbuild'
 import * as api from './chat-api.mts'
 import * as connectionMenu from './connection-menu.mts'
-import type { EngineManagementProfile, EngineProfile } from './engine-catalog.mts'
+import type { CatalogEngine, EngineManagementProfile, EngineProfile } from './engine-catalog.mts'
 import * as loginPopup from './login-popup.mts'
+import * as loginTerminal from './login-terminal.mts'
 
 const source = await readFile(new URL('./EngineSettings.tsx', import.meta.url), 'utf8')
 const { code } = await transform(source, { loader: 'tsx', jsx: 'automatic', format: 'cjs' })
-const evaluate = compileFunction(code, ['module', 'exports', 'require'])
+const evaluate = compileFunction(code, ['module', 'exports', 'require', 'window'])
 
 type Node = { tag: unknown; props: Record<string, unknown> }
-type Effect = { deps: readonly unknown[]; cleanup?: () => void }
+type Effect = { deps: readonly unknown[]; setup: () => (() => void) | undefined; cleanup?: () => void }
 function isNode(value: unknown): value is Node {
   return typeof value === 'object' && value !== null && 'tag' in value && 'props' in value &&
     typeof value.props === 'object' && value.props !== null
@@ -25,7 +26,8 @@ function nodes(value: unknown): Node[] {
 }
 
 // Exercise the actual component and event callbacks without mounting a host or DOM.
-function mount(profiles: readonly EngineProfile[]) {
+function mount(profiles: readonly EngineProfile[], engine: Partial<CatalogEngine> = {}) {
+  const window = new EventTarget()
   const state: unknown[] = []
   const refs: { current: unknown }[] = []
   const effects: Effect[] = []
@@ -47,7 +49,7 @@ function mount(profiles: readonly EngineProfile[]) {
       if (previous?.deps.length === deps.length && deps.every((dep, i) => Object.is(dep, previous.deps[i]))) return
       pendingEffects.push(() => {
         previous?.cleanup?.()
-        effects[index] = { deps, cleanup: effect() }
+        effects[index] = { deps, setup: effect, cleanup: effect() }
       })
     },
     useId: () => 'fixture-heading',
@@ -59,12 +61,13 @@ function mount(profiles: readonly EngineProfile[]) {
     ['@deepseek-ai/dsh-client-ui-primitives', new Proxy({}, { get: (_, tag) => tag })],
     ['./EngineHero.tsx', { EngineLogo: 'EngineLogo' }], ['./chat-api.mts', api],
     ['./connection-menu.mts', connectionMenu], ['./login-popup.mts', loginPopup],
+    ['./login-terminal.mts', loginTerminal], ['./LoginTerminal.tsx', { LoginTerminal: 'LoginTerminal' }],
   ])
   const module: { exports: unknown } = { exports: {} }
   evaluate(module, module.exports, (name: string) => {
     assert.ok(modules.has(name), `Unexpected module: ${name}`)
     return modules.get(name)
-  })
+  }, window)
   const exported = module.exports
   assert.ok(exported && typeof exported === 'object' && 'EngineSettings' in exported)
   const { EngineSettings } = exported
@@ -72,16 +75,24 @@ function mount(profiles: readonly EngineProfile[]) {
   const props: Parameters<typeof import('./EngineSettings.tsx').EngineSettings>[0] = {
     focusedEngine: 'claude', t: key => key,
     engineSource: {
-      subscribe: () => () => false, getSnapshot: () => ({ status: 'ready', engines: [{ id: 'claude', label: 'Claude', dshProtocol:'anthropic-messages', profiles }] }),
+      subscribe: () => () => false, getSnapshot: () => ({ status: 'ready', engines: [{ id: 'claude', label: 'Claude', dshProtocol:'anthropic-messages', profiles, ...engine }] }),
       refreshAfterChange: async () => {}, invalidate: async () => {}, runOperation: async (_id, _kind, action) => action(),
     },
   }
-  return (focusedEngine: string | null = 'claude') => {
+  const render = (focusedEngine: string | null = engine.id ?? 'claude') => {
     stateIndex = refIndex = effectIndex = 0
     const rendered: unknown = EngineSettings({ ...props, focusedEngine })
     for (const effect of pendingEffects.splice(0)) effect()
     return nodes(rendered)
   }
+  return Object.assign(render, {
+    unmount: () => { for (const effect of effects) effect.cleanup?.() },
+    replay: () => {
+      for (const effect of effects) effect.cleanup?.()
+      for (const effect of effects) effect.cleanup = effect.setup()
+    },
+    pageHide: () => window.dispatchEvent(new Event('pagehide')),
+  })
 }
 
 function byTag(tree: Node[], tag: string) {
@@ -117,6 +128,24 @@ function mockProfiles(t: TestContext, read: () => Response | Promise<Response>, 
 
 const isolated: EngineProfile = { id: 'isolate', name: 'Fixture account', kind: 'isolated' }
 function profileList(...profiles: EngineManagementProfile[]) { return Response.json({ profiles }) }
+
+test('only the DSH provider group starts collapsed, including when it is the sole source', async t => {
+  const provider: EngineProfile = { id: 'dsh:fixture', kind: 'dsh', name: 'Fixture provider' }
+  mockProfiles(t, () => profileList(provider, isolated), () => assert.fail('Unexpected profile write'))
+  for (const profiles of [[provider], [provider, isolated]]) {
+    const render = mount(profiles)
+    const tree = render()
+    const group = byTag(tree, 'details')
+    const content = nodes(group.props.children)
+    assert.ok(!group.props.open)
+    assert.equal(byTag(content, 'summary').props.children, 'engine.sources.dsh')
+    assert.equal(byTag(content, 'strong').props.children, provider.name)
+    assert.ok(!content.some(node => node.props.children === isolated.name))
+    assert.equal(tree.some(node => node.props.children === isolated.name), profiles.length > 1)
+    await setImmediate()
+    render.unmount()
+  }
+})
 
 test('the profile menu trigger is the visible anchor even when closed', async t => {
   mockProfiles(t, () => profileList(isolated), () => assert.fail('Unexpected profile write'))
@@ -337,4 +366,133 @@ test('profile mutations for one engine are sent in invocation order', async t =>
     { action: 'setDisabled', profileId: isolated.id, disabled: true },
   ])
   assert.ok(render().some(node => node.props['data-disabled'] === true))
+})
+
+const ptyId = 'fixture-pty'
+const ptyRoot = `${apiRoot}/${ptyId}/login`
+const ptyPath = `${ptyRoot}/fixture-login`
+const terminalLogin = { engineId: ptyId, loginId: 'fixture-login', profileId: isolated.id, status: 'waiting_auth', terminal: true }
+
+function terminalFixture(t: TestContext, start: Promise<Response>, poll: () => Response, attach?: () => Response) {
+  const requests: { url: string; init?: RequestInit }[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    requests.push({ url, init })
+    if (url === `${apiRoot}/all/login/active`) return Response.json({ login: null })
+    if (url === `${apiRoot}/${ptyId}/profiles`) return profileList(isolated)
+    if (url === `${ptyRoot}/start`) return start
+    if (url === ptyPath) return poll()
+    if (url === `${ptyPath}/terminal` && attach) return attach()
+    if (url === `${ptyPath}/cancel`) return Response.json({ ok: true })
+    return assert.fail(`Unexpected fixture URL: ${url}`)
+  })
+  const render = mount([isolated], { id: ptyId, label: 'Fixture PTY', loginMode: 'terminal', canLogin: true })
+  return { render, requests }
+}
+
+test('closing a pending terminal or leaving the page cancels a late start without a terminal attachment', async t => {
+  for (const dismiss of ['close', 'pageHide', 'switch', 'unmount'] as const) {
+    await t.test(dismiss, async t => {
+      const start = Promise.withResolvers<Response>()
+      const { render, requests } = terminalFixture(t, start.promise, () => assert.fail('Unexpected polling'))
+      invoke(button(render(), 'engineSettings.login'), 'onClick')
+      const modal = byTag(render(), 'LoginTerminal')
+      assert.equal(modal.props.model, undefined)
+      if (dismiss === 'close') invoke(modal, 'onClose')
+      else if (dismiss === 'switch') render('other-engine')
+      else render[dismiss]()
+      start.resolve(Response.json({ ...terminalLogin, terminalKey: 'synthetic-key' }))
+      await setImmediate()
+      assert.equal(requests.filter(item => item.url === `${ptyRoot}/start`).length, 1)
+      const cancel = requests.filter(item => item.url === `${ptyPath}/cancel`)
+      assert.equal(cancel.length, 1)
+      assert.equal(cancel[0]?.init?.keepalive, true)
+      assert.equal(cancel[0]?.init?.body, '{}')
+      assert.equal(requests.filter(item => item.url === `${ptyPath}/terminal`).length, 0)
+      render.unmount()
+    })
+  }
+})
+
+test('an exclusive terminal survives effect replay and keyless polling until the server confirms completion', async t => {
+  let pollsDone = false
+  const fixture = terminalFixture(t, Promise.resolve(Response.json({
+    ...terminalLogin, terminalKey: 'synthetic-key', authUrl: 'https://example.invalid', needsCode: true,
+  })),
+    () => Response.json({ ...terminalLogin, status: pollsDone ? 'done' : 'waiting_auth' }),
+    () => new Response('', { headers: { 'Content-Type': 'text/plain' } }))
+  const { render, requests } = fixture
+  invoke(button(render(), 'engineSettings.login'), 'onClick')
+  await setImmediate()
+  const model = byTag(render(), 'LoginTerminal').props.model as loginTerminal.LoginTerminalModel
+  render.replay()
+  await setImmediate()
+  assert.equal(byTag(render(), 'LoginTerminal').props.model, model)
+  assert.equal(requests.some(item => item.url.endsWith('/cancel')), false)
+  model.mount()()
+  model.mount()
+  await setImmediate()
+  assert.equal(model.getStatus(), 'awaiting-result')
+  const attachments = requests.filter(item => item.url === `${ptyPath}/terminal`)
+  assert.equal(attachments.length, 1)
+  assert.deepEqual(JSON.parse(String(attachments[0]?.init?.body)), { terminalKey: 'synthetic-key', cols: 80, rows: 24 })
+  assert.ok(!render().some(node => ['a', 'form'].includes(String(node.tag))))
+  pollsDone = true
+  render.replay()
+  await setImmediate()
+  assert.ok(!render().some(node => node.tag === 'LoginTerminal'))
+  assert.equal(requests.some(item => item.url.endsWith('/cancel')), false)
+  render.unmount()
+})
+
+test('a terminal transport failure automatically cancels once and never displays the server response', async t => {
+  const { render, requests } = terminalFixture(t, Promise.resolve(Response.json({ ...terminalLogin, terminalKey: 'synthetic-key' })),
+    () => Response.json(terminalLogin), () => new Response('synthetic server detail', { status: 500 }))
+  invoke(button(render(), 'engineSettings.login'), 'onClick')
+  await setImmediate()
+  const model = byTag(render(), 'LoginTerminal').props.model as loginTerminal.LoginTerminalModel
+  model.mount()
+  await setImmediate()
+  const tree = render()
+  assert.ok(tree.some(node => node.props.role === 'alert' && node.props.children === 'engineSettings.terminalDisconnected'))
+  assert.ok(!tree.some(node => node.tag === 'LoginTerminal' || node.props.children === 'synthetic server detail'))
+  render.unmount()
+  await setImmediate()
+  assert.equal(requests.filter(item => item.url === `${ptyPath}/cancel`).length, 1)
+})
+
+test('leaving the page with an attached terminal aborts the stream and cancels the job', async t => {
+  const { render, requests } = terminalFixture(t, Promise.resolve(Response.json({ ...terminalLogin, terminalKey: 'synthetic-key' })),
+    () => Response.json(terminalLogin), () => new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/plain' } }))
+  invoke(button(render(), 'engineSettings.login'), 'onClick')
+  await setImmediate()
+  const model = byTag(render(), 'LoginTerminal').props.model as loginTerminal.LoginTerminalModel
+  model.mount()
+  await setImmediate()
+  assert.equal(model.getStatus(), 'connected')
+  render.pageHide()
+  assert.ok(!render().some(node => node.tag === 'LoginTerminal'))
+  render.unmount()
+  const stream = requests.find(item => item.url === `${ptyPath}/terminal`)
+  assert.equal(stream?.init?.signal?.aborted, true)
+  assert.equal(requests.filter(item => item.url === `${ptyPath}/cancel`).length, 1)
+})
+
+test('an engine without loginMode keeps its browser sign-in link and code form', async t => {
+  const root = `${apiRoot}/codex`
+  const login = { engineId: 'codex', loginId: 'fixture-browser', profileId: isolated.id, status: 'waiting_auth',
+    authUrl: 'https://example.invalid', needsCode: true }
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === `${apiRoot}/all/login/active`) return Response.json({ login: null })
+    if (url === `${root}/profiles`) return profileList(isolated)
+    if (url === `${root}/login/start` || url === `${root}/login/${login.loginId}`) return Response.json(login)
+    return assert.fail(`Unexpected fixture URL: ${url}`)
+  })
+  const render = mount([isolated], { id: 'codex', label: 'Codex', canLogin: true })
+  invoke(button(render(), 'engineSettings.login'), 'onClick')
+  await setImmediate()
+  const tree = render()
+  assert.equal(byTag(tree, 'a').props.href, login.authUrl)
+  assert.equal(byTag(tree, 'form').props.className, 'dchat-login-code-form')
+  assert.ok(!tree.some(node => node.tag === 'LoginTerminal'))
+  render.unmount()
 })

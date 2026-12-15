@@ -7,7 +7,8 @@ import { nativeUuid } from "./native-history.mjs";
 import { changeKey, isChild } from "./session-identity.mjs";
 import { hasSessionHistory } from "./session-profiles.mjs";
 import { validSessionId } from "./session-storage.mjs";
-import { hasLocalAttachmentPaths, isFinalReply, turnMessageText } from "./turn-reply.mjs";
+import { messageTextIssue } from "../shared/message-text.mjs";
+import { isFinalReply, turnMessageText } from "./turn-reply.mjs";
 function handoffOptions(adapter) {
   return (adapter?.options ?? []).filter((option) => option.type === "select" && ["model", "mode"].includes(option.category ?? option.id) && Array.isArray(option.options));
 }
@@ -35,9 +36,16 @@ const targetBusy = () => Object.assign(reject(409, "The destination is busy. Mes
 function isNewSession(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) && Object.entries(value).every(([key, field]) => ["profileId", "configId", "model", "permission"].includes(key) && typeof field === "string" && Boolean(field.trim()));
 }
-function readDeliveryRequest(data) {
-  const { sourceSessionId, targetSessionId, targetEngine, targetCwd, requestId, messageIndex, nativeMessage, role, text, newSession, scope } = data;
-  if (typeof targetEngine !== "string" || typeof targetCwd !== "string" || typeof text !== "string" || !text.trim() || typeof requestId !== "string" || !nativeUuid.test(requestId) || Object.hasOwn(data, "returnTaskId") || role !== "assistant" && role !== "user" || scope !== void 0 && (scope !== "turnText" || role !== "assistant")) throw invalidHandoff();
+function ordinaryText(text) {
+  if (typeof text !== "string" || !text.trim()) throw invalidHandoff();
+  if (messageTextIssue(text)) {
+    throw reject(400, "Choose an ordinary text message, not a CLI command or generated handoff");
+  }
+}
+function readMessageSource(data) {
+  const { sourceSessionId, messageIndex, nativeMessage, role, text, scope } = data;
+  ordinaryText(text);
+  if (role !== "assistant" && role !== "user" || scope !== void 0 && (scope !== "turnText" || role !== "assistant")) throw invalidHandoff();
   let source;
   if (Object.hasOwn(data, "nativeMessage")) {
     if (!validHostSessionId(sourceSessionId) || !validDshMessage(nativeMessage) || Object.hasOwn(data, "messageIndex") || scope !== void 0) throw invalidHandoff();
@@ -47,6 +55,23 @@ function readDeliveryRequest(data) {
       throw invalidHandoff();
     }
     source = { kind: "direct", id: sourceSessionId, index: messageIndex, scope };
+  }
+  return { source, role, text };
+}
+function checkDirectMessage(record, source, role, text, busy) {
+  const { index, scope } = source;
+  const { messages } = record;
+  const message = messages[index];
+  const matches = scope === "turnText" ? turnMessageText(messages, index) === text : message?.role === role && message.text === text && !message.interrupted && (role !== "assistant" || isFinalReply(messages, index));
+  if (!matches || busy) throw reject(409, "The source message is busy or has changed");
+}
+function readDeliveryRequest(data) {
+  const { source, role, text } = readMessageSource(data);
+  const { targetSessionId, targetEngine, targetCwd, requestId, newSession, sourceText } = data;
+  if (typeof targetEngine !== "string" || typeof targetCwd !== "string" || typeof requestId !== "string" || !nativeUuid.test(requestId) || Object.hasOwn(data, "returnTaskId")) throw invalidHandoff();
+  if (sourceText !== void 0) {
+    ordinaryText(sourceText);
+    if (data.scope !== void 0) throw invalidHandoff();
   }
   let destination;
   if (targetEngine === "native") {
@@ -59,12 +84,9 @@ function readDeliveryRequest(data) {
     if (!validSessionId(targetSessionId)) throw invalidHandoff();
     destination = { kind: "direct", id: targetSessionId, engine: targetEngine, cwd: targetCwd };
   }
-  if (text.trimStart().startsWith("<conversation_handoff>") || hasLocalAttachmentPaths(text) || /^\s*\/[\w:-]+(?:\s|$)/u.test(text)) {
-    throw reject(400, "Choose an ordinary text message, not a CLI command or generated handoff");
-  }
-  return { source, destination, requestId, role, text };
+  return { source, destination, requestId, role, text, sourceText };
 }
-function deliveryDigest({ source, destination, role, text }, canonicalSourceId) {
+function deliveryDigest({ source, destination, role, text, sourceText }, canonicalSourceId) {
   const selection = destination.kind === "new" ? destination.selection : void 0;
   const binding = destination.kind === "new" ? [destination.engine, destination.cwd, destination.selection.profileId ?? null, destination.selection.configId ?? "default"] : null;
   if (binding && (selection?.model || selection?.permission)) binding.push(selection.model ?? null, selection.permission ?? null);
@@ -72,11 +94,28 @@ function deliveryDigest({ source, destination, role, text }, canonicalSourceId) 
   const fingerprint = [canonicalSourceId, message, role, text, binding];
   if (destination.kind === "native") fingerprint.push(["native", destination.id, destination.cwd]);
   if (source.kind === "direct" && source.scope === "turnText") fingerprint.push(source.scope);
+  if (sourceText !== void 0) fingerprint.push(["source", sourceText]);
   return createHash("sha256").update(JSON.stringify(fingerprint)).digest("hex");
 }
 async function deliverManualHandoff(data, createDestination, deps) {
-  const request = readDeliveryRequest(data);
+  return deliver(readDeliveryRequest(data), deps, createDestination);
+}
+function deliverChatMessage(input, deps) {
+  const { source, target, text, requestId, check } = input;
+  ordinaryText(text);
+  const destination = target.engine === "native" ? { kind: "native", id: target.id.slice("native:".length), cwd: target.cwd } : { kind: "direct", id: target.id, engine: target.engine, cwd: target.cwd };
+  if (source.kind === "native") {
+    if (destination.kind !== "direct") throw invalidHandoff();
+    return deliver(
+      { source: { kind: "native", id: source.info.id, locator: source.locator }, destination, text, requestId, role: "user" },
+      { ...deps, resolveNativeSource: async () => ({ source: source.info, check }) }
+    );
+  }
+  return deliver({ source, destination, text, requestId, role: "user" }, deps, void 0, check);
+}
+async function deliver(request, deps, createDestination, checkLiveTurn) {
   const { source, destination, requestId, role, text } = request;
+  const original = request.sourceText ?? text;
   const directSource = source.kind === "direct" ? await deps.lookup(source.id) : void 0;
   if (source.kind === "direct" && !directSource) throw notFound();
   const digest = deliveryDigest(request, directSource?.record.id ?? source.id);
@@ -106,21 +145,18 @@ async function deliverManualHandoff(data, createDestination, deps) {
   let checkSource;
   let directRecord;
   if (source.kind === "native") {
-    const hostSource = await deps.resolveNativeSource(source.id, source.locator, role, text);
+    const hostSource = await deps.resolveNativeSource(source.id, source.locator, role, original);
     sourceInfo = hostSource.source;
     checkSource = hostSource.check;
   } else {
     const session = directSource;
     if (!session) throw notFound();
-    const { index, scope } = source;
     directRecord = session.record;
     sourceInfo = { id: directRecord.id, engine: directRecord.engine, cwd: directRecord.cwd, title: deps.displayTitle(directRecord) };
     checkSource = () => {
       checkParticipant(session);
-      const messages = session.record.messages;
-      const message = messages[index];
-      const matches = scope === "turnText" ? turnMessageText(messages, index) === text : message?.role === role && message.text === text && !message.interrupted && (role !== "assistant" || isFinalReply(messages, index));
-      if (!matches || deps.activeSession(session)) throw reject(409, "The source message is busy or has changed");
+      if (checkLiveTurn) checkLiveTurn();
+      else checkDirectMessage(session.record, source, role, original, deps.activeSession(session));
     };
   }
   if (destination.kind === "native") {
@@ -149,7 +185,7 @@ async function deliverManualHandoff(data, createDestination, deps) {
     return result;
   }
   checkSource();
-  const target = destination.kind === "new" ? await createDestination({ engine: destination.engine, cwd: destination.cwd, ...destination.selection, draft: true }) : existing;
+  const target = destination.kind === "new" ? await createDestination?.({ engine: destination.engine, cwd: destination.cwd, ...destination.selection, draft: true }) : existing;
   if (!target) throw notFound();
   const to = target.record;
   if (directRecord && (directRecord.id === to.id || changeKey(directRecord) === changeKey(to))) throw reject(409, "Choose a different target session");
@@ -195,8 +231,11 @@ async function deliverManualHandoff(data, createDestination, deps) {
 }
 export {
   changedHandoffOptions,
+  checkDirectMessage,
+  deliverChatMessage,
   deliverManualHandoff,
   handoffOptions,
+  readMessageSource,
   selectedHandoffOptions,
   verifyHandoffOptions
 };

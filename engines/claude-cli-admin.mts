@@ -33,7 +33,7 @@ export const claudeCliAdmin = {
       ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'].some(enabled)
   },
   loginCommand: 'claude auth login',
-  loginSpec: { bin: 'claude', args: ['auth', 'login'], needsCode: true, multiOAuth: true },
+  loginSpec: { bin: 'claude', args: ['auth', 'login'], mode: 'terminal' as const, multiOAuth: true },
   async cliInfo({ signal, env }: AdminOptions = {}) {
     const { stdout } = await execCli('claude', ['--version'], { signal, env })
     return { version: parseSemver(stdout) }

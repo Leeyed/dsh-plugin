@@ -10,6 +10,7 @@ import { startClaude } from '../server/claude-driver.mjs'
 import type { CliPromptEvents } from '../server/cli-prompts.mjs'
 import { inspectCodexThread } from '../server/codex-catalog.mjs'
 import { startCodex } from '../server/codex-driver.mjs'
+import { pluginVersion } from '../server/plugin-version.mjs'
 
 const header = `#!/usr/bin/env node
 import assert from 'node:assert/strict'
@@ -64,7 +65,10 @@ const addUsage = (outputTokens, cachedInputTokens, cacheWriteInputTokens, resume
 lines.on('line', line => {
   const { id, method, params, result } = JSON.parse(line)
   const respond = result => send({ id, result })
-  if (method === 'initialize') return respond({})
+  if (method === 'initialize') {
+    assert.equal(params.clientInfo.version, ${JSON.stringify(pluginVersion)})
+    return respond({})
+  }
   if (method === 'initialized') return
   if (method === 'thread/name/set') {
     assert.match(params.threadId, /^[0-9a-f-]{36}$/)
@@ -748,6 +752,7 @@ test('Codex DSH uses the shared provider for new and resumed threads and delegat
   const session = await open()
   t.after(() => session.close())
   assert.equal(session.modelProvider,'dsh-direct-chat')
+  assert.equal(session.refreshModels,undefined)
   assert.equal(defined(session.capabilities).image,false)
   assert.deepEqual(defined(session.options.find(option=>option.id==='model')).options,[{value:'route:base',name:'Base'},{value:'route/vision',name:'Vision'}])
   assert.equal((await session.prompt('Start on DSH')).stopReason,'end_turn')

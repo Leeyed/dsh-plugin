@@ -9,6 +9,7 @@ import { initializeCodex } from './cli-control.mjs'
 import { cliDefaultMode, effortChoice, MODELS, MODE } from './cli-options.mjs'
 import { codexAgentEvents } from './cli-agent-events.mjs'
 import { codexStream } from './codex-stream.mjs'
+import { codexSideQuestion } from './codex-side-question.mjs'
 import { codexResult } from './codex-result.mjs'
 import { codexSubagentItems } from './codex-subagent-items.mjs'
 import { codexControlRequests } from './codex-control-requests.mjs'
@@ -16,7 +17,7 @@ import { codexLiveUsage } from './codex-live-usage.mjs'
 import { codexRateLimits } from './codex-usage.mjs'
 import { parseCodexCommand } from './codex-commands.mjs'
 import { codexGoalStatus, listCodexMcp, type GoalCommand } from './codex-status.mjs'
-import { codexCommandList, codexOptions, codexPermissionMode, defaultCodexModel, codexImageTypes, codexModes, codexCapabilities, readCodexGoals, readCodexModels, readCodexSkills } from './codex-catalog.mjs'
+import { codexCommandList, codexOptions, codexPermissionMode, defaultCodexModel, codexImageTypes, codexModes, codexCapabilities, readCodexGoals, readCodexModels, readCodexSkills, refreshCodexModels } from './codex-catalog.mjs'
 
 type Wire = ReturnType<typeof connect>
 type Turn = Parameters<ReturnType<typeof codexResult>>[1] & Pick<CliTurn, 'startTimer'> & { interrupted?: boolean }
@@ -33,27 +34,30 @@ type Dsh = NonNullable<Parameters<typeof codexOptions>[4]> & {
   model: string; routeMode?: string; imageMimeTypes: readonly string[]; setModel(value: string): Promise<unknown>; setEffort(value: string): void
 }
 type Options = Parameters<typeof codexStream>[0] & {
+  chatToolEnabled?: boolean
   cwd: string; resumeId?: string; forkFrom?: string; modelProvider?: string; codexDsh?: Dsh; switchingAccount?: boolean
   approvals: ReturnType<typeof approvalPrompt>; elicitations: ReturnType<typeof elicitationPrompt>
   getTurn(): CliTurn | undefined; emit: EngineEmit<'agent' | 'update' | 'usage' | 'turn_usage'>
 }
 type InputItem = { type: 'image'; url: string } | { type: 'text'; text: string; text_elements: [] } | { type: 'skill'; name: string; path: string }
 
-type CodexLaunch = Pick<Parameters<typeof prepareCodexLaunch>[0], 'extraArgs' | 'signal'> &
+type CodexLaunch = Pick<Parameters<typeof prepareCodexLaunch>[0], 'extraArgs' | 'signal' | 'chatTool'> &
   Pick<Options, 'cwd' | 'resumeId' | 'forkFrom' | 'modelProvider' | 'codexDsh' | 'switchingAccount'> & {
     env?: NodeJS.ProcessEnv; emit(...event: Parameters<Options['emit']> | Parameters<CliPromptEmit> | ['codexLoginWarning', Record<string, never>]): void
   }
 
-export async function startCodex({ cwd, env: customEnv, extraArgs, modelProvider, codexDsh, resumeId, forkFrom, switchingAccount, emit, signal }: CodexLaunch) {
-  const { args, env } = prepareCodexLaunch({ customEnv, extraArgs, codexDsh: Boolean(codexDsh), resumeId, forkFrom, signal })
+export async function startCodex({ cwd, env: customEnv, extraArgs, modelProvider, codexDsh, resumeId, forkFrom, switchingAccount, emit, signal, chatTool }: CodexLaunch) {
+  const { args, env } = prepareCodexLaunch({ customEnv, extraArgs, codexDsh: Boolean(codexDsh), resumeId, forkFrom, signal, chatTool })
   return startDriverSession(emit, signal,
     (message, failure) => connect('codex', args, { cwd, env, onAuthWarning: () => emit('codexLoginWarning', {}) }, message, failure),
-    (wire, events) => codexAdapter(wire, { ...events, emit, cwd, resumeId, forkFrom, switchingAccount, codexDsh, modelProvider: codexDsh ? codexDshProvider : modelProvider }),
+    (wire, events) => codexAdapter(wire, { ...events, emit, cwd, resumeId, forkFrom, switchingAccount, codexDsh,
+      chatToolEnabled: Boolean(chatTool), modelProvider: codexDsh ? codexDshProvider : modelProvider }),
     driver => ({ context: () => driver.context(), mcpStatus: driver.mcpStatus, accountUsage: driver.accountUsage,
-      rename: driver.rename, ...(driver.modelProvider ? { modelProvider: driver.modelProvider } : {}) }))
+      refreshModels: driver.refreshModels,
+      sideQuestion: driver.sideQuestion, rename: driver.rename, ...(driver.modelProvider ? { modelProvider: driver.modelProvider } : {}) }))
 }
 
-export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvider, codexDsh, switchingAccount, update, publish, approvals, elicitations, getTurn, emit }: Options) {
+export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvider, codexDsh, switchingAccount, chatToolEnabled, update, publish, approvals, elicitations, getTurn, emit }: Options) {
   let catalog: Awaited<ReturnType<typeof readCodexModels>> = new Map()
   const subagents = codexSubagentItems(() => threadId, id => wire.request('thread/read', { threadId: id, includeTurns: false }) as ReturnType<Parameters<typeof codexSubagentItems>[1]>)
   const stream = codexStream({ publish, update })
@@ -67,6 +71,7 @@ export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvide
   let model: string
   let activeProvider: string | undefined
   let effort: string | undefined
+  const side = codexSideQuestion(wire, () => ({ threadId, cwd, model, modelProvider: activeProvider, effort, chatTool: chatToolEnabled }))
   let mode: ReturnType<typeof codexPermissionMode> = cliDefaultMode
   let defaultMode = mode
   let previousTurnId: string | undefined
@@ -141,6 +146,7 @@ export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvide
       return
     }
     if (params.threadId !== threadId) {
+      if (side.observe(method, params)) return
       if (params.turn && subagents.get(params.threadId)) agents.onChildTurn(params.threadId, method, params.turn)
       subagents.observe(params.threadId, method, params.item)
       return
@@ -246,8 +252,20 @@ export function codexAdapter(wire: Wire, { cwd, resumeId, forkFrom, modelProvide
 
   return {
     onMessage,
-    close: stream.close,
+    close() { side.close(); stream.close() },
+    sideQuestion: side.ask,
     options,
+    refreshModels: codexDsh ? undefined : async (signal?: AbortSignal) => {
+      const next = await refreshCodexModels(wire, activeProvider, signal)
+      signal?.throwIfAborted()
+      // Read the selection after I/O: the user may have switched models while the menu was open.
+      const selected = next.get(model)
+      if (!selected) next.set(model, catalog.get(model) ?? { choice: { value: model, name: model } })
+      else if (effort && !selected.efforts?.some(choice => choice.value === effort)) {
+        selected.efforts = [...(selected.efforts ?? []), effortChoice(effort)]
+      }
+      catalog = next
+    },
     refreshCommands: publishCommands,
     get capabilities() {
       if (codexDsh) {

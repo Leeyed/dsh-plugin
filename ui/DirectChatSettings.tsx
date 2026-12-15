@@ -200,19 +200,17 @@ export function DirectChatSettings({ engineSource, history, navigation, focusedE
   return <section className="dchat-archive-settings dchat-unified-settings" aria-labelledby={`${baseId}-heading`}>
     <div className="dchat-unified-header">
       <h2 id={`${baseId}-heading`}>{t('directSettings.title')}</h2>
-      <div style={{ overflowX: 'auto' }}>
-        <div style={{ minWidth: '42rem' }}>
-          <SegmentedTabs
-            items={items}
-            value={tab}
-            onChange={next => {
-              if (next === 'session-configs') setVisitedConfigs(true)
-              setTab(next)
-            }}
-            label={t('directSettings.tabsLabel')}
-            className="dchat-settings-tabs"
-          />
-        </div>
+      <div className="dchat-settings-tabs-scroll">
+        <SegmentedTabs
+          items={items}
+          value={tab}
+          onChange={next => {
+            if (next === 'session-configs') setVisitedConfigs(true)
+            setTab(next)
+          }}
+          label={t('directSettings.tabsLabel')}
+          className="dchat-settings-tabs"
+        />
       </div>
     </div>
 
@@ -235,7 +233,7 @@ export function DirectChatSettings({ engineSource, history, navigation, focusedE
       />}
       {tab === 'instructions' && <GlobalInstructionsManager initialData={instructionsData} prefetched={prefetched}
         onDataChange={setInstructionsData} beginSave={beginInstructionSave} t={t} />}
-      {tab === 'archive' && <ArchiveSettings embedded history={history} engineSource={engineSource} navigation={navigation} t={t} />}
+      {tab === 'archive' && <ArchiveSettings embedded history={history.archive} engineSource={engineSource} navigation={navigation} t={t} />}
     </div>}
     {visitedConfigs && <div role="tabpanel" hidden={tab !== 'session-configs'}
       id={`${baseId}-panel-session-configs`} aria-labelledby={`${baseId}-tab-session-configs`} className="dchat-settings-panel">

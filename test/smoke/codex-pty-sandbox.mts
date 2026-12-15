@@ -17,7 +17,7 @@ for (const path of ['codex-package.json', 'bin/codex', 'bin/codex-exec-server'])
 
 const home = '/home/fixture'
 const fixture = 'test/smoke/codex-roundtrip.mts'
-const sources = ['engines', 'server', fixture, 'test/smoke/fixtures/responses-event.mts']
+const sources = ['package.json', 'engines', 'server', fixture, 'test/smoke/fixtures/responses-event.mts']
 const child = spawn('/usr/bin/unshare', ['-Urn', '/usr/bin/bash', '-ec',
   '/usr/bin/ip link set lo up && exec /usr/bin/bwrap "$@"', 'codex-pty',
   '--unshare-user', '--disable-userns', '--unshare-pid', '--unshare-ipc', '--unshare-uts',

@@ -17,6 +17,8 @@ type Recipe = Awaited<ReturnType<typeof createClaudeFork>>
 type Launch = Omit<Parameters<typeof startClaude>[0], 'claudeFork'>
 
 export const engine = {
+  chatTool: true,
+  capabilities: { sideQuestion: true },
   dshLaunchOptions: (binding: NonNullable<Launch['claudeDsh']>) => ({ claudeModel: binding.model, claudeDsh: binding }),
   id: 'claude',
   label: 'Claude Code',

@@ -1,5 +1,6 @@
 import type { CatalogEngine, EngineAdminStatus, EngineManagementProfile, EngineProfileChange } from './engine-catalog.mts'
 import type { Message, Session } from './session-events.mts'
+import type { ChatSendAction, ChatSendRequest } from './chat-send.mts'
 export type { Session, ReviewArtifact } from './session-events.mts'
 import type * as Assets from '../server/shared-assets.mjs'
 import type * as Files from '../server/workspace-file.mjs'
@@ -15,7 +16,10 @@ export type GroupChange =
   | { action: 'remove'; groupId: string }
   | { action: 'move'; groupId: string | null; cwd: string; kind: 'native' | 'direct'; sessionId: string }
 type Login = { engineId: string; loginId: string; profileId: string; status: string; authUrl?: string; needsCode?: boolean;
-  account?: string; error?: string; errorCode?: string }
+  account?: string; error?: string; errorCode?: string; terminal?: true }
+type LoginTerminalSize = { cols: number; rows: number }
+export type LoginTerminalInput = { action: 'write'; data: string } | ({ action: 'resize' } & LoginTerminalSize)
+export type LoginTerminalAccess = { engineId: string; loginId: string; terminalKey: string }
 export type SessionSummary = { id: string; engine: string; title: string; cwd: string; updatedAt: number; createdAt?: number;
   origin?: 'terminal' | 'web'; readOnly?: boolean; canFork?: boolean; forkUnavailableReason?: string; resumeCommand?: string;
   actions?: { delete: boolean; rename: boolean }; renameMode?: string; archiveMode?: string; canNativeArchive?: boolean;
@@ -23,6 +27,7 @@ export type SessionSummary = { id: string; engine: string; title: string; cwd: s
   archived?: boolean; busy?: boolean; parentId?: string; isChild?: boolean; pinned?: boolean; pinnedAt?: number }
 type ActionResult = Record<'config' | 'configure' | 'cancel' | 'parallel' | 'queue' | 'account' | 'approve' | 'elicit' | 'clear-handoff', Session> & {
   prepare: { capabilities: NonNullable<Session['capabilities']> }
+  'refresh-models': { ok: true }
   prompt: Session | { accepted: true }
   fork: { id: string }
   archive: { id: string; archived: boolean }
@@ -43,8 +48,21 @@ type HandoffResult = { handoffId: string; targetEngine: string; stats: HandoffSt
 
 const sessionsUrl = '/api/direct-chat/sessions'
 
+export function askSideQuestion(id: string, question: string, signal: AbortSignal) {
+  return request<{ text: string }>(`${sessionsUrl}/${encodeURIComponent(id)}/side-question`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }), signal,
+  })
+}
+
 export async function listSessions(signal?: AbortSignal, relatedTo?: string) {
   const result = await request<{ sessions: SessionSummary[] }>(relatedTo ? `${sessionsUrl}?relatedTo=${encodeURIComponent(relatedTo)}` : sessionsUrl, { signal })
+  return result.sessions
+}
+
+export async function refreshSidebar(signal: AbortSignal) {
+  const result = await request<{sessions:SessionSummary[]}>('/api/direct-chat/sidebar/refresh', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:'{}', signal,
+  })
   return result.sessions
 }
 
@@ -85,23 +103,50 @@ export async function mutateEngineProfile(engineId: string, payload: EngineProfi
 }
 
 export function startEngineLogin(engineId: string, payload: object = {}) {
-  return sendJson<Login>(`/api/direct-chat/engines/${encodeURIComponent(engineId)}/login/start`, 'POST', payload)
+  return sendJson<Login & { terminalKey?: string }>(`/api/direct-chat/engines/${encodeURIComponent(engineId)}/login/start`, 'POST', payload)
 }
 
 export function readActiveEngineLogin(signal?: AbortSignal) {
   return request<{ login: Login | null }>('/api/direct-chat/engines/all/login/active', { signal })
 }
 
-export function pollEngineLogin(engineId: string, loginId: string) {
-  return request<Login>(`/api/direct-chat/engines/${encodeURIComponent(engineId)}/login/${encodeURIComponent(loginId)}`)
+function engineLoginUrl(engineId: string, loginId: string) {
+  return `/api/direct-chat/engines/${encodeURIComponent(engineId)}/login/${encodeURIComponent(loginId)}`
+}
+
+export function pollEngineLogin(engineId: string, loginId: string, signal?: AbortSignal) {
+  return request<Login>(engineLoginUrl(engineId, loginId), { signal })
 }
 
 export function submitEngineLoginCode(engineId: string, loginId: string, code: string) {
   return sendJson(`/api/direct-chat/engines/${encodeURIComponent(engineId)}/login/${encodeURIComponent(loginId)}/code`, 'POST', { code })
 }
 
-export function cancelEngineLogin(engineId: string, loginId: string) {
-  return sendJson(`/api/direct-chat/engines/${encodeURIComponent(engineId)}/login/${encodeURIComponent(loginId)}/cancel`, 'POST', {})
+export async function cancelEngineLogin(engineId: string, loginId: string, keepalive = false) {
+  if (!keepalive) return sendJson(`${engineLoginUrl(engineId, loginId)}/cancel`, 'POST', {})
+  const response = await postLoginTerminal(`${engineLoginUrl(engineId, loginId)}/cancel`, {}, { keepalive: true })
+  void response.body?.cancel().catch(() => {})
+  if (!response.ok) throw new Error('Terminal cancellation failed')
+}
+
+function postLoginTerminal(url: string, payload: object, options: Pick<RequestInit, 'signal' | 'keepalive'>) {
+  return fetch(url, {
+    ...options,
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function openLoginTerminal({ engineId, loginId, terminalKey }: LoginTerminalAccess, size: LoginTerminalSize, signal: AbortSignal) {
+  return postLoginTerminal(`${engineLoginUrl(engineId, loginId)}/terminal`, { terminalKey, ...size }, { signal })
+}
+
+export function sendLoginTerminalInput({ engineId, loginId, terminalKey }: LoginTerminalAccess, input: LoginTerminalInput, signal: AbortSignal) {
+  return postLoginTerminal(`${engineLoginUrl(engineId, loginId)}/input`, { terminalKey, ...input }, { signal })
 }
 
 export function scanSharedAssetsApi(signal?: AbortSignal) {
@@ -257,6 +302,15 @@ export function previewHandoff(payload: HandoffRequest, signal?: AbortSignal) {
 
 export function createHandoff(payload: HandoffRequest, signal?: AbortSignal) {
   return handoffJson<HandoffResult>('/api/direct-chat/handoff/create', payload, signal)
+}
+
+export function getNativeChatSend(source:string,id:string,signal:AbortSignal) {
+  return request<ChatSendRequest>(`/api/direct-chat/handoff/chat-send?${new URLSearchParams({source,request:id})}`,{signal})
+}
+
+export async function postChatSend(payload: ChatSendAction) {
+  const result = await sendJson<{ ok?: boolean }>('/api/direct-chat/handoff/chat-send', 'POST', payload)
+  if (result.ok !== true) throw new Error('Invalid chat-send response')
 }
 
 export function attachNativeHandoff(payload: { handoffId: string; targetSessionId: string }, signal?: AbortSignal) {

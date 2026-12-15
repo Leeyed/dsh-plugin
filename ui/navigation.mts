@@ -78,22 +78,15 @@ export function createNavigation(refreshHistory: () => void, storage: Parameters
     },
     start,
     groupForDraft,
-    switchDraftEngine(source: Target, sourceEngine: string | undefined, engine: string, cwd = source.cwd) {
-      if (source !== target || source.id || sourceEngine === engine) return
+    switchDraftEngine(source: Target, sourceEngine: string | undefined, engine: string, cwd = source.cwd, emptySessionId?: string) {
+      if (source !== target || source.id !== emptySessionId || sourceEngine === engine) return
       const group = groupForDraft(source, cwd)
       const destination = { cwd: group?.cwd ?? cwd, groupId: group?.id }
       if (!source.groupId || group) {
         const from = drafts.forTarget(source, sourceEngine)
         const to = drafts.forTarget(destination, engine)
-        const { text, command, attachments } = from.getSnapshot()
-        const existing = to.getSnapshot()
-        if (!existing.sending) {
-          if (!existing.text && !existing.attachments.length) {
-            if (text) { to.setText(text); from.setText('') }
-            if (attachments.length) { to.setAttachments(attachments); from.setAttachments([]) }
-          }
-          if (command && !existing.command) { to.setCommand(command); from.setCommand(null) }
-        }
+        const draft = from.getSnapshot()
+        if (!draft.sending && to.acceptDraft(draft)) from.clearTransferred(draft)
       }
       start(engine, destination.cwd, destination.groupId)
     },

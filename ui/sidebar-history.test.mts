@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  createSidebarHistory, directWorkspaceStates, normalizeCwdKey, paintSidebarGroup, paintNativeRows, sameCwd, sessionGroupsByCwd, sidebarAgentRows, sidebarNativeGroupTarget, sidebarRowsForCwd, hideNativeDraft, groupSidebarSessions, mergeSidebarRows, preserveSessionGroupOrder, projectSidebarGroups, virtualGroupKey,
+  createSidebarHistory, directWorkspaceStates, normalizeCwdKey, paintSidebarGroup, paintNativeRows, sameCwd, sessionGroupsByCwd, sidebarAgentRows, sidebarNativeGroupTarget, sidebarRowsForCwd, hideNativeDraft, groupSidebarSessions, mergeSidebarRows, preserveSessionGroupOrder, projectSidebarGroups,
   sessionGroupCandidates,
 } from './sidebar-history.mts'
 
-type ProjectionOptions = NonNullable<Parameters<typeof projectSidebarGroups>[10]>
+type ProjectionOptions = NonNullable<Parameters<typeof projectSidebarGroups>[8]>
 type LoadRows = Awaited<ReturnType<NonNullable<Parameters<typeof createSidebarHistory>[0]>>>
 type GroupApi = NonNullable<Parameters<typeof createSidebarHistory>[2]>
 type ReadGroups = Awaited<ReturnType<NonNullable<GroupApi['listSessionGroups']>>>
@@ -63,8 +63,8 @@ test('group management scopes candidates to exact workspace, retaining ordinary 
 test('only the explicitly targeted CLI blank appears inside the group', () => {
   const cwd='/project', group={id:'g',name:'Review',cwd,nativeIds:[]}
   const options={definitionsByCwd:sessionGroupsByCwd([group]),groupExpansion:new Map([['g',true]])}
-  const project=(groupId?: string) => required(projectSidebarGroups([],[],[],new Set(),new Map(),'default','Home',true,'manual',
-    {key:'blank',engine:'claude',cwd,groupId},options).find(row=>row.directCwd===cwd))
+  const project=(groupId?: string) => required(projectSidebarGroups([],[],[''],new Map(),'default',true,'manual',
+    {key:'blank',engine:'claude',cwd,groupId},options)[0])
   assert.equal(required(project('g').sessionGroups)[0].sessions[0].id,'direct-chat:draft:blank')
   assert.equal(project(undefined).sessions[0].id,'direct-chat:draft:blank')
 })
@@ -113,41 +113,39 @@ test('archive filters apply to registered and unregistered roots and exclude chi
   ])
   assert.deepEqual(required(byCwd.get('/project')).map(row => row.id), ['registered-live', 'registered-old'])
   const workspaces = [{ workspaceId: 'project', title: 'Project', path: '/project', createdAt: 60 }]
-  const live = projectSidebarGroups([], workspaces, ['project'], new Set(), byCwd, 'default', 'Home directory')
+  const live = projectSidebarGroups([], workspaces, ['project'], byCwd, 'default')
   assert.deepEqual(live.map(group => [group.key, group.sessions.map(row => required(row.directChat).id)]), [
-    ['project', ['registered-live']], ['', []], [virtualGroupKey('/other'), []],
+    ['project', ['registered-live']], ['', []],
   ])
-  const archived = projectSidebarGroups([], workspaces, ['project', ''], new Set([virtualGroupKey('/other')]), byCwd, 'only', 'Home directory')
+  const archived = projectSidebarGroups([], workspaces, ['project', ''], byCwd, 'only')
   assert.deepEqual(archived.map(group => [group.label, group.sessions.map(row => required(row.directChat).id)]), [
-    ['Project', ['registered-old']], ['', []], ['other', ['other-old']],
+    ['Project', ['registered-old']], ['', ['other-old']],
   ])
   assert.ok(archived.flatMap(group => group.sessions).every(row => row.archived))
 })
 
 test('unregistered directories share one native bucket only while visible, even after re-registration', () => {
-  const cwd = '/project', key = virtualGroupKey(cwd)
+  const cwd = '/project'
   const rows = groupSidebarSessions([savedRow('cli', cwd)])
   const project = (registered: boolean, filter: 'default' | 'only' = 'default') => projectSidebarGroups([],
-    registered ? [{workspaceId: 'restored', path: cwd}] : [], ['restored'], new Set([key]), rows, filter, 'Home',
+    registered ? [{workspaceId: 'restored', path: cwd}] : [], ['restored'], rows, filter,
     true, 'manual', null, {currentId: 'direct-chat:session:cli'})
-  const [bucket, folder] = project(false)
+  const [bucket] = project(false)
   assert.equal(bucket.key, '')
   assert.equal(bucket.expanded, false)
   assert.equal(bucket.containsCurrent, true)
-  assert.equal(folder.key, key)
+  assert.equal(project(false).length, 1)
   assert.equal(paintSidebarGroup(bucket, new Set(), new Map([[cwd, 'attention']])).liveState, 'attention')
   assert.deepEqual(project(false, 'only'), [])
   assert.deepEqual(project(true).map(row => [row.key, row.sessions.map(item => item.id)]), [['restored', ['direct-chat:session:cli']]])
 })
 
-test('a missing cwd uses the home label below the native bucket, not a second ungrouped row', () => {
-  const rows = groupSidebarSessions([{id:'home',cwd:null}])
-  const projected = projectSidebarGroups([], [], ['host'], new Set([virtualGroupKey('')]), rows, 'default', 'Host home',
-    false, 'manual', null, {ungroupedKey:'host'})
-  assert.deepEqual(projected.map(row => [row.key, row.directCwd, row.label, row.expanded]), [
-    ['host', undefined, '', true], [virtualGroupKey(''), '', 'Host home', true],
-  ])
-  assert.equal(projected[1].sessions[0].directChat?.id, 'home')
+test('a missing cwd and unrelated directories share native ungrouped ordering', () => {
+  const rows = groupSidebarSessions([{id:'home',cwd:null,updatedAt:1},{id:'other',cwd:'/other',updatedAt:3}])
+  const host = {key:'host', expanded:true, sessions:[{id:'native',updatedAt:2}]}
+  const projected = projectSidebarGroups([host], [], ['host'], rows, 'default')
+  assert.deepEqual(projected.map(row=>row.key),['host'])
+  assert.deepEqual(projected[0].sessions.map(row=>row.directChat?.id ?? row.id),['other','native','home'])
 })
 
 test('sidebar shares one request, discards stale responses and retains rows on refresh failure', async () => {
@@ -190,6 +188,29 @@ test('sidebar shares one request, discards stale responses and retains rows on r
   assert.deepEqual(history.getSnapshot().byCwd.get('/project'), [row])
 })
 
+test('archive-only views share the sidebar snapshot without running workspace discovery', async () => {
+  const focus = new EventTarget()
+  const reads = trackedLoad<LoadRows>(), sidebar = trackedLoad<LoadRows>()
+  const history = createSidebarHistory(sidebar.load, focus, null, reads.load)
+  const closeArchive = history.archive.subscribe(()=>{})
+  assert.equal(reads.requests.length, 1)
+  assert.equal(sidebar.requests.length, 0)
+  const closeSidebar = history.subscribe(()=>{})
+  assert.equal(reads.requests[0].signal.aborted, true)
+  assert.equal(sidebar.requests.length, 1)
+  sidebar.requests[0].resolve([savedRow('first','/shared')])
+  await Promise.resolve()
+  assert.equal(history.archive.getSnapshot(), history.getSnapshot())
+  void history.archive.refresh()
+  assert.equal(reads.requests.length, 2)
+  closeSidebar()
+  focus.dispatchEvent(new Event('focus'))
+  assert.equal(reads.requests.length, 3)
+  assert.equal(sidebar.requests.length, 1)
+  closeArchive()
+  assert.equal(reads.requests[2].signal.aborted, true)
+})
+
 test('confirmed deletions disappear from shared history even if refresh fails', async () => {
   const { load, requests } = trackedLoad<LoadRows>()
   const history = createSidebarHistory(load, new EventTarget())
@@ -221,7 +242,7 @@ test('native provisional rows are visible only on the native conversation panel'
   assert.deepEqual(hideNativeDraft(rows,true),[named])
   const groups = [{key:'a',workspaceId:'a',expanded:true,containsCurrent:true,sessionCount:2,sessions:rows}]
   const workspaces = [{workspaceId:'a',path:'/work',title:'Work'}]
-  const [group] = projectSidebarGroups(groups,workspaces,['a'],new Set(),new Map(),'hide','default',true)
+  const [group] = projectSidebarGroups(groups,workspaces,['a'],new Map(),'hide',true)
   assert.deepEqual(group.sessions,[named])
   assert.equal(group.sessionCount,1)
   assert.equal(group.containsCurrent,false)
@@ -246,12 +267,11 @@ test('recent workspace order includes visible activity in folded native, mixed a
     { id: 'mixed', cwd: '/mixed', updatedAt: 30 }, { id: 'virtual', cwd: '/virtual', updatedAt: 40 },
     { id: 'old', cwd: '/old', updatedAt: 90, archived: true },
   ])
-  const order = (mode: Parameters<typeof projectSidebarGroups>[8], filter: Parameters<typeof projectSidebarGroups>[5], sources = direct) => projectSidebarGroups(native, workspaces, [], new Set(),
-    sources, filter, '', false, mode).map(group => group.key)
-  const virtual = virtualGroupKey('/virtual')
-  assert.deepEqual(order('updated', 'default'), ['', virtual, 'mixed', 'native', 'old'])
-  assert.deepEqual(order('updated', 'show'), ['old', '', virtual, 'mixed', 'native'])
-  assert.deepEqual(order('manual', 'default'), ['old', 'native', 'mixed', '', virtual])
+  const order = (mode: Parameters<typeof projectSidebarGroups>[6], filter: Parameters<typeof projectSidebarGroups>[4], sources = direct) => projectSidebarGroups(native, workspaces, [],
+    sources, filter, false, mode).map(group => group.key)
+  assert.deepEqual(order('updated', 'default'), ['', 'mixed', 'native', 'old'])
+  assert.deepEqual(order('updated', 'show'), ['old', '', 'mixed', 'native'])
+  assert.deepEqual(order('manual', 'default'), ['old', 'native', 'mixed', ''])
   assert.deepEqual(order('updated', 'default', new Map()), ['native', 'mixed', 'old'])
 })
 
@@ -304,14 +324,13 @@ test('Windows paths with differing drive case, separators or prefixes merge into
     key: 'ws-1', workspaceId: 'ws-1', cwd: 'D:\\Dev\\MyApp', label: 'MyApp', expanded: true,
     sessions: [{ id: 'native-1', updatedAt: 250 }],
   }]
-  const groups = projectSidebarGroups(nativeGroups, workspaces, ['ws-1'], new Set(), byCwd, 'default', 'Home')
-  assert.equal(groups.length, 3)
+  const groups = projectSidebarGroups(nativeGroups, workspaces, ['ws-1',''], byCwd, 'default')
+  assert.equal(groups.length, 2)
   assert.equal(groups[0].workspaceId, 'ws-1')
   assert.deepEqual(groups[0].sessions.map(row => row.directChat?.id ?? row.id), ['agy-1', 'native-1', 'claude-1'])
   assert.equal(groups[1].workspaceId, undefined)
   assert.equal(groups[1].key, '')
-  assert.equal(groups[2].directCwd, 'D:\\Dev\\OtherApp')
-  assert.equal(groups[2].label, 'OtherApp')
+  assert.equal(groups[1].sessions[0].directChat?.id, 'codex-1')
 
   const states = directWorkspaceStates(
     [{ id: 'agy-1', engine: 'agy', cwd: 'd:\\Dev\\MyApp', state: 'running' }],
@@ -338,8 +357,8 @@ test('registered groups mix native and CLI rows without duplicating sessions or 
     { id: 'empty', cwd, name: 'Empty', nativeIds: [] },
     { id: 'external', cwd: '/other', name: 'Other', nativeIds: [] },
   ])
-  const run = (options: ProjectionOptions) => projectSidebarGroups([workspace], workspaces, ['workspace'], new Set(), rows,
-    'default', 'Home', false, 'manual', null, { definitionsByCwd, ...options })[0]
+  const run = (options: ProjectionOptions) => projectSidebarGroups([workspace], workspaces, ['workspace'], rows,
+    'default', false, 'manual', null, { definitionsByCwd, ...options })[0]
   const initial = run({})
   assert.deepEqual(initial.sessions.map(row => row.directChat?.id ?? row.id), ['draft', 'other-native', 'loose-cli', 'outside-cli'])
   const [review, empty] = required(initial.sessionGroups)
@@ -361,13 +380,13 @@ test('registered groups mix native and CLI rows without duplicating sessions or 
   assert.equal(required(revealed.sessionGroups)[0].expanded, true)
 })
 
-test('a virtual workspace moves only assigned native rows and respects archived and Agent filters', () => {
+test('loose groups respect exact paths, re-registration, archived and Agent filters', () => {
   const cwd = '/virtual'
   const loose = { id: 'loose', cwd, updatedAt: 40 }
   const archivedNative = { id: 'archived', cwd, archived: true, updatedAt: 60 }
   const native = { id: 'native', cwd, updatedAt: 20 }
   const stale = { id: 'stale', cwd: '/outside', updatedAt: 80 }
-  const looseWorkspace = { key: 'host:ungrouped', expanded: false, sessionCount: 3, sessions: [], foldedMembers: [loose, native, stale] }
+  const looseWorkspace = { key: 'host:ungrouped', expanded: true, sessionCount: 3, sessions: [loose, native, stale] }
   const rows = groupSidebarSessions([
     { id: 'cli', cwd, updatedAt: 50, engine: 'codex', sessionGroup: { id: 'second' } },
     { id: 'cli-archived', cwd, updatedAt: 30, engine: 'claude', archived: true, sessionGroup: { id: 'second' } },
@@ -377,25 +396,25 @@ test('a virtual workspace moves only assigned native rows and respects archived 
     { id: 'second', name: 'Second', cwd, nativeIds: [] },
     { id: 'third', name: 'Third', cwd: '/empty', nativeIds: [] },
   ])
-  const project = (groups: Parameters<typeof projectSidebarGroups>[0], direct: Parameters<typeof projectSidebarGroups>[4],
-    filter: Parameters<typeof projectSidebarGroups>[5], options?: ProjectionOptions) => projectSidebarGroups(groups, [], [], new Set([virtualGroupKey(cwd)]), direct,
-    filter, 'Home', false, 'updated', null, { definitionsByCwd, ...options })
-  const [outside, virtual, empty] = project([looseWorkspace], rows, 'default')
-  assert.deepEqual(outside.foldedMembers, [loose, stale])
-  assert.equal(outside.sessionCount, 2)
-  const virtualGroups = required(virtual.sessionGroups)
-  assert.deepEqual(virtualGroups.map(group => group.id), ['second', 'first'])
-  const transferred = required(virtualGroups[1].foldedMembers)[0]
+  const project = (groups: Parameters<typeof projectSidebarGroups>[0], direct: Parameters<typeof projectSidebarGroups>[3],
+    filter: Parameters<typeof projectSidebarGroups>[4], options?: ProjectionOptions) => projectSidebarGroups(groups, [], [looseWorkspace.key], direct,
+    filter, false, 'updated', null, { ungroupedKey:looseWorkspace.key, definitionsByCwd, ...options })
+  const [outside] = project([looseWorkspace], rows, 'default')
+  assert.deepEqual(outside.sessions, [loose, stale])
+  assert.equal(outside.sessionCount, 4)
+  assert.deepEqual(required(outside.sessionGroups).map(group => group.id), ['second', 'first', 'third'])
+  const [registered,remaining] = projectSidebarGroups([looseWorkspace],[{workspaceId:'restored',path:cwd}],['restored'],rows,'default',false,'manual',null,{definitionsByCwd})
+  assert.deepEqual(remaining.sessions,[loose,stale])
+  const transferred = required(registered.sessionGroups)[0].foldedMembers[0]
   assert.ok(!transferred.directChat)
   assert.equal(transferred.sidebarNativeAccountKey, 'host:ungrouped')
-  assert.equal(empty.key, virtualGroupKey('/empty'))
 
-  const [bucket, archives] = project([{ ...looseWorkspace, foldedMembers: [archivedNative], sessionCount: 1 }], rows, 'only', {
+  const [archives] = project([{ ...looseWorkspace, sessions: [archivedNative], sessionCount: 1 }], rows, 'only', {
     revealSessionId: 'archived',
   })
-  assert.equal(bucket.key, looseWorkspace.key)
+  assert.equal(archives.key, looseWorkspace.key)
   assert.deepEqual(required(archives.sessionGroups).map(group => [group.id, group.count, group.expanded]), [['first', 1, true], ['second', 1, false]])
-  const [, codex] = project([], sidebarAgentRows(rows, 'engine:codex'), 'default', { showEmpty: false, currentId: 'unrelated' })
+  const [codex] = project([], sidebarAgentRows(rows, 'engine:codex'), 'default', { showEmpty: false, currentId: 'unrelated' })
   assert.deepEqual(required(codex.sessionGroups).map(group => [group.id, group.expanded]), [['second', false]])
   assert.deepEqual(sidebarNativeGroupTarget(native, null, definitionsByCwd), { kind: 'native', sessionId: 'native', cwd, currentId: 'first' })
   assert.equal(sidebarNativeGroupTarget({ ...native, blank: true }, null, definitionsByCwd), null)

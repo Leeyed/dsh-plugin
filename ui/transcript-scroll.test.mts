@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  captureTranscriptAnchor, clampTranscriptRange, createTranscriptFollow, isNearTranscriptBottom,
+  captureTranscriptAnchor, clampTranscriptRange, createTranscriptFollow, createTranscriptTouch, isNearTranscriptBottom,
   restoreTranscriptAnchor, transcriptJumpRange, transcriptPageRange, transcriptScrollDirection,
   transcriptTailRange, transcriptTurnItems, transcriptVisibleTurns, TRANSCRIPT_WINDOW_LIMIT,
 } from './transcript-scroll.mts'
@@ -103,6 +103,45 @@ test('paging requires movement toward an edge with more history', () => {
   assert.equal(transcriptScrollDirection(viewport, 710, range, 200), null)
   assert.equal(transcriptScrollDirection(viewport, 650, range, 120), null)
   assert.equal(transcriptScrollDirection(viewport, 690, range, 200), null)
+})
+
+test('touch paging waits for the last finger and momentum, using only the final movement', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const samples: (number | null)[] = []
+  const touch = createTranscriptTouch(top => samples.push(top))
+  touch.start()
+  touch.move(300)
+  touch.end(1)
+  touch.settle()
+  mock.timers.tick(600)
+  assert.deepEqual(samples, [])
+  touch.end(0)
+  mock.timers.tick(90)
+  touch.move(80)
+  mock.timers.tick(90)
+  assert.deepEqual(samples, [])
+  touch.settle()
+  mock.timers.tick(500)
+  assert.deepEqual(samples, [80])
+  assert.equal(touch.active, false)
+})
+
+test('touch paging falls back without scrollend and cancels on explicit navigation or cleanup', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const samples: (number | null)[] = []
+  const touch = createTranscriptTouch(top => samples.push(top))
+  touch.start()
+  touch.move(200)
+  touch.end(0)
+  touch.cancel()
+  touch.end(0)
+  mock.timers.tick(500)
+  assert.deepEqual(samples, [])
+  touch.start()
+  touch.move(60)
+  touch.end(0)
+  mock.timers.tick(200)
+  assert.deepEqual(samples, [60])
 })
 
 function transcript() {

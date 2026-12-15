@@ -6,7 +6,9 @@ function claudeInput(raw) {
   return totalInput(usage?.input_tokens, usage?.cache_read_input_tokens ?? 0, usage?.cache_creation_input_tokens ?? 0);
 }
 function claudeContextUsed(usage) {
-  const used = totalInput(claudeInput(usage), fields(usage)?.output_tokens);
+  const input = claudeInput(usage);
+  if (input === 0) return;
+  const used = totalInput(input, fields(usage)?.output_tokens);
   return metricCount(used) ? used : void 0;
 }
 function claudeRequestContext(message, size) {

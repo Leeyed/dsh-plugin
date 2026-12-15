@@ -7,6 +7,7 @@ import { stripVTControlCharacters } from "node:util";
 import { spawnCli } from "../engines/cli-process.mjs";
 import { body, json, reject, textField } from "./http.mjs";
 import { nativeProfileEntry } from "./session-profiles.mjs";
+import { createLoginTerminal } from "./login-terminal.mjs";
 function profileLoginCommand(provider, env) {
   const base = provider?.loginCommand || provider?.id || "";
   if (!base) return "";
@@ -29,13 +30,14 @@ function createEngineLogins({
 }) {
   const loginJobs = /* @__PURE__ */ new Map();
   const loginInProgress = (job) => job.status === "waiting_url" || job.status === "waiting_auth" || job.status === "finishing";
-  const activeLogin = (engineId) => [...loginJobs.values()].reverse().find((job) => (!engineId || job.engineId === engineId) && loginInProgress(job));
+  const activeLogin = (engineId) => [...loginJobs.values()].reverse().find((job) => (engineId ? job.engineId === engineId : !job.terminal) && loginInProgress(job));
   const loginDetails = (job) => ({
     engineId: job.engineId,
     loginId: job.id,
     profileId: job.profileId,
     authUrl: job.authUrl,
     needsCode: job.needsCode,
+    terminal: job.terminal ? true : void 0,
     status: job.status,
     account: job.account,
     error: job.error,
@@ -46,6 +48,9 @@ function createEngineLogins({
     job.status = status;
     job.error = error;
     job.authUrl = void 0;
+    job.terminal = void 0;
+    job.child = void 0;
+    if (signal.aborted) return;
     job.timer = setTimeout(() => loginJobs.delete(job.id), 5 * 6e4);
     job.timer.unref?.();
   }
@@ -58,11 +63,21 @@ function createEngineLogins({
   }
   function stopLogin(job, status, error) {
     if (!loginInProgress(job)) return;
-    retainFinishedLogin(job, status, error);
+    if (job.terminal) {
+      if (job.stopping) return job.stopping;
+      clearTimeout(job.timer);
+      job.status = "finishing";
+      job.stopping = job.terminal.close().then(() => {
+        removePendingProfile(job);
+        retainFinishedLogin(job, status, error);
+      });
+      return job.stopping;
+    }
     try {
-      job.child.kill();
+      job.child?.kill();
     } catch {
     }
+    retainFinishedLogin(job, status, error);
   }
   function startEngineLogin(provider, { profileId, createProfile }) {
     if (!provider?.loginSpec?.bin) throw reject(400, "This engine does not support interactive web login");
@@ -71,6 +86,7 @@ function createEngineLogins({
     let targetProfileId = profileId === void 0 ? nativeDefaultProfileId(provider.id, profiles.defaultProfileId) : textField(profileId, "profileId");
     const existing = activeLogin(provider.id);
     if (existing) {
+      if (existing.terminal) throw reject(409, "A sign-in terminal is already open");
       if (existing.creating === Boolean(createProfile) && (createProfile || existing.profileId === targetProfileId)) return loginDetails(existing);
       throw reject(409, "Finish or cancel the current sign-in before starting another");
     }
@@ -92,27 +108,42 @@ function createEngineLogins({
     const env = resolveProfileEnv(provider.id, targetProfileId, pendingProfile);
     const finishDefaultAgyOAuth = isAgy && targetProfileId === "default" && provider.finishDefaultOAuth;
     const previousOAuthMarker = finishDefaultAgyOAuth ? provider.nativeOAuthMarker?.(env) : void 0;
-    const child = spawnCli(provider.loginSpec.bin, provider.loginSpec.args || [], {
-      cwd: isAgy && env?.HOME ? env.HOME : homedir(),
-      env: { ...process.env, ...env, BROWSER: "true", DISPLAY: void 0, WAYLAND_DISPLAY: void 0 },
-      stdio: ["pipe", "pipe", "pipe"]
-    });
+    const terminal = provider.loginSpec.mode === "terminal";
+    const timeout = () => stopLogin(job, "error", "Sign-in timed out");
     const job = {
       id: randomUUID(),
       engineId: provider.id,
       profileId: targetProfileId,
       creating: Boolean(createProfile),
       pendingProfile,
-      child,
       needsCode: Boolean(provider.loginSpec.needsCode),
-      status: "waiting_url",
-      timer: setTimeout(() => stopLogin(job, "error", "Sign-in timed out"), 5 * 6e4)
+      status: terminal ? "waiting_auth" : "waiting_url",
+      timer: setTimeout(timeout, terminal ? 3e4 : 5 * 6e4)
     };
     job.timer.unref?.();
     loginJobs.set(job.id, job);
     let output = "";
     let diagnosticTail = "";
     let nativeLoginOutput = "";
+    if (terminal) {
+      job.terminal = createLoginTerminal(provider.loginSpec, env, finish, () => {
+        void stopLogin(job, "cancelled");
+      });
+      return { ...loginDetails(job), terminalKey: job.terminal.key };
+    }
+    try {
+      job.child = spawnCli(provider.loginSpec.bin, provider.loginSpec.args || [], {
+        cwd: isAgy && env?.HOME ? env.HOME : homedir(),
+        env: { ...process.env, ...env, BROWSER: "true", DISPLAY: void 0, WAYLAND_DISPLAY: void 0 },
+        stdio: ["pipe", "pipe", "pipe"]
+      });
+    } catch (error) {
+      clearTimeout(job.timer);
+      loginJobs.delete(job.id);
+      removePendingProfile(job);
+      throw error;
+    }
+    const child = job.child;
     const onChunk = (chunk) => {
       if (isAgy && loginInProgress(job)) {
         const recent = diagnosticTail + stripVTControlCharacters(chunk.toString());
@@ -142,7 +173,9 @@ function createEngineLogins({
       if (loginInProgress(job)) retainFinishedLogin(job, "error", err.message);
       removePendingProfile(job);
     });
-    child.once("close", async (code) => {
+    child.once("close", finish);
+    return loginDetails(job);
+    async function finish(code) {
       if (!loginInProgress(job)) {
         removePendingProfile(job);
         return;
@@ -162,7 +195,7 @@ function createEngineLogins({
           signal,
           env
         }) : await provider.authStatus?.({ signal, env });
-        if (!loginInProgress(job)) return;
+        if (!loginInProgress(job) || job.stopping || signal.aborted) return;
         if (typeof provider.authStatus === "function" && auth?.authenticated !== true) {
           if (isAgy) job.errorCode ??= "engineSettings.oauthMissing";
           if (isAgy) throw new Error("Antigravity finished without saving OAuth credentials for this account. Start a new sign-in and submit the code or final callback URL from that attempt.");
@@ -190,14 +223,13 @@ function createEngineLogins({
           }
         }
         await signedIn(provider, targetProfileId, finishDefaultAgyOAuth ? auth : void 0);
-        if (loginInProgress(job)) retainFinishedLogin(job, "done");
+        if (loginInProgress(job) && !job.stopping) retainFinishedLogin(job, "done");
       } catch (error) {
-        if (loginInProgress(job)) retainFinishedLogin(job, "error", error instanceof Error ? error.message : "Sign-in failed");
+        if (loginInProgress(job) && !job.stopping) retainFinishedLogin(job, "error", error instanceof Error ? error.message : "Sign-in failed");
       } finally {
         removePendingProfile(job);
       }
-    });
-    return loginDetails(job);
+    }
   }
   async function handleLogin(req, res, provider, engineId, arg1, arg2) {
     if (engineId === "all" && arg1 === "active" && !arg2 && req.method === "GET") {
@@ -206,21 +238,36 @@ function createEngineLogins({
     }
     if (!provider) throw reject(404, "Unknown engine");
     if (arg1 === "start" && !arg2 && req.method === "POST") {
-      return json(res, 200, startEngineLogin(provider, await body(req)));
+      const data = await body(req);
+      if (signal.aborted || res.destroyed) throw reject(409, "Sign-in is unavailable");
+      return json(res, 200, startEngineLogin(provider, data));
     }
     if (arg1 && !arg2 && req.method === "GET") {
       const job = loginJobs.get(arg1);
       if (!job || job.engineId !== engineId) throw reject(404, "Unknown login session");
       return json(res, 200, loginDetails(job));
     }
-    if (arg1 && arg2 === "code" && req.method === "POST") {
+    if (arg1 && (arg2 === "terminal" || arg2 === "input") && req.method === "POST") {
+      const data = await body(req, 96 * 1024);
+      const job = loginJobs.get(arg1);
+      if (!job || job.engineId !== engineId) throw reject(404, "Unknown login session");
+      if (signal.aborted || job.status !== "waiting_auth" || !job.terminal) throw reject(409, "No active login terminal");
+      job.terminal.handle(arg2, data, res);
+      if (arg2 === "terminal") {
+        clearTimeout(job.timer);
+        job.timer = setTimeout(() => stopLogin(job, "error", "Sign-in timed out"), 5 * 6e4).unref();
+      }
+      return;
+    }
+    if (arg1 && arg2 === "code" && req.method === "POST" && provider.loginSpec?.needsCode) {
       const job = loginJobs.get(arg1);
       if (!job || job.engineId !== engineId) throw reject(404, "Unknown login session");
       const data = await body(req);
       const code = textField(data?.code, "code").trim();
       if (/[\r\n]/.test(code) || code.length > 8192) throw reject(400, "Invalid authorization code");
       const awaitingCode = job.status === "waiting_auth" || engineId !== "agy" && job.status === "waiting_url";
-      if (!awaitingCode || !job.needsCode || !job.child.stdin?.writable) {
+      const stdin = job.child?.stdin;
+      if (!awaitingCode || !job.needsCode || !stdin?.writable) {
         throw reject(409, "This sign-in is no longer waiting for an authorization code");
       }
       if (engineId === "agy" && /^https?:/i.test(code)) {
@@ -231,7 +278,7 @@ function createEngineLogins({
           throw Object.assign(reject(400, "Paste the final callback URL or code from this sign-in"), { code: "oauth_callback_invalid" });
         }
       }
-      await new Promise((resolve, rejectWrite) => job.child.stdin.write(code + "\n", (error) => {
+      await new Promise((resolve, rejectWrite) => stdin.write(code + "\n", (error) => {
         if (error) rejectWrite(reject(409, "This sign-in is no longer accepting authorization codes"));
         else resolve();
       }));
@@ -240,19 +287,21 @@ function createEngineLogins({
     if (arg1 && arg2 === "cancel" && req.method === "POST") {
       const job = loginJobs.get(arg1);
       if (job && job.engineId === engineId) {
-        if (job.status === "finishing") throw reject(409, "Sign-in is already being finalized");
-        stopLogin(job, "cancelled");
+        if (job.status === "finishing" && !job.stopping) throw reject(409, "Sign-in is already being finalized");
+        await stopLogin(job, "cancelled");
       }
       return json(res, 200, { ok: true });
     }
     throw reject(404, "Unknown endpoint");
   }
   function disposeLogins() {
+    const closing = [];
     for (const job of loginJobs.values()) {
-      stopLogin(job, "cancelled");
+      closing.push(stopLogin(job, "cancelled"));
       clearTimeout(job.timer);
     }
     loginJobs.clear();
+    return Promise.all(closing);
   }
   return { activeLogin, handleLogin, disposeLogins };
 }

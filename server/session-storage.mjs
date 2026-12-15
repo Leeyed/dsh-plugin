@@ -118,6 +118,14 @@ function createSessionStorage(store, warn) {
       baselines.set(id, rows);
     }
   });
+  async function recent(record, tail, request) {
+    requireReadable(record.id);
+    const entry = cold.get(record);
+    const total = messageCount(record);
+    const messages = entry ? await db().read(record.id, entry.revision, total, AbortSignal.any([signal, request]), { tail }) : record.messages.slice(-tail);
+    if (entry && cold.get(record) !== entry) throw reject(409, "Conversation changed while reading");
+    return { messages, total };
+  }
   function load(record) {
     const { id } = record;
     requireReadable(id);
@@ -247,6 +255,7 @@ function createSessionStorage(store, warn) {
     ...checkpoints,
     restore,
     load,
+    recent,
     shareSettledHistory,
     release,
     residentIds: () => baselines.keys(),

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import {
   focusWithoutRing, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
   IconCloseFillRegular, IconDataOutlineRegular, Input, isMobileDevice, MenuGroup, MenuSurface, observeStickyMenuGroups,
-  rankByName, StateDot, Tag,
+  IconRefreshOutlineRegular, rankByName, StateDot, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { commandEntries } from './composer-commands.mts'
 import { configGroups } from './composer-state.mts'
@@ -20,15 +20,18 @@ type Props = {
   titleModel?: Option; engine?: string; dshProvider?: boolean; nativeComposerHooks: boolean; model?: Option; effort?: Option
   commands: readonly Pick<ReturnType<typeof commandEntries>[number], 'name' | 'description'>[]
   chooseCommand(name: string): void; change(id: string, value: string): Promise<boolean>
+  refreshModels?(force: boolean): Promise<unknown>
   triggerRef?: RefObject<HTMLButtonElement | null>; disabled: boolean; t: Translate
 }
 
-export function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks, model, effort, commands, chooseCommand, change, triggerRef, disabled, t }: Props) {
+export function ModelConfigMenu({ titleModel, engine, dshProvider, nativeComposerHooks, model, effort, commands, chooseCommand, change, refreshModels, triggerRef, disabled, t }: Props) {
   const [pane, setPane] = useState<Pane | null>(null)
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState<number | null>(null)
   const [selection, setSelection] = useState<{ id: string; value: string } | null>(null)
   const selecting = selection !== null
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const setTriggerRef = (node: HTMLButtonElement | null) => {
@@ -58,7 +61,8 @@ export function ModelConfigMenu({ titleModel, engine, dshProvider, nativeCompose
   const label = currentModel && currentEffort ? t('model.currentEffort', { model: currentModel, effort: currentEffort })
     : currentModel ? t('model.current', { model: currentModel }) : modelLabel ?? effortLabel
   const titleChoice = titleGroups.flatMap(group => group.choices).find(choice => choice.value === selectedValue(titleModel))
-  const showSearch = (pane === 'model' || pane === 'title') && models.length > 4
+  const canRefresh = pane === 'model' && Boolean(refreshModels)
+  const showSearch = canRefresh || ((pane === 'model' || pane === 'title') && models.length > 4)
   const menuOrder = useRef<Record<'model' | 'title', ReturnType<typeof connectionOrder>> | null>(null)
   const groups = useMemo(() => {
     if (pane === 'effort') return effortGroups
@@ -81,6 +85,14 @@ export function ModelConfigMenu({ titleModel, engine, dshProvider, nativeCompose
     if (restoreFocus && trigger.current) focusWithoutRing(trigger.current, { preventScroll: true })
     setPane(null)
   }
+  const refresh = async (force: boolean) => {
+    if (!refreshModels || refreshing || disabled || selecting) return
+    setRefreshing(true)
+    setRefreshFailed(false)
+    try { await refreshModels(force) }
+    catch { setRefreshFailed(force) }
+    finally { setRefreshing(false) }
+  }
   const show = (next: Pane) => {
     if (!pane) menuOrder.current = dshProvider ? {
       model:connectionOrder(models,model?.currentValue,'value'),
@@ -90,6 +102,7 @@ export function ModelConfigMenu({ titleModel, engine, dshProvider, nativeCompose
     setHighlight(null)
     returnTo.current = null
     setPane(next)
+    if (next === 'model') void refresh(false)
   }
   const back = () => {
     if (!hasRoot || pane === 'root') {
@@ -245,17 +258,24 @@ export function ModelConfigMenu({ titleModel, engine, dshProvider, nativeCompose
           </span>
         </button>)}
       </> : <>
-        {showSearch && <div className="dchat-model-search" data-query={Boolean(query) || undefined}>
+        {showSearch && <div className="dchat-model-search" data-query={Boolean(query) || undefined} data-refresh={canRefresh || undefined}>
           <Input ref={search} type="text" role="searchbox" className="dchat-model-search-input" value={query}
             aria-label={t('model.search')} placeholder={t('model.search')} readOnly={disabled}
             aria-controls={`dchat-model-results-${id}`}
             aria-activedescendant={activeIndex < 0 ? undefined : `dchat-model-${id}-${activeIndex}`}
             onChange={event => changeQuery(event.target.value)} />
-          {query && <button type="button" aria-label={t('model.clearSearch')} disabled={disabled} onClick={() => {
+          {query && <button type="button" className="dchat-model-clear" aria-label={t('model.clearSearch')} disabled={disabled} onClick={() => {
             changeQuery('')
             search.current?.focus()
           }}><IconCloseFillRegular size={16} /></button>}
+          {canRefresh && <Tooltip label={t('model.refresh')} side="top" portal>
+            <button type="button" aria-label={t('model.refresh')} aria-busy={refreshing}
+              disabled={disabled || selecting || refreshing} onClick={() => void refresh(true)}>
+              {refreshing ? <StateDot state="ongoing" /> : <IconRefreshOutlineRegular size={16} />}
+            </button>
+          </Tooltip>}
         </div>}
+        {canRefresh && refreshFailed && <span className="dchat-model-empty" role="status">{t('model.refreshFailed')}</span>}
         <div ref={scroll} id={`dchat-model-results-${id}`} className="dchat-model-choices scrollable"
           data-searchable={showSearch || undefined}
           role={showSearch ? 'menu' : undefined} aria-label={showSearch ? t('model') : undefined}>

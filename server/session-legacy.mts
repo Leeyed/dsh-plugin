@@ -71,7 +71,7 @@ export async function migrateSessions(store: string, db: ReturnType<typeof sessi
       }
       if (typeof revision !== 'string') throw Error('Missing migration revision')
       // Reopen independently and compare the decoded messages, not just row counts.
-      await db.read(id, revision, messages.length, signal, record)
+      await db.read(id, revision, messages.length, signal, {verify:record})
       signal.throwIfAborted()
       requireNoHistoryWriter(file)
       if (readdirSync(store).some(name => name.startsWith(id + '.json.') && name.endsWith('.tmp'))) throw Error('Possible writer')

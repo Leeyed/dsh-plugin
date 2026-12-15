@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import type { EngineOption } from '../engines/types.d.mts'
 import {
   codexCapabilities, codexCommandList, codexImageTypes, codexModes, codexOptions, codexPermissionMode,
-  defaultCodexModel, inspectCodexThread, readCodexAccountUsage, readCodexGoals, readCodexModels, readCodexSkills,
+  defaultCodexModel, inspectCodexModels, inspectCodexThread, readCodexAccountUsage, readCodexGoals, readCodexModels, readCodexSkills,
   renameCodexThread, setCodexArchived,
 } from '../server/codex-catalog.mts'
 
@@ -17,7 +17,7 @@ test('paginates models and publishes native or DSH options with a selected effor
     return params?.cursor ? { data: [{ model: 'vision', isDefault: true, inputModalities: ['image'],
       defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] }], nextCursor: 'next' }
       : { data: [{ model: 'base' }, { model: 'hidden', hidden: true }], nextCursor: 'next' }
-  } }, 'openai', 2500)
+  } }, 'openai', {timeout:2500})
   assert.deepEqual(calls, [undefined, 'next'].map(cursor => ({ method: 'model/list', params: { modelProvider: 'openai', cursor }, timeout: 2500 })))
   assert.deepEqual([...catalog.keys()], ['base', 'vision'])
   assert.equal(defaultCodexModel(catalog), 'vision')
@@ -84,11 +84,13 @@ lines.on('line', line => {
   if (method === 'initialize') return send({})
   if (method === 'initialized') return
   if (method === 'thread/read') {
+    assert.notEqual(variant, 'bound')
     assert.deepEqual(params, { threadId: 'fixture-thread', includeTurns: false })
     return send({ thread: { id: params.threadId, modelProvider: variant === 'custom' ? 'custom' : 'openai', cwd: process.cwd() } })
   }
   if (method === 'model/list') {
     if (variant === 'custom') return fail()
+    assert.equal(params.modelProvider,variant === 'bound' ? 'fixture' : 'openai')
     return send({ data: [{ model: 'base', isDefault: true }, { model: 'chosen', defaultReasoningEffort: 'low',
       supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] }] })
   }
@@ -105,6 +107,10 @@ lines.on('line', line => {
   assert.fail(method)
 })`, { mode: 0o700 })
   const launch = { cwd, env: { PATH: cwd, HOME: cwd, CODEX_HOME: cwd }, remoteId: 'fixture-thread' }
+  const choices = await inspectCodexModels({...launch,extraArgs:['bound'],modelProvider:'fixture'})
+  assert.deepEqual(choices.map(choice=>choice.value),['base','chosen'])
+  assert.deepEqual(await inspectCodexModels(launch),choices)
+  await assert.rejects(inspectCodexModels({...launch,extraArgs:['custom']}))
   const saved = await inspectCodexThread({ ...launch, model: 'base', effort: 'low', savedOptions: [
     { id: 'model', currentValue: 'chosen' }, { id: 'reasoning_effort', currentValue: 'high' },
     { id: 'mode', currentValue: 'custom', options: [{ value: 'custom', name: 'Fixture settings' }] },

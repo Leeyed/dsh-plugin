@@ -27,7 +27,7 @@ export function patchWorkspaceBrowser(source: string) {
     'SessionTree groups')
   source = replaceExact(source,
     '  const baselines = new Map(groups.map(group => [group.key, Math.max(SESSION_WATERMARK_BASE, requiredWatermark(\n    group.sessions,\n    current,',
-    '  const baselines = new Map(groups.map(group => [group.key, Math.max(SESSION_WATERMARK_BASE, requiredWatermark(\n    group.sessions,\n    current ?? extension?.activeId,',
+    '  const baselines = new Map(groups.map(group => [group.key, Math.max(SESSION_WATERMARK_BASE, requiredWatermark(\n    group.sessions,\n    extension?.activeId ?? current,',
     'SessionTree baselines')
   source = replaceExact(source,
     '  if (sessionWatermarks !== storedWatermarks) setStoredWatermarks(marks => raiseWatermarks(marks, requiredWatermarks))',
@@ -37,14 +37,6 @@ export function patchWorkspaceBrowser(source: string) {
     'const renderedSessions = watermarkRows(group.sessions, sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE).rows',
     'const renderedSessions = watermarkRows(group.sessions, sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE).rows.filter((node: any) => !node.directChat)',
     'SessionTree commitSessionDrag')
-  source = replaceExact(source,
-    '    rowKeys.push(`workspace:${group.key}`)',
-    '    rowKeys.push((group as any).directCwd !== undefined ? group.key : `workspace:${group.key}`)',
-    'SessionTree group rowKey')
-  source = replaceExact(source,
-    '          drag={workspaceDragProps}\n        />',
-    '          drag={workspaceDragProps}\n          directActions={(group as any).directCwd === undefined ? undefined : extension?.renderFolderActions(group, RowsCss, setGroupExpanded)}\n        />',
-    'ProjectRowItem directActions')
   source = replaceExact(source,
     '        {sessions.map((node) => {\n        // Session drag',
     '        {sessions.map((node) => {\n          if ((node as any).directChat) return extension.renderRow(node, RowsCss, timeLabel(node.updatedAt, now, t), directChatFormatTime)\n        // Session drag',
@@ -85,10 +77,6 @@ export function patchWorkspaceBrowser(source: string) {
     '              <SessionTree\n                useSessionAccess={useSessionAccess}',
     '              <SessionTree\n                extension={{ ...extension, orderBy }}\n                useSessionAccess={useSessionAccess}',
     'WorkspaceBrowser SessionTree')
-  source = replaceExact(source,
-    '                setGroupExpanded={actions.setGroupExpanded}',
-    '                setGroupExpanded={(key, expanded) => { if (!extension?.expandGroup(key, expanded)) actions.setGroupExpanded(key, expanded) }}',
-    'WorkspaceBrowser setGroupExpanded')
   source = replaceExact(source, 'function ViewOptionsMenu({ groupBy,', 'function ViewOptionsMenu({ extension, groupBy,', 'Agent menu props')
   source = replaceExact(source, '      <ViewOptionsMenu', '      <ViewOptionsMenu extension={extension}', 'Agent menu')
   source = replaceExact(source, '      selectedIds={[\n        groupBy,',

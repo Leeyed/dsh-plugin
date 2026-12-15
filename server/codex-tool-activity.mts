@@ -1,8 +1,67 @@
 import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { commandExecution } from './command-execution.mjs'
+import { textPrefix } from './preview-text.mjs'
 import { activity } from './tool-preview.mjs'
 import { resultText } from './tool-result-text.mjs'
+
+export const codexWebSearchLabel = 'Web search'
+const webDetailLimit = 512
+
+function webDetail(value: unknown) {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''
+}
+
+function webPageUrl(value: unknown) {
+  if (typeof value !== 'string') return ''
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return ''
+    url.username = url.password = url.search = url.hash = ''
+    return url.href
+  } catch {
+    return ''
+  }
+}
+
+function webActionDetail(action: unknown) {
+  if (!action || typeof action !== 'object') return
+  const fields = action as Record<string, unknown>
+  switch (fields.type) {
+    case 'search': {
+      const queries = new Set<string>()
+      const query = webDetail(fields.query)
+      if (query) queries.add(query)
+      let length = query.length
+      for (const raw of Array.isArray(fields.queries) ? fields.queries as unknown[] : []) {
+        if (length >= webDetailLimit) break
+        const entry = webDetail(raw)
+        if (!entry || queries.has(entry)) continue
+        length += entry.length + (queries.size ? 2 : 0)
+        queries.add(entry)
+      }
+      return [...queries].join('; ') || undefined
+    }
+    case 'openPage':
+    case 'open_page':
+      return webPageUrl(fields.url)
+    case 'findInPage':
+    case 'find_in_page': {
+      const pattern = webDetail(fields.pattern), url = webPageUrl(fields.url)
+      return pattern ? `'${pattern}'${url ? ` in ${url}` : ''}` : url
+    }
+  }
+}
+
+export function codexWebSearchTitle(item: Record<string, unknown>, original?: Record<string, unknown>) {
+  const current = webActionDetail(item.action)
+  const previous = current ? undefined : webActionDetail(original?.action)
+  // A page action's legacy query may contain the original URL, even if the structured URL was rejected.
+  const detail = current || previous || (current === undefined && previous === undefined ? webDetail(item.query) || webDetail(original?.query) : '')
+  if (!detail) return
+  const preview = detail.length > webDetailLimit ? `${textPrefix(detail, webDetailLimit - 3)}...` : detail
+  return `${codexWebSearchLabel}: ${preview}`
+}
 
 export function codexExecution(item?: Record<string, unknown> | null) {
   const raw = item?.command ?? item?.cmd

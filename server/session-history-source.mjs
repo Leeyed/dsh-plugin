@@ -56,16 +56,17 @@ function nativeRevision(entry) {
       return void 0;
     }
   });
+  const [stat] = stats;
+  const hasFile = stat !== void 0 && stat.isFile();
+  const reusableForPrompt = entry.engine === "codex" && hasFile && stat.ino !== 0n;
   const key = JSON.stringify([
     entry.engine,
     entry.remoteId,
-    entry.updatedAt,
+    reusableForPrompt ? null : entry.updatedAt,
     sources,
     stats.map((stat2) => stat2 && [stat2.dev, stat2.ino, stat2.size, stat2.mtimeNs, stat2.ctimeNs].map(String))
   ]);
-  const [stat] = stats;
-  const hasFile = stat !== void 0 && stat.isFile();
-  return { key, hasFile, reusableForPrompt: entry.engine === "codex" && hasFile && stat.ino !== 0n };
+  return { key, hasFile, reusableForPrompt };
 }
 export {
   createImportReader,

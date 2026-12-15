@@ -1,5 +1,6 @@
 import { sameCwd } from './sidebar-history.mts'
 import type { createNavigation } from './navigation.mts'
+import type { DraftContents } from './composer-draft.mts'
 
 type Navigation = ReturnType<typeof createNavigation>
 type Composer = ReturnType<Navigation['draftFor']>
@@ -9,12 +10,17 @@ type Services<S> = { get<K extends keyof S>(key: K): S[K] }
 type Sessions = { byId: Readonly<Record<string, { blank?: boolean } | undefined>> }
 type Current = { key: string } | undefined
 type Scope = object | string
-type NativeInput = { state: Snapshot<{ draft: string }>; setDraft(text: string): void }
+type NativeInput = {
+  state: Snapshot<{ draft: string; draftRev?: number; phase?: string; attachmentIds?: readonly string[] }>
+  setDraft(text: string): void
+  readFiles?(): { files: File[]; clear(): void } | undefined
+  addFiles?(files: readonly File[]): boolean
+}
 type DraftAccess<Input> = {
   sessions: { scope(id: string): Scope | undefined; list?: Snapshot<Sessions> } | undefined
   conversation: { input: { for(scope: Scope): Input | undefined } } | undefined
 }
-type ReadInput = Pick<NativeInput, 'state'> & Partial<Pick<NativeInput, 'setDraft'>>
+type ReadInput = Omit<NativeInput, 'setDraft'> & Partial<Pick<NativeInput, 'setDraft'>>
 type DirectSource = Services<DraftAccess<ReadInput> & {
   uiSession: { adapter: { current: Snapshot<Current> } } | undefined
 }>
@@ -58,6 +64,26 @@ type HandoffHost = Services<{
   } } | undefined
 }>
 
+function readNativeDraft(input: ReadInput | undefined) {
+  if (!input) return
+  const {draft:text, draftRev, attachmentIds, phase} = input.state.getSnapshot()
+  if (phase && phase !== 'plain' && phase !== 'claimed') return
+  const files = attachmentIds?.length ? input.readFiles?.() : undefined
+  if (attachmentIds?.length && files?.files.length !== attachmentIds.length) return
+  const attachments = files?.files.map((file,id)=>({id,file})) ?? []
+  return {
+    text, command:null, attachments,
+    clear() {
+      if (!input.setDraft) return
+      const current = input.state.getSnapshot()
+      if (current.draft !== text || current.draftRev !== draftRev || current.phase !== phase || current.attachmentIds?.some((id,i)=>attachmentIds?.[i] !== id) ||
+          current.attachmentIds?.length !== attachmentIds?.length) return
+      files?.clear()
+      if (text) input.setDraft('')
+    },
+  }
+}
+
 export function startDirectFromNative(ctx: DirectSource, navigation: Navigation, engine: string, cwd?: string,
   { groupDraft, sessionId }: { groupDraft?: GroupDraft; sessionId?: string } = {}) {
   const activeId = ctx.get('uiSession')?.adapter.current.getSnapshot()?.key
@@ -68,20 +94,13 @@ export function startDirectFromNative(ctx: DirectSource, navigation: Navigation,
   const leavingGroup = activeId !== undefined && groupDraft?.getSnapshot()?.sessionId === activeId && !group
   const scope = activeId === undefined || leavingGroup ? undefined : sessions?.scope(activeId)
   const nativeInput = scope ? ctx.get('conversation')?.input.for(scope) : undefined
-  const text = nativeInput?.state.getSnapshot().draft
+  const draft = readNativeDraft(nativeInput)
 
   groupDraft?.cancel()
   cwd = group?.cwd ?? cwd
   if (cwd) navigation.rememberCwd(cwd)
   navigation.start(engine, cwd, group?.id)
-  if (!text) return true
-
-  const composer = navigation.draftFor(navigation.getSnapshot(), engine)
-  const target = composer.getSnapshot()
-  if (!target.sending && !target.text && !target.command && !target.attachments.length) {
-    composer.setText(text)
-    nativeInput?.setDraft?.('')
-  }
+  if (draft && navigation.draftFor(navigation.getSnapshot(), engine).acceptDraft(draft)) draft.clear()
   return true
 }
 
@@ -198,55 +217,67 @@ export function createNativeGroupDraft<Id extends string>(ctx: GroupHost<Id>, { 
   }
 }
 
-function transferNativeDraft(ctx: Services<DraftAccess<NativeInput>>, sessionId: string | undefined, draft?: string) {
-  if (!sessionId || !draft) return false
+function nativePrompt({command,text}: DraftContents) {
+  return command ? `/${command}${text ? ' ' + text : ''}` : text
+}
+
+function transferNativeDraft(ctx: Services<DraftAccess<ReadInput>>, sessionId: string, draft: DraftContents) {
+  const prompt = nativePrompt(draft)
+  if (!prompt && !draft.attachments.length) return false
   const scope = ctx.get('sessions')?.scope(sessionId)
-  const nativeInput = scope && ctx.get('conversation')?.input.for(scope)
-  if (!nativeInput || nativeInput.state.getSnapshot().draft) return false
-  nativeInput.setDraft(draft)
+  const nativeInput = scope ? ctx.get('conversation')?.input.for(scope) : undefined
+  if (!nativeInput?.setDraft) return false
+  const current = nativeInput.state.getSnapshot()
+  if (current.draft || current.attachmentIds?.length || (current.phase && current.phase !== 'plain')) return false
+  if (draft.attachments.length && !nativeInput.addFiles?.(draft.attachments.map(item=>item.file))) return false
+  if (prompt) nativeInput.setDraft(prompt)
   return true
 }
 
 export async function startNativeFromDirect<Id extends string>(ctx: WorkspaceHost<Id> & Services<DraftAccess<NativeInput>>,
-  workspaceId: string | undefined, cwd: string | undefined, draft: string | undefined, clearPending: Prepare,
+  workspaceId: string | undefined, cwd: string | undefined, composer: Composer | undefined, clearPending: Prepare,
   { groupDraft, group, canOpen }: NativeOptions = {}) {
-  if (group) {
-    let transferred = false
-    await groupDraft.start(group, { canOpen, afterOpen: id => { transferred = transferNativeDraft(ctx, id, draft) } })
-    return transferred
+  const draft = composer?.getSnapshot()
+  const unchanged = () => !draft?.sending && composer?.getSnapshot() === draft && canOpen?.() !== false
+  let transferred = false
+  const afterOpen = (id: string) => {
+    if (!composer || !draft || !unchanged()) return
+    transferred = transferNativeDraft(ctx,id,draft)
+    if (transferred) composer.clearTransferred(draft)
   }
-  groupDraft?.cancel()
-  const sessionId = await openNativeBlankSession(ctx, workspaceId, cwd, undefined, { prepare: clearPending, canOpen })
-  return transferNativeDraft(ctx, sessionId, draft)
+  if (group) {
+    await groupDraft.start(group, { canOpen:unchanged, afterOpen })
+  } else {
+    groupDraft?.cancel()
+    await openNativeBlankSession(ctx, workspaceId, cwd, undefined, { prepare:clearPending, canOpen:unchanged, afterOpen })
+  }
+  return transferred
 }
 
 export function openHandoffWithDraft(ctx: HandoffHost, navigation: Navigation, source: { sourceEngine: string; sourceSessionId: string },
   targetEngine: string, targetId: string, openTarget?: (id: string) => void) {
-  let text: string | undefined
-  let command: string | null | undefined
-  let attachments: ReturnType<Composer['getSnapshot']>['attachments'] | undefined
+  let draft: DraftContents | undefined
   if (source.sourceEngine === 'native') {
     const scope = ctx.get('sessions')?.scope(source.sourceSessionId)
-    if (scope) text = ctx.get('conversation')?.input.for(scope).state.getSnapshot().draft
+    if (scope) draft = readNativeDraft(ctx.get('conversation')?.input.for(scope))
   } else {
-    const draft = navigation.draftFor({ id: source.sourceSessionId }).getSnapshot()
-    if (!draft.sending) ({ text, command, attachments } = draft)
+    const current = navigation.draftFor({ id: source.sourceSessionId }).getSnapshot()
+    if (!current.sending) draft = current
   }
   if (targetEngine === 'native') {
     openTarget?.(targetId)
-    const prompt = command ? `/${command}${text ? ' ' + text : ''}` : text
+    if (!draft) return
+    if (draft.attachments.length) {
+      transferNativeDraft(ctx,targetId,draft)
+      return
+    }
+    const prompt = nativePrompt(draft)
     if (prompt) {
       const binding = ctx.get('sessions')?.binding(targetId)
       if (binding) ctx.get('conversation')?.input.requestDraftInitialization(binding, { prompt, whenDraftExists: 'keep' })
     }
     return
   }
-  const destination = navigation.draftFor({ id: targetId })
-  const existing = destination.getSnapshot()
-  if (!existing.sending && !existing.text && !existing.command && !existing.attachments.length) {
-    if (text) destination.setText(text)
-    if (command) destination.setCommand(command)
-    if (attachments?.length) destination.setAttachments(attachments)
-  }
+  if (draft) navigation.draftFor({ id: targetId }).acceptDraft(draft)
   openTarget?.(targetId)
 }

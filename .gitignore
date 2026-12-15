@@ -3,5 +3,7 @@ node_modules/
 *.log
 npm-debug.log*
 coverage/
+dist/
+/dsh-direct-chat-*.tgz
 .env
 .env.*

@@ -53,17 +53,18 @@ type AdapterContext = Pick<ControlOptions, 'approvals' | 'elicitations'> & {
 }
 type ClaudeTurn = CliTurn & ClaudeStreamTurn & { seenRetries?: Set<string>; interrupted?: boolean }
 
-type ClaudeLaunch = Pick<Parameters<typeof prepareClaudeLaunch>[0], 'resumeId' | 'claudeFork' | 'signal'> &
+type ClaudeLaunch = Pick<Parameters<typeof prepareClaudeLaunch>[0], 'resumeId' | 'claudeFork' | 'signal' | 'chatTool'> &
   Pick<AdapterContext, 'cwd' | 'claudeModel' | 'claudeDsh'> & {
     env?: NodeJS.ProcessEnv; emit(...event: Parameters<AdapterContext['emit']> | Parameters<CliPromptEmit>): void
   }
 
-export async function startClaude({ cwd, env: customEnv, claudeModel, claudeDsh, resumeId, claudeFork, emit, signal }: ClaudeLaunch) {
-  const { args, env, claudeId } = prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, signal })
+export async function startClaude({ cwd, env: customEnv, claudeModel, claudeDsh, resumeId, claudeFork, emit, signal, chatTool }: ClaudeLaunch) {
+  const { args, env, claudeId } = prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, signal, chatTool })
   return startDriverSession(emit, signal,
     (message, failure) => connect('claude', args, { cwd, env }, message, failure),
     (wire, events) => claudeAdapter(wire, { ...events, emit, id: claudeId, cwd, env, claudeModel, claudeDsh }),
-    driver => ({ context: () => driver.context(), mcpStatus: driver.mcpStatus, accountUsage: driver.accountUsage }))
+    driver => ({ context: () => driver.context(), mcpStatus: driver.mcpStatus, accountUsage: driver.accountUsage,
+      sideQuestion: driver.sideQuestion }))
 }
 type Command = { name?: unknown; description?: string | null; argumentHint?: string }
 type Commands = (Command | null | undefined)[]
@@ -212,6 +213,13 @@ export function claudeAdapter(wire: Wire, { id, cwd, env, claudeModel, claudeDsh
   return {
     onMessage,
     context: usage.context,
+    async sideQuestion(question: string, signal: AbortSignal) {
+      signal.throwIfAborted()
+      const result = await wire.request('side_question', { question }, 125_000, signal) as { response?: string }
+      signal.throwIfAborted()
+      if (typeof result?.response !== 'string' || !result.response.trim()) throw new Error('Claude returned no side answer')
+      return result.response
+    },
     options,
     accountUsage: async () => claudeAccountUsage(await wire.request('get_usage', { skip_behaviors: true }, 8_000)),
     mcpStatus() {

@@ -26,12 +26,17 @@
 22. **Measure previews separately from live engines**: Small text slices can pin full tool results. Check retained heap and external strings, temporary allocations and streaming cost separately. Exercise disconnect during cold import and reconnect during inspection. Cancel viewer-only probes after the last subscriber leaves, never the conversation writer.
 23. **Keep browsing cold and native continuations live**: An indexed transcript subscription must not start a writer, CLI inspection or live quota probe. Allow a declared replay for missing history. Protect queued, waiting and running work from idle cleanup and native sync. Accept a verified native wake on its original adapter without sending another prompt. Test disconnect, completion near expiry, overlapping commits, binding changes and configuration failures. A control response must not clear an active turn or publish an unconfirmed selection.
 
+24. **Keep sign-in terminals private**: Use the engine's declared login mode. Never parse login-terminal output for links or codes, log I/O, reconnect, or reuse the shared shell's scrollback. Cancel the one-client PTY on disconnect or unload. Test with a fake CLI and isolated HOME, never real credentials.
+25. **Separate mention, read and send**: Append CLI candidates without intercepting DSH's native snapshot references. Show Agent, group, cross-workspace path and age in both pickers; insert only the Agent label and exact ID. Only current owner markers (up to three distinct IDs) scope `read_session`. Status must not load history. Return bounded, untrusted plain text; never expand tools, thoughts, attachments, queues or relays. Reading never grants delivery. Require explicit destination ID for multiple markers and fresh approval after consultation or with multiple markers.
+26. **Keep side questions independent**: Advertise `/btw` only for adapters with an independent operation. Never fall back to a prompt, steering, queueing or a durable fork. Test cancellation and a concurrent main turn, including the next turn's context.
+27. **Respect workspace removal**: DSH owns workspace registration. Discover unambiguous project roots only on owner sidebar refresh, never on history reads. Remember registrations across restarts; do not recreate removed workspaces or virtual folders. Preserve explicit groups and native resume paths in the single Ungrouped list.
+
 ## TypeScript Policy
 
 - The full migration passed its acceptance checks on 2026-12-12. Keep all handwritten plugin code, engine adapters, UI, tests, and build scripts in strict TypeScript. Use `.mts` for Node ESM and `.ts`/`.tsx` for UI. Do not silence errors with blanket `any` or `@ts-ignore`. Preserve published JS entry points and package exports; do not modify the DSH host.
 - **Freeze new features if migration regresses.** Restore the checks below before adding features. Completion of the migration does not approve backlog items such as changing an existing session's named configuration.
 - Report design problems or suspected bugs when discovered, not just at final handoff. Give the trigger, evidence (observed vs. inferred), user impact, and a recommendation: fix now, defer, or keep intentionally. Track unresolved findings in `docs/project-review.zh-CN.md`. Agree on changes to behavior, data handling, or public contracts before implementing them; continue independent work while a decision is pending.
-- During the current stabilization cycle, fix existing behavior and performance first. Keep new features in the next minor or major release backlog in `docs/project-review.zh-CN.md`; a review finding is not feature approval.
+- This major release includes approved inline session mentions, scoped status/context reads and single-target sends, collapsed DSH providers, a single folder creation action for conversations, and capability-gated `/btw`. Keep other new features in `docs/project-review.zh-CN.md`; a review finding is not feature approval.
 - Preserve public contracts, not obsolete private helpers. When all callers are owned by this repo, migrate them (including smoke tests) and delete the old entry rather than adding a compatibility wrapper.
 - Do not maintain compatibility with unreleased intermediate builds. Update both ends of an internal protocol together. Treat frontend/backend version skew as a deployment issue, not a business logic fallback. Migrate persisted data directly to the target format when necessary, with the recovery and verification safeguards above.
 - Keep plugin entry points focused on wiring. Put shared decisions in ordinary functions, engine-specific I/O in adapters, and presentation in the UI. For message delivery, busy-target and retry rules are shared; locating the original message and confirming delivery belong to the adapter. A draft is not a delivery receipt.
@@ -39,6 +44,8 @@
 - Keep `scripts/legacy-js.txt` empty. `npm run check` checks the inventory, generated server ESM and strict Node, browser smoke and UI TypeScript projects. Rebuild `ui/client.js` separately; generated host patch strings need browser smoke coverage.
 
 ## Commands
+
+For every plugin release (including previews), keep the plugin version independent of the host. Pin `engines.dsh` to the exact tested DSH build, align DSH dev dependencies and the lockfile, and append a row to [the compatibility matrix](docs/compatibility.zh-CN.md). Verify the packed archive on that host. Do not infer support for adjacent RCs or untested platforms.
 
 ```bash
 # Required after ANY change under ui/ (commit rebuilt ui/client.js together)
@@ -68,6 +75,7 @@ node test/smoke/background-commands.mts codex --agent
 # In the isolated loopback environment, upgrade a disposable session from the trusted pre-SQLite revision
 node test/smoke/release-upgrade.mts 611f8af
 node test/smoke/session-config-browser.mts --release --sidebar-terminal
+node test/smoke/session-config-browser.mts --release --login-terminal
 # Linux: two viewers of one PTY, 48 MiB of paced output, RSS and browser heap samples, takeover and close. Add --terminal-rounds=30 for 240 MiB.
 node test/smoke/session-config-browser.mts --release --terminal-load
 node test/smoke/session-config-browser.mts --turn-footer
@@ -82,6 +90,8 @@ node --expose-gc test/smoke/session-preview-benchmark.mts
 # Optional skin comparison: run --turn-footer and --native-message-handoff with
 # EVA_THEME_DIR pointing to the theme package only and THEME_SCREENSHOT_DIR to a temporary directory.
 # Compare the actual images for covered messages; clickable inputs alone do not prove readability.
+# Agent switcher only: optionally set AGENT_THEME_DIR to the EVA, Endfield, Cyberpunk 2077 or Claude Style package directory.
+node test/smoke/session-config-browser.mts --release --agent-menu
 ```
 
 For an offline full run on Linux with util-linux, run this as a regular user. The suite needs loopback sockets and ordinary filesystem permissions for its fault-injection tests. Configure loopback first, then drop capabilities before starting npm:

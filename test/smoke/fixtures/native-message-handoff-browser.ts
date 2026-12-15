@@ -5,9 +5,10 @@ import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { zstdDecompressSync } from 'node:zlib'
 import type { BrowserContext, Locator, Request, Response } from 'playwright'
+import { checkAgentSwitch } from './agent-switch-browser.mts'
 import {
   cliReply, holdPrompt, holdReply, nativeDeliveryReply, nativeReply, nativeSeed, startNativeHandoffProvider, userTexts,
-  type ModelMessage,
+  sendPrompt, toolReply, type ModelMessage,
 } from './native-handoff-provider.ts'
 
 export { startNativeHandoffProvider }
@@ -105,6 +106,7 @@ export async function checkNativeMessageHandoff({ context, address, home, dsh, r
     const nativeCwd = join(home, 'native-handoff-host')
     const cliCwd = join(home, 'native-handoff-cli')
     await Promise.all([mkdir(nativeCwd), mkdir(cliCwd)])
+    await mkdir(join(nativeCwd,'briefs'))
     const { workspace } = await rpc<{ workspace: { workspaceId: string } }>('workspace/create', { request: { path: nativeCwd } })
     assert.ok(workspace.workspaceId, 'Expected the host to register the native fixture workspace')
     const { sessionId: nativeId } = await rpc<{ sessionId: string }>('session/create', { request: { workspaceId: workspace.workspaceId } })
@@ -135,6 +137,7 @@ export async function checkNativeMessageHandoff({ context, address, home, dsh, r
     await nativeRow.click()
     await nativeRow.and(page.locator('[aria-selected="true"]')).waitFor()
     await page.getByText(nativeReply, { exact: true }).waitFor()
+    await checkAgentSwitch(page,'host')
     if (process.env.THEME_SCREENSHOT_DIR) {
       const skin = process.env.EVA_THEME_DIR ? 'eva' : 'native'
       if (skin === 'eva') await page.locator('html[data-eva-magi] .eva-corner-stack').waitFor({ state: 'attached' })
@@ -142,6 +145,12 @@ export async function checkNativeMessageHandoff({ context, address, home, dsh, r
         await page.setViewportSize({ width, height: 800 })
         await page.getByText(nativeReply, { exact: true }).waitFor()
         await page.screenshot({ animations: 'disabled', path: join(process.env.THEME_SCREENSHOT_DIR, `host-${skin}-${width}.png`) })
+        await page.emulateMedia({ colorScheme: 'dark' })
+        await page.waitForFunction(() => document.body.hasAttribute('data-ds-dark-theme'))
+        await page.screenshot({ animations: 'disabled', path: join(process.env.THEME_SCREENSHOT_DIR, `host-${skin}-${width}-dark.png`) })
+        await checkAgentSwitch(page,`host-${skin}-${width}-dark`)
+        await page.emulateMedia({ colorScheme: null })
+        await page.waitForFunction(() => !document.body.hasAttribute('data-ds-dark-theme'))
       }
     }
     const sendLabel = /^发送到会话[.…]*$/
@@ -162,6 +171,16 @@ export async function checkNativeMessageHandoff({ context, address, home, dsh, r
     const nativeAction = button(page.locator('[data-turn-tail] [data-clock="end"]'), sendLabel)
     await nativeAction.click()
     await choose(cliId, basename(cliCwd), nativeReply)
+    const scope = dialog.getByRole('combobox',{name:'发送范围'})
+    await scope.selectOption('agent')
+    const drafted = page.waitForResponse(response=>response.url().endsWith('/handoff/message/draft'))
+    await button(dialog,'预览整理结果').click()
+    assert.equal((await drafted).status(),200)
+    await page.waitForFunction(()=>document.querySelector<HTMLTextAreaElement>('.dchat-manual-preview textarea')?.value==='Native fixture response.')
+    const sourcePrompt = userTexts(nativeProvider.inputs.at(-1)!).join('\n')
+    assert.ok(sourcePrompt.includes(nativeReply) && sourcePrompt.includes(nativeSeed))
+    assert.ok(!sourcePrompt.includes(nativeDraft) && !sourcePrompt.includes(cliSeed))
+    await scope.selectOption('final')
     const outboundResponse = await submit()
     const outbound = await accepted(outboundResponse, cliId, 'claude')
     const nativeMessage = { seq: original.seq, messageId: original.data?.message?.id }
@@ -250,6 +269,60 @@ export async function checkNativeMessageHandoff({ context, address, home, dsh, r
     await page.locator('.dchat-manual-message-meta').getByTitle(origin.title, { exact: true }).waitFor()
     await page.getByText(nativeDeliveryReply, { exact: true }).waitFor()
     console.log('Claude CLI -> existing native: busy rejected without queueing; retry receipt, transcript, and fixture model request confirmed.')
+    await nativeComposer.fill(`${sendPrompt} `)
+    await nativeComposer.press('End')
+    await page.keyboard.insertText('@')
+    const recipient = page.getByRole('option').filter({hasText:'Claude Code ·'}).filter({hasText:`/${basename(cliCwd)} ·`})
+    await page.getByRole('option').filter({hasText:'briefs'}).waitFor({timeout:5000})
+    await recipient.waitFor({timeout:5000})
+    const options = await page.getByRole('option').allTextContents()
+    assert.ok(options.findIndex(item=>item.includes('briefs')) < options.findIndex(item=>item.includes('Claude Code ·')))
+    await page.keyboard.insertText('会话')
+    await page.getByRole('option').filter({hasText:'briefs'}).waitFor({state:'hidden'})
+    await recipient.hover()
+    assert.equal(await recipient.evaluate(node=>getComputedStyle(node,'::after').content),'"Tab"')
+    await page.setViewportSize({width:390,height:800})
+    assert.equal(await recipient.evaluate(node=>{
+      const [_,title,details]=node.children
+      return details.getBoundingClientRect().top>=title.getBoundingClientRect().bottom && details.scrollWidth<=details.clientWidth
+    }), true, 'Narrow native session details must fit below the title')
+    if (process.env.HANDOFF_SCREENSHOT_DIR) await page.screenshot({animations:'disabled',path:join(process.env.HANDOFF_SCREENSHOT_DIR,'native-recipient.png')})
+    await page.setViewportSize({width:1280,height:800})
+    await recipient.hover()
+    await nativeComposer.press('Tab')
+    assert.equal(await page.getByRole('dialog').count(),0)
+    const addressed=(await nativeComposer.innerText()).trim()
+    assert.ok(addressed.startsWith(`${sendPrompt} @会话「`) && addressed.endsWith(`」[${cliId}]`))
+    assert.ok(!addressed.includes(cliSeed))
+    await nativeComposer.press('Enter')
+    const approval=page.locator('[data-chat-send="request"]')
+    await approval.waitFor()
+    assert.equal(await approval.locator('[data-chat-send-remember]').count(),0)
+    assert.equal(await approval.locator('[data-chat-send-draft]').inputValue(),'Plan draft')
+    await approval.locator(`[data-chat-send-target][value="${cliId}"]`).check()
+    const reviewed='NATIVE_SEND_EDITED'
+    await approval.locator('[data-chat-send-draft]').fill(reviewed)
+    if (process.env.HANDOFF_SCREENSHOT_DIR) {
+      for (const width of [390,1280]) {
+        await page.setViewportSize({width,height:800})
+        await approval.waitFor()
+        await page.screenshot({animations:'disabled',path:join(process.env.HANDOFF_SCREENSHOT_DIR,`native-send-${width}.png`)})
+      }
+    }
+    await approval.locator('[data-chat-send-action="send"]').click()
+    await approval.waitFor({state:'hidden'})
+    await nativeTurn(toolReply)
+    const after = await cliState()
+    assert.equal(after.messages.filter(m=>m.role==='user' && m.text===reviewed).length,1)
+    assert.ok(!after.messages.some(m=>m.text==='Plan draft'))
+    const sent=after.manualHandoffs?.at(-1)
+    const event=(await nativeLog()).find(row=>row.type==='user/message' && messageText(row.data)===addressed)
+    assert.ok(event)
+    assert.equal(sent?.source.id,nativeId)
+    assert.deepEqual(sent?.nativeMessage,{seq:event?.seq,messageId:event?.data?.id})
+    const finalInput=JSON.stringify(nativeProvider.inputs.at(-1))
+    assert.ok(finalInput.includes(cliSeed) && !finalInput.includes(cliCwd) && !finalInput.includes(cliDraft))
+    console.log('Native send_to_session -> existing CLI: owner approval, edited text, original event and model receipt confirmed.')
   } finally {
     nativeProvider.release()
     await page.close()

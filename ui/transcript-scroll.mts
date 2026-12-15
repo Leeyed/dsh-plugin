@@ -159,6 +159,56 @@ export function isAtTranscriptFloor(node: Viewport) {
   return Math.abs(transcriptFloor(node) - node.scrollTop) < 1
 }
 
+// Keep the last movement, not a page or anchor that can go stale during momentum.
+export function createTranscriptTouch(onIdle: (previousTop: number | null) => void) {
+  let held = false
+  let previousTop: number | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  function clearTimer() {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+  }
+
+  function cancel() {
+    clearTimer()
+    held = false
+    previousTop = null
+  }
+
+  function settle() {
+    if (held || timer === null) return
+    const last = previousTop
+    cancel()
+    onIdle(last)
+  }
+
+  function waitForIdle() {
+    clearTimer()
+    timer = setTimeout(settle, 120)
+  }
+
+  return {
+    get active() { return held || timer !== null },
+    start() {
+      clearTimer()
+      held = true
+    },
+    move(top: number) {
+      if (!held && timer === null) return
+      previousTop = top
+      if (!held) waitForIdle()
+    },
+    end(remaining: number) {
+      if (!held || remaining) return
+      held = false
+      waitForIdle()
+    },
+    settle,
+    cancel,
+  }
+}
+
 export function createTranscriptFollow(onChange:(next:boolean)=>void, onSample?: (next:boolean)=>void) {
   let following = true
   let sampleTimer:ReturnType<typeof setTimeout> | null = null

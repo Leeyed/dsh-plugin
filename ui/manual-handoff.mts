@@ -1,7 +1,5 @@
+import { messageTextIssue } from '../shared/message-text.mjs'
 import { configGroups } from './composer-state.mts'
-
-const cliCommand = /^\s*\/[\w:-]+(?:\s|$)/u
-const nativeAttachmentPaths = /^(?:Attached files \(local paths\):\n)/m
 
 type Message = { role: unknown; text: unknown }
 type TargetCandidate = {
@@ -24,6 +22,7 @@ type HandoffInput = {
   nativeMessage?: { seq: number; messageId: string }
   role: 'user' | 'assistant'
   text: string
+  composedText?: string
   requestId: string
   scope?: 'turnText'
   target: HandoffDestination
@@ -48,13 +47,8 @@ function responseFields(value: unknown): Record<string, unknown> {
 }
 
 export function manualMessageIssue<T extends Message>(message: T | null | undefined) {
-  if (!message || (message.role !== 'user' && message.role !== 'assistant') || typeof message.text !== 'string' || !message.text.trim()) {
-    return 'empty'
-  }
-  if (message.text.trimStart().startsWith('<conversation_handoff>')) return 'envelope'
-  if (nativeAttachmentPaths.test(message.text)) return 'attachments'
-  if (cliCommand.test(message.text)) return 'command'
-  return ''
+  if (!message || (message.role !== 'user' && message.role !== 'assistant')) return 'empty'
+  return messageTextIssue(message.text)
 }
 
 export function manualMessageText<T extends Message>(message: T | null | undefined) {
@@ -66,6 +60,10 @@ export function isNativeDshSession(row: Pick<TargetCandidate, 'engine' | 'native
 }
 
 export function manualHandoffTargets<Row extends TargetCandidate>(rows: readonly (Row | null | undefined)[] | null | undefined, sourceKey?: string) {
+  return sessionMentionTargets(rows, sourceKey).filter(row => !row.readOnly)
+}
+
+export function sessionMentionTargets<Row extends TargetCandidate>(rows: readonly (Row | null | undefined)[] | null | undefined, sourceKey?: string) {
   if (!Array.isArray(rows)) return []
   const candidates: readonly (Row | null | undefined)[] = rows
   return candidates.filter((row): row is Row & TargetIdentity =>
@@ -73,7 +71,7 @@ export function manualHandoffTargets<Row extends TargetCandidate>(rows: readonly
     row.id !== sourceKey &&
     typeof row.engine === 'string' && row.engine !== '' &&
     typeof row.cwd === 'string' &&
-    !row.archived && !row.blank && !row.isChild && !row.parentId && !row.readOnly &&
+    !row.archived && !row.blank && !row.isChild && !row.parentId &&
     (!isNativeDshSession(row) || (row.native === true && row.engine === 'native' &&
       typeof row.nativeSessionId === 'string' && row.nativeSessionId !== '' && row.id === `native:${row.nativeSessionId}` &&
       !sourceKey?.startsWith('native:'))))
@@ -96,6 +94,7 @@ export function manualHandoffPayload({
   nativeMessage,
   role,
   text,
+  composedText,
   target,
   requestId,
   scope,
@@ -104,13 +103,25 @@ export function manualHandoffPayload({
     sourceSessionId,
     ...(nativeMessage ? { nativeMessage } : { messageIndex }),
     role,
-    text,
+    text: composedText ?? text,
+    ...(composedText !== undefined && {sourceText:text}),
     ...(target.newSession ? { newSession: target.newSession } : { targetSessionId: target.nativeSessionId ?? target.id }),
     targetEngine: target.engine,
     targetCwd: target.cwd,
     requestId,
     ...(!nativeMessage && scope === 'turnText' ? {scope} : {}),
   }
+}
+
+export async function draftManualMessage(
+  {sourceSessionId, nativeMessage, messageIndex, role, text}: Omit<HandoffInput,'requestId'|'target'>,
+  instructions: string, signal: AbortSignal,
+) {
+  const data = await postManualHandoff('/api/direct-chat/handoff/message/draft', {
+    sourceSessionId, ...(nativeMessage ? {nativeMessage} : {messageIndex}), role, text, instructions,
+  },signal)
+  if (!isRecord(data) || typeof data.text !== 'string' || !data.text.trim()) throw new Error('Invalid message draft')
+  return data.text
 }
 
 export function manualHandoffOptionsRequest(requestId: string, target: OptionsTarget) {

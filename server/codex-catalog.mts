@@ -132,14 +132,16 @@ type ModelEntry = {
   defaultReasoningEffort?: string | null; inputModalities?: unknown; isDefault?: unknown
 }
 
-export async function readCodexModels(wire: Wire, modelProvider?: string | null, timeout?: number): Promise<CodexModelCatalog> {
+export async function readCodexModels(wire: Wire, modelProvider?: string | null,
+  { timeout, signal, requireComplete = false }: { timeout?: number; signal?: AbortSignal; requireComplete?: boolean } = {}): Promise<CodexModelCatalog> {
   const catalog: CodexModelCatalog = new Map()
   const seen = new Set<string | null | undefined>()
   let cursor: string | null | undefined
   do {
-    const page = await wire.request('model/list', { modelProvider, cursor }, timeout) as Page<ModelEntry> | undefined
+    const page = await wire.request('model/list', { modelProvider, cursor }, timeout, signal) as Page<ModelEntry> | undefined
+    if (requireComplete && !Array.isArray(page?.data)) throw new Error('Incomplete Codex model list')
     for (const entry of page?.data ?? []) {
-      if (typeof entry.model !== 'string' || entry.hidden) continue
+      if (typeof entry.model !== 'string' || !entry.model.trim() || entry.hidden) continue
       catalog.set(entry.model, {
         choice: { value: entry.model, name: entry.displayName ?? entry.model, description: entry.description },
         efforts: (entry.supportedReasoningEfforts ?? []).map(option => effortChoice(option.reasoningEffort, option.description)),
@@ -149,10 +151,29 @@ export async function readCodexModels(wire: Wire, modelProvider?: string | null,
       })
     }
     cursor = page?.nextCursor
-    if (seen.has(cursor)) break
+    if (seen.has(cursor)) {
+      if (requireComplete) throw new Error('Incomplete Codex model list')
+      break
+    }
     seen.add(cursor)
   } while (cursor)
+  if (requireComplete && !catalog.size) throw new Error('Empty Codex model list')
   return catalog
+}
+
+export function refreshCodexModels(wire: Wire, provider?: string | null, signal?: AbortSignal) {
+  // An optional timeout rejects this request without closing a running app-server.
+  return readCodexModels(wire, provider, { timeout: 5_000, signal, requireComplete: true })
+}
+
+export async function inspectCodexModels({ remoteId, cwd, env, extraArgs, signal, modelProvider }: LaunchOptions & {
+  remoteId: string; modelProvider?: string
+}) {
+  return withCodexServer({ cwd, env, extraArgs, signal }, async wire => {
+    const provider = modelProvider ?? (await readThread(wire, remoteId)).modelProvider
+    const catalog = await refreshCodexModels(wire, provider, signal)
+    return [...catalog.values()].map(entry => entry.choice)
+  })
 }
 
 export function defaultCodexModel(catalog: ReadonlyMap<string, CodexModel>): string | undefined {
@@ -181,12 +202,12 @@ export function codexOptions(catalog: ReadonlyMap<string, CodexModel>, model: st
   if (!model) return []
   const native = catalog.get(model)
   const dshEffort = codexDsh?.effort
+  const selectedEffort = codexDsh ? dshEffort?.currentValue : effort
   const efforts = codexDsh ? dshEffort?.options ?? [] : native?.efforts ?? []
   const models = codexDsh ? codexDsh.models.map(({ id, name, routeMode }) => ({ value: id, name, ...(routeMode ? { routeMode } : {}) })) : [...catalog.values()].map(entry => entry.choice)
   const choices = codexModes.includes(mode) ? codexModes : [mode, ...codexModes]
   return [select(MODELS, 'Model', 'model', model, models),
-    // The live driver and saved-thread inspector select a native effort before publishing its choices.
-    ...efforts.length ? [select(EFFORT, 'Reasoning effort', 'thought_level', codexDsh ? dshEffort!.currentValue : effort!, efforts)] : [],
+    ...efforts.length && selectedEffort ? [select(EFFORT, 'Reasoning effort', 'thought_level', selectedEffort, efforts)] : [],
     select(MODE, 'Permission', 'mode', mode.value, choices.map(({ value, name, description }) => ({ value, name, description }))),
   ]
 }
@@ -206,14 +227,19 @@ type InspectOptions = LaunchOptions & {
   remoteId: string; model?: string | null; effort?: string | null; savedOptions?: readonly (SavedOption | null)[]
 }
 
+async function readThread(wire: Wire, remoteId: string) {
+  const { thread } = await wire.request('thread/read', { threadId: remoteId, includeTurns: false }, 4_000) as {
+    thread?: { id?: string; modelProvider?: string | null; cwd?: string | null } | null
+  }
+  if (thread?.id !== remoteId) throw new Error('Codex returned an invalid conversation')
+  return thread
+}
+
 export async function inspectCodexThread({ remoteId, cwd, model: persistedModel, effort: persistedEffort, savedOptions, signal, env, extraArgs }: InspectOptions) {
   return withCodexServer({ cwd, signal, env, extraArgs }, async wire => {
-    const { thread } = await wire.request('thread/read', { threadId: remoteId, includeTurns: false }, 4_000) as {
-      thread?: { id?: string; modelProvider?: string | null; cwd?: string | null } | null
-    }
-    if (thread?.id !== remoteId) throw new Error('Codex returned an invalid conversation')
+    const thread = await readThread(wire, remoteId)
     const [catalog, skills, goals] = await Promise.all([
-      readCodexModels(wire, thread.modelProvider, 2_500).catch((): CodexModelCatalog => new Map()),
+      readCodexModels(wire, thread.modelProvider, { timeout: 2_500 }).catch((): CodexModelCatalog => new Map()),
       readCodexSkills(wire, thread.cwd ?? cwd),
       // This app server does not load the thread. It resolves feature settings from its workspace config.
       readCodexGoals(wire),

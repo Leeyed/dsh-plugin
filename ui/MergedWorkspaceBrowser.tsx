@@ -10,7 +10,7 @@ import { WorkspaceBrowser } from '@deepseek-ai/dsh-client-ui-workspace/src/clien
 import RowsCss from '@deepseek-ai/dsh-client-ui-workspace/src/client/rows/Rows.module.css'
 import { connectSidebarChildren, nativeDirectorySlot, sidebarActionsSlot, sidebarDirectorySlot, type DirectorySlots } from './sidebar-directory-flow.mts'
 import { SidebarRefresh, useSidebarProjection, type SidebarServices } from './SidebarProjection.tsx'
-import { sidebarNativeGroupTarget } from './sidebar-history.mts'
+import { normalizeCwdKey, sidebarNativeGroupTarget } from './sidebar-history.mts'
 import { SessionGroupAction } from './SidebarSessionGroups.tsx'
 import type { Translate } from './SidebarActions.tsx'
 import type { createNativeGroupDraft } from './native-draft.mts'
@@ -84,10 +84,11 @@ function isRowOwner(owner: object): owner is SessionRowOwnerProps {
 }
 
 function MergedWorkspaceBrowser({
-  history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, startGroupSession, nativeGroupDraftSource,
+  history, statusStore, nativeFailures, navigation, openDirect, startNative, startGroupSession, nativeGroupDraftSource,
   requestHandoff, panelId, engineSource, archiveRequest, registerWorkspace, directT, renderSlot, __renders, ...browser
 }: Props) {
   const workspaces = browser.useWorkspaces(state => state)
+  const registeredCwds = useMemo(()=>new Set(workspaces.items.map(item=>normalizeCwdKey(item.path))),[workspaces.items])
   const nativeSessions = browser.useSessions(state => state.byId)
   const nativeGroupDraft = useSyncExternalStore(nativeGroupDraftSource.subscribe, nativeGroupDraftSource.getSnapshot)
   const nativeWorkspaces = useMemo(() => new Map(workspaces.items.flatMap(workspace => (
@@ -95,7 +96,7 @@ function MergedWorkspaceBrowser({
   ))), [workspaces.items])
   const archivedNativeIds = useMemo(() => new Set(workspaces.archivedSessionIds), [workspaces.archivedSessionIds])
   const { extension, dialogs } = useSidebarProjection({
-    history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, startGroupSession, requestHandoff,
+    history, statusStore, nativeFailures, navigation, openDirect, registeredCwds, startNative, startGroupSession, requestHandoff,
     panelId, engineSource, archiveRequest, registerWorkspace, nativeGroupDraft, nativeSessions, nativeWorkspaces, archivedNativeIds,
     usePanelInfo: browser.usePanelInfo, useWorkspaceAccess: browser.useWorkspaceAccess, t: directT,
   })

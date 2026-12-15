@@ -8,6 +8,17 @@ const update = (sessionUpdate: string, fields: Omit<Update, 'sessionUpdate'>) =>
 const chunk = (text: string) => ({ type: 'update' as const, data: update('agent_message_chunk', { content: { type: 'text', text } }) })
 const snapshot = <T extends SessionState>(data: T) => ({ type: 'snapshot' as const, data })
 
+test('side question binding updates do not roll back the main turn, queue or messages', () => {
+  const main = { busy:true, messages:[{role:'user',text:'main'}],queue:[{id:'q'}] }
+  const bindings = (enabled:boolean) => ({account:{id:'a',canSwitch:enabled},canSwitchConfig:enabled})
+  const waiting = applyEvent(main,{type:'bindings',data:bindings(false)})
+  assert.deepEqual(waiting,{...main,...bindings(false)})
+  const done = applyEvent(waiting,{type:'done',data:{}})
+  const restored = applyEvent(done,{type:'bindings',data:bindings(true)})
+  assert.deepEqual(restored,{...done,...bindings(true)})
+  assert.equal(restored.messages,main.messages)
+})
+
 test('agent observation follows the stream without changing local turn state or permissions', () => {
   const child = { id:'child', parentId:'parent', busy:false, capabilities:{readOnly:true}, observedAgentStatus:'unknown' }
   const running = applyEvent(child, {type:'observedAgentStatus', data:'running'})
@@ -172,4 +183,23 @@ test('late cancel and delivery responses preserve the streamed idle state and dr
     assert(state.messages)
     assert.equal(state.messages[0].queueItemId, 'queued')
   }
+})
+
+test('chat-send requests and grants follow only the current session snapshot', () => {
+  const grant = { id: 'grant', title: 'Review', engine: 'codex', cwd: '/tmp/review' }
+  const request = { id: 'request', text: 'Please review.', title: 'Review', engine: 'codex',
+    targets: [{ ...grant, id: 'target', busy: false }] }
+  const base = { id: 'source', messages: [], updates: [] }
+  const next = applyEvent(null, snapshot({ ...base, chatSend: { request, grant } }))
+  assert.deepEqual(applyEvent(next, chunk('Waiting')).chatSend, { request, grant })
+  assert.deepEqual(applyEvent(next, { type: 'action_response', action: 'configure', data: base }).chatSend,
+    { request, grant })
+  const granted = applyEvent(next, snapshot({ ...base, chatSend: { grant } }))
+  assert.deepEqual(granted.chatSend, { grant })
+  const cleared = applyEvent(granted, snapshot(base))
+  assert.equal(cleared.chatSend, undefined)
+  assert.equal(applyEvent(cleared, { type: 'action_response', action: 'configure', data: next }).chatSend, undefined)
+  assert.equal(applyEvent(next, snapshot({ ...base, id: 'other' })).chatSend, undefined)
+  assert.equal(applyEvent(next, { type: 'action_response', action: 'configure', data: { ...next, id: 'other' } }).chatSend,
+    undefined)
 })

@@ -18,7 +18,7 @@ assert.ok(engine === 'agy' || engine === 'codex')
 if (!process.argv.includes('--inside')) {
   const repo = fileURLToPath(new URL('../..', import.meta.url))
   const fixture = 'test/smoke/background-commands.mts'
-  const sources = ['index.mjs','registry.mjs','server','shared','engines',fixture,'test/smoke/fixtures/responses-event.mts']
+  const sources = ['package.json','index.mjs','registry.mjs','server','shared','engines',fixture,'test/smoke/fixtures/responses-event.mts']
   const child = spawnSync('/usr/bin/unshare', ['-Urn', '/usr/bin/bash', '-ec',
     '/usr/bin/ip link set lo up && exec /usr/bin/bwrap "$@"', 'background-command',
     '--unshare-user','--disable-userns','--unshare-pid','--unshare-ipc','--unshare-uts',

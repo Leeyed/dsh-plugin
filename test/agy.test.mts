@@ -8,6 +8,7 @@ import { engine } from '../engines/agy.mjs';
 import type { EngineEvents } from '../engines/types.mjs';
 import type { AgyUpdate } from '../server/agy-acp-replay.mjs';
 import { startAgy } from '../server/agy.mjs';
+import { pluginVersion } from '../server/plugin-version.mjs';
 import { createSessionLaunch } from '../server/session-launch.mjs';
 
 type Launch = Parameters<typeof startAgy>[0];
@@ -115,6 +116,7 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
   }
   switch (method) {
     case 'initialize':
+      assert.equal(params.clientInfo.version, ${JSON.stringify(pluginVersion)});
       assert.equal(params.protocolVersion, 1);
       assert.deepEqual(params.clientCapabilities, { elicitation: { form: {} } });
       if (process.env.DSH_TEST_AGY_RPC_ERROR) {

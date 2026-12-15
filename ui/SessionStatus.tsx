@@ -306,22 +306,6 @@ function StatusPill({ stat, icon, readings, fullLabel, heading, titleValue, chil
   const hasDialog = Boolean(children)
   const expanded = hasDialog && open
   const context = stat === 'context'
-  const hoverable = context || stat === 'account'
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const transient = useRef(false)
-  useEffect(() => () => clearTimeout(hoverTimer.current), [])
-  const hover = hoverable ? {
-    onPointerEnter(event: React.PointerEvent<HTMLSpanElement>) {
-      if (event.pointerType !== 'mouse') return
-      clearTimeout(hoverTimer.current)
-      if (event.currentTarget.parentElement?.querySelector('.dchat-native-usage [aria-expanded="true"]')) return
-      if (!expanded) hoverTimer.current = setTimeout(() => { transient.current=true; onOpenChange(true) }, 220)
-    },
-    onPointerLeave() {
-      clearTimeout(hoverTimer.current)
-      if (transient.current) hoverTimer.current=setTimeout(() => {transient.current=false; onOpenChange(false)}, 220)
-    },
-  } : {}
   const segments = readings.filter(Boolean)
   const label = fullLabel ?? segments.join(' · ')
   useDismissOnOutsidePointer(trigger, expanded, onOpenChange, panel)
@@ -343,7 +327,7 @@ function StatusPill({ stat, icon, readings, fullLabel, heading, titleValue, chil
       dialog.style.top = `${Math.max(topLimit, Math.min(top, bottomLimit))}px`
     }
     place()
-    if (!transient.current) focusWithoutRing(dialog, { preventScroll: true })
+    focusWithoutRing(dialog, { preventScroll: true })
     window.addEventListener('scroll', place, true)
     window.addEventListener('resize', place)
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : undefined
@@ -362,7 +346,6 @@ function StatusPill({ stat, icon, readings, fullLabel, heading, titleValue, chil
         event.preventDefault()
         trigger.current?.focus({ preventScroll: true })
       }
-      transient.current=false
       onOpenChange(false)
     }
     document.addEventListener('keydown', escape)
@@ -372,20 +355,14 @@ function StatusPill({ stat, icon, readings, fullLabel, heading, titleValue, chil
   const content = <>{icon}<span className={pillStyles.label}>
     {segments[0]}{segments[1] && <><span className={pillStyles.sep} aria-hidden="true">·</span>{segments[1]}</>}
   </span></>
-  return <span className={`${pillStyles.anchor} dchat-stat-anchor`} data-dchat-stat={stat} {...hover}>
-    <Tooltip label={label} side="top" delayMs={200} portal onlyWhenClipped={!hoverable} openOnClick={!hasDialog} disabled={expanded}>
+  return <span className={`${pillStyles.anchor} dchat-stat-anchor`} data-dchat-stat={stat}>
+    <Tooltip label={label} side="top" delayMs={200} portal onlyWhenClipped={!context && stat !== 'account'} openOnClick={!hasDialog} disabled={expanded}>
       {hasDialog ? <button className={`${pillStyles.pill} dchat-stat-pill`} type="button" ref={trigger} aria-label={label}
         aria-haspopup="dialog" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
-        onClick={() => {
-          clearTimeout(hoverTimer.current)
-          const pin = transient.current && expanded
-          transient.current = false
-          if (pin && panel.current) focusWithoutRing(panel.current, { preventScroll: true })
-          else onOpenChange(!expanded)
-        }}>{content}</button>
+        onClick={() => onOpenChange(!expanded)}>{content}</button>
         : <span className={`${pillStyles.pill} dchat-stat-pill`}>{content}</span>}
     </Tooltip>
-    {expanded && createPortal(<div className={`${dialogStyles.panel} dchat-stat-panel`} data-stat-panel={stat} onPointerEnter={() => clearTimeout(hoverTimer.current)} id={id} ref={panel}
+    {expanded && createPortal(<div className={`${dialogStyles.panel} dchat-stat-panel`} data-stat-panel={stat} id={id} ref={panel}
       role="dialog" aria-label={heading} tabIndex={-1}>
       {(!context || fullLabel === undefined) && <>
         <div className={dialogStyles.title}>

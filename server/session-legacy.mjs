@@ -68,7 +68,7 @@ async function migrateSessions(store, db, signal, validId, eligible, blocked) {
         revision = db.commit(id, JSON.stringify(header), messages.length, messages.at(-1)?.role, rows, void 0, hash);
       }
       if (typeof revision !== "string") throw Error("Missing migration revision");
-      await db.read(id, revision, messages.length, signal, record);
+      await db.read(id, revision, messages.length, signal, { verify: record });
       signal.throwIfAborted();
       requireNoHistoryWriter(file);
       if (readdirSync(store).some((name) => name.startsWith(id + ".json.") && name.endsWith(".tmp"))) throw Error("Possible writer");

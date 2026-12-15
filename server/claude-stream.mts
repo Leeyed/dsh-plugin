@@ -18,6 +18,7 @@ type Message = {
   type: string
   event?: {
     type?: string; index?: number; content_block?: Block | null
+    message?: MessageBody | null; usage?: unknown
     delta?: { type?: string; partial_json?: unknown; text?: string; thinking?: string } | null
   } | null
   message?: MessageBody | null
@@ -81,6 +82,7 @@ export interface ClaudeStreamTurn extends Pick<CliTurn, 'items' | 'streamed'> {
   hasText?: boolean
   claudeError?: string
   contextRequest?: MessageBody
+  contextStream?: { id: string; delta?: Row }
   planFile?: string
 }
 
@@ -125,10 +127,26 @@ export function claudeStream({ update, publish, isPlanPath, onToolResult, regist
   function onStream(event: Message['event'], turn: ClaudeStreamTurn) {
     if (!event) return
     if (event.type === 'message_start') {
+      const body = event.message
+      turn.contextStream = undefined
+      if (typeof body?.id === 'string' && body.model !== '<synthetic>') {
+        turn.contextStream = { id: body.id }
+        turn.contextRequest = body
+      }
       turn.streamed.clear()
       turn.streamingBlocks?.clear()
       turn.streamedText = ''
       turn.streamedThinking = ''
+    }
+    // The CLI may emit assistant blocks before the provider reports final usage.
+    // Deltas are cumulative for this request, not additional tokens for the turn.
+    if (event.type === 'message_delta' && turn.contextStream) {
+      const request = turn.contextRequest
+      const usage = record(event.usage)
+      if (usage && request && request.id === turn.contextStream.id) {
+        turn.contextStream.delta = { ...turn.contextStream.delta, ...usage }
+        turn.contextRequest = { ...request, usage: { ...record(request.usage), ...usage } }
+      }
     }
     const { content_block: block, delta, index } = event
     if (event.type === 'content_block_start' && isToolBlock(block)) {
@@ -187,7 +205,16 @@ export function claudeStream({ update, publish, isPlanPath, onToolResult, regist
         .filter(value => typeof value === 'string' || typeof value === 'number').join(' \u00b7 ')
       return
     }
-    if (typeof body?.id === 'string' && body.model !== '<synthetic>') turn.contextRequest = body
+    if (typeof body?.id === 'string' && body.model !== '<synthetic>') {
+      const previous = turn.contextRequest
+      if (turn.contextStream?.id === body.id && previous?.id === body.id) {
+        turn.contextRequest = { id: body.id, model: body.model ?? previous.model,
+          usage: { ...record(previous.usage), ...record(body.usage), ...turn.contextStream.delta } }
+      } else {
+        turn.contextStream = undefined
+        turn.contextRequest = body
+      }
+    }
     if (!content || typeof content === 'string') return
     for (const [index, block] of content.entries()) {
       if (!block) continue

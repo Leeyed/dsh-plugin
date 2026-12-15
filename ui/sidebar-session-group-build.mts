@@ -6,35 +6,26 @@ export function patchSessionGroupBrowser(source: string, replaceExact: (source: 
       '  const nativeRevealGroup = revealSessionId === undefined || !workspaceReady', 'native reveal fallback'],
     ['rowState.archivedFilter, extension.orderBy) ?? nativeGroups',
       `rowState.archivedFilter, extension.orderBy, { current, revealSessionId, ungroupedKey: UNGROUPED_KEY }) ?? nativeGroups
-  const directoryKeys = new Set(groups.filter(group => 'directCwd' in group).map(group => group.key))
-  const parentOf = (key: string) => directoryKeys.has(key) ? UNGROUPED_KEY : parents.get(key)
   const sessionGroupsOf = (group: GroupNode) => (group as any).sessionGroups ?? []
   const scopes = groups.flatMap(group => [group, ...sessionGroupsOf(group)])
   const sectionParents = new Map<string, string>(groups.flatMap(group => sessionGroupsOf(group).map(section => [section.key, group.key])))
   const revealGroup = (revealSessionId === undefined ? undefined : groups.find(group =>
     sessionGroupsOf(group).some(section => section.sessions.some(node => node.id === revealSessionId)))?.key) ?? nativeRevealGroup
-  const draftInDirectory = extension?.activeId?.startsWith('direct-chat:draft:') &&
-    groups.some(group => directoryKeys.has(group.key) && group.containsCurrent) ? extension.activeId : undefined
+  const looseDraft = extension?.activeId?.startsWith('direct-chat:draft:') &&
+    groups.some(group => group.key === UNGROUPED_KEY && group.containsCurrent) ? extension.activeId : undefined
   const lastDraft = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (draftInDirectory !== undefined && draftInDirectory !== lastDraft.current && !groupExpansion[UNGROUPED_KEY]) {
+    if (looseDraft !== undefined && looseDraft !== lastDraft.current && !groupExpansion[UNGROUPED_KEY]) {
       setGroupExpanded(UNGROUPED_KEY, true)
     }
-    lastDraft.current = draftInDirectory
-  }, [draftInDirectory, groupExpansion, setGroupExpanded])`, 'projection'],
-    ['let parent = parents.get(group.key)', 'let parent = parentOf(group.key)', 'directory nesting'],
-    ['for (let key = revealGroup; key !== undefined; key = parents.get(key))',
-      'for (let key = revealGroup; key !== undefined; key = parentOf(key))', 'directory reveal'],
-    ['(key === revealGroup && groupExpansion[key] !== true)',
-      '((key === revealGroup || key === UNGROUPED_KEY) && groupExpansion[key] !== true)', 'reveal folded bucket'],
-    ['for (let owner = parents.get(key); owner !== undefined; owner = parents.get(owner))',
-      'for (let owner = parentOf(key); owner !== undefined; owner = parentOf(owner))', 'directory watermark'],
+    lastDraft.current = looseDraft
+  }, [looseDraft, groupExpansion, setGroupExpanded])`, 'projection'],
     ['  const baselines = new Map(groups.map(group =>', '  const baselines = new Map(scopes.map(group =>', 'watermark baseline'],
     ['    group.key === revealGroup ? revealSessionId : undefined,',
       '    (sectionParents.get(group.key) ?? group.key) === revealGroup ? revealSessionId : undefined,', 'watermark reveal'],
     ['!underFoldedAncestor(key)))', '!underFoldedAncestor(sectionParents.get(key) ?? key)))', 'watermark ancestry'],
     ['for (let owner: string | undefined = key; owner !== undefined; owner = parents.get(owner))',
-      'for (let owner: string | undefined = sectionParents.get(key) ?? key; owner !== undefined; owner = parentOf(owner))', 'watermark reset'],
+      'for (let owner: string | undefined = sectionParents.get(key) ?? key; owner !== undefined; owner = parents.get(owner))', 'watermark reset'],
     ['  const dropWatermarks = (drop: (key: string) => boolean): void => {',
       '  const dropWatermarks = (drop: (key: string) => boolean, resetMotion = true): void => {', 'watermark motion option'],
     ['    setWatermarkMotionKey(key => key + 1)\n  }\n  const withinGroup',
@@ -55,12 +46,12 @@ export function patchSessionGroupBrowser(source: string, replaceExact: (source: 
     const collapsed = watermarkRows(group.sessions, baselines.get(group.key) ?? SESSION_WATERMARK_BASE)
     const visible = watermarkRows(group.sessions, watermark)
     const sessionsExpanded = visible.hiddenCount === 0
-    rowKeys.push((group as any).directCwd !== undefined ? group.key : \`workspace:\${group.key}\`)
+    rowKeys.push(\`workspace:\${group.key}\`)
     const childRows = group.expanded ? children.map(child => renderGroup(child, depth + 1)) : []
     const sessions = visible.rows
     for (const node of sessions) rowKeys.push(\`session:\${node.id}\`)
     if (collapsed.hiddenCount > 0) rowKeys.push(\`overflow:\${group.key}\`)`,
-      `    rowKeys.push((group as any).directCwd !== undefined ? group.key : \`workspace:\${group.key}\`)
+      `    rowKeys.push(\`workspace:\${group.key}\`)
     const childRows = group.expanded ? children.map(child => renderGroup(child, depth + 1)) : []`, 'session window allocation'],
     ['    return (\n    // Group section:',
       `    const renderSessionWindow = (scope: GroupNode, section?: any) => {
@@ -86,8 +77,8 @@ export function patchSessionGroupBrowser(source: string, replaceExact: (source: 
     })
     return (
     // Group section:`, 'session windows'],
-    ['          drag={workspaceDragProps}\n          directActions=',
-      '          drag={workspaceDragProps}\n          directGroupAction={workspaceId === undefined ? undefined : extension?.renderRegisteredGroupAction(group, RowsCss, setGroupExpanded)}\n          directActions=', 'registered creation action'],
+    ['          drag={workspaceDragProps}\n        />',
+      '          drag={workspaceDragProps}\n          directGroupAction={workspaceId === undefined ? undefined : extension?.renderRegisteredGroupAction(group, RowsCss, setGroupExpanded)}\n        />', 'registered creation action'],
   ]
   source = patches.reduce((value, [before, after, label]) => replaceExact(value, before, after, `Session groups ${label}`), source)
 

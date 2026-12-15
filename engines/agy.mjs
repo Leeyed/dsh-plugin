@@ -96,6 +96,7 @@ async function startSession(options) {
   });
 }
 const engine = {
+  chatTool: true,
   dshLaunchOptions: (binding) => ({ agyDsh: binding }),
   id: "agy",
   fixedOAuthConfigs: true,

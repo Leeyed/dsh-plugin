@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type ComponentProps, type ContextType } from 'react'
+import { useEffect, useSyncExternalStore, type ComponentProps, type ContextType, type ReactNode } from 'react'
 import type { BloomSwitcher, DirectChatRightbarInput, Navigation, NavigationTarget } from './chat-panel.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -20,11 +20,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
-import { FishLogo } from '@deepseek-ai/dsh-client-ui-primitives'
+import { FishLogo, relativeTime } from '@deepseek-ai/dsh-client-ui-primitives'
+import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { DocumentModulesContext, documentCopy } from './DocumentPreview.tsx'
 import { spreadsheetCopy } from './SpreadsheetPreview.tsx'
 import { archiveSettingsCopy } from './ArchiveSettings.tsx'
 import { DirectChatSettings, directChatSettingsCopy } from './DirectChatSettings.tsx'
+import { TerminalHostContext } from './RightbarTerminal.tsx'
 import { sharedAssetsCopy } from './SharedAssetsSettings.tsx'
 import { forgeCopy } from './ForgeChanges.tsx'
 import { WorkspaceDiffPane, diffCopy, type WorkspacePaneProps } from './WorkspaceDiff.tsx'
@@ -39,6 +41,8 @@ import { nativeDirectoryDownloadMenu, nativeWorkspaceDownloadMenu, workspaceEntr
 import { installNativeFolderJump } from './native-folder-nav.mts'
 import { DirectChat } from './DirectChat.tsx'
 import { clearNativeHandoff, listEngines } from './chat-api.mts'
+import { NativeChatSendApproval } from './ChatSend.tsx'
+import { createNativeSessionMentions, NativeSessionMention } from './NativeSessionMention.tsx'
 import { createEngineCatalog } from './engine-catalog.mts'
 import { createDirectStatusStore } from './direct-status-store.mts'
 import { createNavigation } from './navigation.mts'
@@ -187,6 +191,10 @@ export function apply(ctx: Context) {
   }, 'direct-chat: styles')
   const runtimeNamespace: string = panelId
   const t = ctx.locale.bind(runtimeNamespace)
+  const mentions = createNativeSessionMentions()
+  ctx.inject(['inputTriggers'], child => {
+    child.effect(() => child.inputTriggers.registerSource(mentions.source), 'direct-chat: recipient mention')
+  })
   ctx.inject(['fileActions', 'remote', 'remote.session'], child => {
     const menuDeps = {
       session: child.remote.session, fileActions: child.fileActions, writeClipboard,
@@ -212,6 +220,10 @@ export function apply(ctx: Context) {
   const workspaceSource = {
     getSnapshot: () => workspaceList.getSnapshot(),
     subscribe: (listener: Listener) => workspaceList.subscribe(listener),
+    mentionDetails(cwd: string | undefined, updatedAt: number, now: number) {
+      const { unit, n } = relativeTime(updatedAt, now)
+      return [cwd && abbreviateHomePath(cwd, ctx.get('remote')?.$host.home), updatedAt ? t(`mention.${unit}`, { n }) : undefined]
+    },
   }
   const terminalHost = {
     getTheme: () => {
@@ -237,6 +249,9 @@ export function apply(ctx: Context) {
       }
     },
   }
+  const EngineSettingsHost = ({ children }: { children: ReactNode }) => <DocumentModulesContext.Provider value={getModules}>
+    <TerminalHostContext.Provider value={terminalHost}>{children}</TerminalHostContext.Provider>
+  </DocumentModulesContext.Provider>
   const clearPending = async (sessionId: string) => {
     await clearNativeHandoff(sessionId)
     statusStore.setNativePending(sessionId, null)
@@ -251,11 +266,11 @@ export function apply(ctx: Context) {
     onError: error => ctx.contextMenus.notify(error instanceof Error && error.message || t('sidebar.group.failed'), false),
   })
   ctx.effect(() => nativeGroupDraftSource.cancel, 'direct-chat: dispose native group draft')
-  const startNative = async (workspaceId?: string, cwd?: string, draft?: string, source?: NavigationTarget) => {
+  const startNative = async (workspaceId?: string, cwd?: string, draft?: ReturnType<Navigation['draftFor']>, source?: NavigationTarget) => {
     const canOpen = () => !source || navigation.getSnapshot() === source
     if (!canOpen()) return false
     const group = navigation.groupForDraft(source, cwd)
-    return startNativeFromDirect(nativeDraft.draft, workspaceId, cwd, source?.groupId && !group ? '' : draft, clearPending, {
+    return startNativeFromDirect(nativeDraft.draft, workspaceId, cwd, source?.groupId && !group ? undefined : draft, clearPending, {
       groupDraft: nativeGroupDraftSource,
       group,
       canOpen,
@@ -374,7 +389,7 @@ export function apply(ctx: Context) {
     inject: () => ({ ...sessionPetProps(), navigation, startNative, instantHandoff, workspaceSource, diffController, renderRightbar, queueDock, questionComposer, bloomSwitcher,
       performanceSettings: ctx.get('configForms')?.get<ChatSettings>('ui-chat'),
       submissionSettings: ctx.get('configForms')?.get<ConversationSettings>('ui-conversation') }),
-  }, props => <DirectChat {...props} t={t} />))
+  }, props => <EngineSettingsHost><DirectChat {...props} t={t} /></EngineSettingsHost>))
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'direct-chat-handoff-modal', locale: panelId,
     inject: () => ({ handoffRequest, instantHandoff, engineSource }),
@@ -398,12 +413,13 @@ export function apply(ctx: Context) {
     name: 'settings.section', id: 'direct-cli-engines', order: 45, locale: panelId,
     label: () => t('directSettings.nav'),
     inject: () => ({ engineSource, history, navigation }),
-  }, props => <DirectChatSettings {...props} t={t} />))
+  }, props => <EngineSettingsHost><DirectChatSettings {...props} t={t} /></EngineSettingsHost>))
   ctx.slots.inject('plugins.item', () => ctx.slots.register({
     name: 'plugins.item', id: 'direct-chat-engines', locale: panelId,
     label: () => t('directSettings.nav'),
     inject: () => ({ engineSource, history, navigation }),
-  }, ({ view, ...props }) => view === 'page' ? <DirectChatSettings {...props} t={t} /> : t('engineSettings.pluginSummary')))
+  }, ({ view, ...props }) => view === 'page'
+    ? <EngineSettingsHost><DirectChatSettings {...props} t={t} /></EngineSettingsHost> : t('engineSettings.pluginSummary')))
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
     name: 'conversation.input.right', id: 'direct-chat-agent-switch', order: 10, locale: panelId,
     inject: sessionId => ({ sessionId, engineSource, statusStore, startDirect, instantHandoff }),
@@ -418,6 +434,10 @@ export function apply(ctx: Context) {
     name: 'conversation.input.dock', id: 'direct-chat-pending-handoff', order: 10, locale: panelId,
     inject: sessionId => ({ sessionId, statusStore, engineSource, openDirect, openNative }),
   }, props => <NativePendingHandoffDock {...props} t={t} />))
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+    name: 'conversation.input.dock', id: 'direct-chat-native-chat-send', order: 15, locale: panelId,
+    inject: sessionId => ({ sessionId, statusStore, engineSource, mentions, workspaceSource }),
+  }, props => <NativeChatSendDock {...props} t={t} />))
   ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
     name: 'conversation.session.header.actions', id: 'direct-chat-handoff-origin', order: 120, locale: panelId,
     inject: sessionId => ({ sessionId, statusStore, engineSource, openDirect, openNative }),
@@ -432,7 +452,7 @@ export function apply(ctx: Context) {
   }, props => <NativeHandoffChatNode {...props} t={t} />))
 
   registerMergedWorkspace(ctx.slots, {
-    history, statusStore, nativeFailures, navigation, openDirect, startDirect, startNative, startGroupSession, nativeGroupDraftSource,
+    history, statusStore, nativeFailures, navigation, openDirect, startNative, startGroupSession, nativeGroupDraftSource,
     requestHandoff, panelId, engineSource, archiveRequest, directT: t,
     registerWorkspace: path => ctx.workspaces.create({ path }),
   })
@@ -540,6 +560,22 @@ function NativeComposerAgentSwitch({ sessionId, useSessions, useWorkspaces, engi
       t={t}
     />
   )
+}
+
+function NativeChatSendDock({ sessionId, statusStore, engineSource, t, useSessions, useAccess, workspaceSource, mentions }:
+  Pick<NativeComposerProps,'sessionId'|'statusStore'|'engineSource'|'t'|'useSessions'> &
+  Pick<ComponentProps<typeof NativeSessionMention>, 'workspaceSource'|'mentions'> & {useAccess(action:'session/prompt'):boolean}) {
+  const sourceSessionId = `native:${sessionId}`
+  const requestId = useSyncExternalStore(statusStore.subscribe, () => statusStore.getSnapshot().nativeChatRequests?.[sourceSessionId])
+  const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot, engineSource.getSnapshot)
+  const session = useSessions(s => sessionId ? s.byId[sessionId] : undefined)
+  const writable = useAccess('session/prompt')
+  if (!sessionId) return null
+  return <>
+    {writable && session && !session.origin && <NativeSessionMention key={sessionId} sourceCwd={session.cwd || ''}
+      {...{sessionId, workspaceSource, mentions, engines, t}} />}
+    {requestId && <NativeChatSendApproval key={requestId} {...{requestId,sourceSessionId,engines,t}} ready />}
+  </>
 }
 
 function NativePendingHandoffDock({ sessionId, statusStore, engineSource, openDirect, openNative, t }: NativeHandoffProps) {

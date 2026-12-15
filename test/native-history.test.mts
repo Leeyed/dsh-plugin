@@ -220,7 +220,7 @@ test('finds AGY direct and indexed children and interprets nanosecond timestamps
   const agy = join(home, 'agy')
   const cwd = join(home, 'workspace')
   for (const path of [agy, cwd]) await mkdir(path)
-  const [parent, child, linked] = Array.from({ length: 3 }, randomUUID)
+  const [parent, child, linked, multi, empty] = Array.from({ length: 5 }, randomUUID)
   const db = new DatabaseSync(join(agy, 'conversation_summaries.db'))
   db.exec(`CREATE TABLE conversation_summaries(conversation_id,title,last_modified_time,workspace_uris,step_count,parent_conversation_id,status,killed,not_fully_idle);
     CREATE TABLE conversation_parents(conversation_id,parent_id);
@@ -229,6 +229,8 @@ test('finds AGY direct and indexed children and interprets nanosecond timestamps
   add.run(parent, 'Parent', '2026-10-04 16:01:02.345678901+08:00', JSON.stringify(['file://' + cwd]), 4, null, 'CASCADE_RUN_STATUS_IDLE', 0, 0)
   add.run(child, 'Child', '2026-10-04 08:04:02.345678901+00:00', JSON.stringify(['file://' + cwd]), 4, parent, 'CASCADE_RUN_STATUS_IDLE', 0, 0)
   add.run(linked, 'Running', '2026-10-04 08:04:02.345678901+00:00', null, 0, null, 'CASCADE_RUN_STATUS_IDLE', 0, 1)
+  add.run(multi, 'Multiple', started, JSON.stringify(['file://' + cwd, 'file://' + home]), 1, null, 'CASCADE_RUN_STATUS_IDLE', 0, 0)
+  add.run(empty, 'Empty', started, '[]', 1, null, 'CASCADE_RUN_STATUS_IDLE', 0, 0)
   db.prepare('INSERT INTO conversation_parents VALUES(?,?)').run(linked, parent)
   db.prepare('INSERT INTO conversations_fts VALUES(?,?,?,?,?,?)').run(child, 0, '[[0,0],[2,4]]', '[[1,0]]', '问\n二', '答')
   db.close()
@@ -236,6 +238,10 @@ test('finds AGY direct and indexed children and interprets nanosecond timestamps
   const entries = await catalog.list()
   assert.equal(entries.get(nativeId('agy', parent))?.updatedAt, Date.parse(started))
   assert.equal(entries.get(nativeId('agy', parent))?.nativeTitle, 'Parent')
+  assert.notEqual(entries.get(nativeId('agy', parent))?.workspaceDiscovery, false)
+  assert.equal(entries.get(nativeId('agy', multi))?.cwd, cwd)
+  assert.equal(entries.get(nativeId('agy', multi))?.workspaceDiscovery, false)
+  assert.equal(entries.has(nativeId('agy', empty)), false)
   const workers = await catalog.children('agy', parent)
   assert.deepEqual(workers.map(worker => [worker.remoteId, worker.status]), [[child, undefined], [linked, 'running']])
   for (const worker of workers) {

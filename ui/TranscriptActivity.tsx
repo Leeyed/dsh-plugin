@@ -93,7 +93,9 @@ export function searchBlockLabels(t: Translate) {
 export function describeTool(tool: Tool, t: Translate) {
   const execution = tool.execution
   const locations: readonly Location[] = Array.isArray(tool.locations) ? tool.locations : []
-  const kind = tool.kind === 'search' && (tool.title === 'Web search' || tool.title === 'WebSearch') ? 'webSearch' : tool.kind
+  const rawTitle = typeof tool.title === 'string' ? tool.title.trim() : ''
+  const webSearch = tool.kind === 'search' ? /^(?:Web search|WebSearch)(?::\s*(.*))?$/.exec(rawTitle) : null
+  const kind = webSearch ? 'webSearch' : tool.kind
   const knownKind = kind != null && Object.hasOwn(toolIcons, kind)
   const Icon = knownKind ? toolIcons[kind] : IconSparkleRegular
   const title = knownKind ? t(`activity.${kind}`) : tool.title || t('permission.tool')
@@ -104,8 +106,7 @@ export function describeTool(tool: Tool, t: Translate) {
   const lines = script.split('\n').map(line => line.trim()).filter(Boolean)
   const preview = lines.find(line => !/^(?:cd\s|[A-Za-z_][A-Za-z0-9_]*=)/.test(line)) || lines[0] || ''
   const detailedCommand = Boolean(command && (shell || lines.length > 1 || command.length > 88))
-  const rawTitle = typeof tool.title === 'string' ? tool.title.trim() : ''
-  const prefixedDetail = knownKind ? /^[A-Za-z_][A-Za-z0-9_]*:\s+(.+)$/.exec(rawTitle)?.[1] : undefined
+  const prefixedDetail = webSearch ? webSearch[1] : knownKind ? /^[A-Za-z_][A-Za-z0-9_]*:\s+(.+)$/.exec(rawTitle)?.[1] : undefined
   const summary = detailedCommand
     ? preview.slice(0, 84) + (preview.length > 84 || lines.length > 1 ? '…' : '')
     : command || prefixedDetail || (knownKind ? '' : rawTitle)

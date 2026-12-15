@@ -14,10 +14,11 @@ export type DirectStatus = {
   elicitations?: { id: string; kind?: 'plan-review'; message?: string; mode?: string; url?: string; requestedSchema?: unknown; questionCount?: number }[]
 }
 type Completion = { id: string; at: number }
-type StatusFrame = { sessions?: DirectStatus[]; completed?: Completion; nativeHandoffs?: NativeHandoffs; petEnabled?: boolean }
+type StatusFrame = { sessions?: DirectStatus[]; completed?: Completion; nativeHandoffs?: NativeHandoffs; petEnabled?: boolean; nativeChatRequests?:Record<string,string> }
 type Snapshot = {
   list: DirectStatus[]; byId: Map<string, DirectStatus>; lastCompleted: (Completion & { seq: number }) | null
   nativeHandoffs: NativeHandoffs; petEnabled?: boolean
+  nativeChatRequests?:Record<string,string>
 }
 
 export function createDirectStatusStore() {
@@ -30,7 +31,7 @@ export function createDirectStatusStore() {
   let source: EventSource | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   const publish = (list?: DirectStatus[], completed?: Completion, nativeHandoffs?: NativeHandoffs, petEnabled = snapshot.petEnabled,
-    revision?: number) => {
+    revision?: number, nativeChatRequests = snapshot.nativeChatRequests) => {
     if (nativeHandoffs && typeof nativeHandoffs === 'object') {
       if (revision !== undefined && revision < appliedHandoff) return
       appliedHandoff = revision ?? ++handoffSeq
@@ -50,6 +51,7 @@ export function createDirectStatusStore() {
       byId: new Map(rows.map(item => [item.id, item])),
       lastCompleted,
       nativeHandoffs: nextNative,
+      nativeChatRequests,
       petEnabled,
     }
     for (const listener of listeners) listener()
@@ -62,7 +64,7 @@ export function createDirectStatusStore() {
       try {
         if (source !== es) return
         const parsed: StatusFrame = JSON.parse(data)
-        publish(parsed?.sessions, parsed?.completed, parsed?.nativeHandoffs, parsed?.petEnabled === true)
+        publish(parsed?.sessions, parsed?.completed, parsed?.nativeHandoffs, parsed?.petEnabled === true, undefined, parsed.nativeChatRequests ?? {})
       } catch {}
     }
     es.onerror = () => {

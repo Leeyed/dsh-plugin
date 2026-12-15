@@ -3,6 +3,21 @@ import { randomUUID } from 'node:crypto'
 export const codexArgs = ['app-server', '--stdio'] as const
 export const codexDshProvider = 'dsh-direct-chat'
 const codexDshTokenKey = 'DSH_CODEX_API_KEY'
+export const chatToolServerName = 'dsh_direct_chat'
+export const chatToolTokenKey = 'DSH_DIRECT_CHAT_MCP_TOKEN'
+
+export type ChatTool = { url: string; token: string }
+
+export function chatToolUrl({ url, token }: ChatTool) {
+  const endpoint = URL.parse(url)
+  if (!endpoint || !['http:', 'https:'].includes(endpoint.protocol) ||
+      !['127.0.0.1', '[::1]'].includes(endpoint.hostname) || endpoint.username || endpoint.password ||
+      endpoint.search || endpoint.hash || typeof token !== 'string' || !/^[a-z0-9._~+/-]+=*$/i.test(token) ||
+      endpoint.href.includes(token)) {
+    throw new Error('Invalid Direct Chat MCP configuration')
+  }
+  return endpoint.href
+}
 
 export function claudeEnvironment(env?: NodeJS.ProcessEnv) {
   const effective: NodeJS.ProcessEnv = { ...process.env, ...env, CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' }
@@ -23,31 +38,43 @@ function codexDshArgs(env?: NodeJS.ProcessEnv) {
 type Recipe = { sourceId: string; sessionId: string; messageId: string }
 export interface ClaudeLaunchOptions {
   customEnv?: NodeJS.ProcessEnv; claudeModel?: string; resumeId?: string; claudeFork?: Recipe; signal?: AbortSignal
+  chatTool?: ChatTool
 }
 
 export interface CodexLaunchOptions {
   customEnv?: NodeJS.ProcessEnv; extraArgs?: readonly string[]; codexDsh?: boolean
-  resumeId?: string; forkFrom?: string; signal?: AbortSignal
+  resumeId?: string; forkFrom?: string; signal?: AbortSignal; chatTool?: ChatTool
 }
 
-export function prepareCodexLaunch({ customEnv, extraArgs, codexDsh, resumeId, forkFrom, signal }: CodexLaunchOptions) {
+export function prepareCodexLaunch({ customEnv, extraArgs, codexDsh, resumeId, forkFrom, signal, chatTool }: CodexLaunchOptions) {
   if (forkFrom !== undefined && (resumeId || typeof forkFrom !== 'string' || !forkFrom)) {
     throw new Error('Invalid Codex fork request')
   }
   signal?.throwIfAborted()
   const prefix: readonly string[] = Array.isArray(extraArgs) ? extraArgs : []
-  const args = [...prefix, ...(codexDsh ? codexDshArgs(customEnv) : []), ...codexArgs]
-  return { args, env: customEnv ? { ...process.env, ...customEnv } : process.env }
+  // Codex shell snapshots can write the launch environment in plaintext.
+  const mcpArgs = chatTool ? ['-c', 'features.shell_snapshot=false', '-c', 'features.shell_snapshot_v2=false', '-c',
+    `mcp_servers.${chatToolServerName}={url=${JSON.stringify(chatToolUrl(chatTool))},bearer_token_env_var="${chatToolTokenKey}"}`] : []
+  const args = [...prefix, ...(codexDsh ? codexDshArgs(customEnv) : []), ...mcpArgs, ...codexArgs]
+  const env = customEnv || chatTool ? { ...process.env, ...customEnv } : process.env
+  if (chatTool) env[chatToolTokenKey] = chatTool.token
+  return { args, env }
 }
 
-export function prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, signal }: ClaudeLaunchOptions) {
+export function prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, signal, chatTool }: ClaudeLaunchOptions) {
   if (claudeFork && resumeId) throw new Error('Invalid Claude fork request')
   signal?.throwIfAborted()
   const claudeId = claudeFork?.sessionId ?? resumeId ?? randomUUID()
+  const mcpArgs = chatTool ? ['--mcp-config', JSON.stringify({ mcpServers: { [chatToolServerName]: {
+    type: 'http', url: chatToolUrl(chatTool), headers: { Authorization: `Bearer \${${chatToolTokenKey}}` },
+  } } })] : []
   const args = ['--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
     '--include-partial-messages', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio',
+    ...mcpArgs,
     ...(claudeModel ? [`--model=${claudeModel}`] : []),
     ...(claudeFork ? [`--resume=${claudeFork.sourceId}`, '--fork-session', `--session-id=${claudeId}`, `--resume-session-at=${claudeFork.messageId}`]
       : [resumeId ? `--resume=${claudeId}` : `--session-id=${claudeId}`])]
-  return { args, claudeId, env: claudeEnvironment(customEnv) }
+  const env = claudeEnvironment(customEnv)
+  if (chatTool) env[chatToolTokenKey] = chatTool.token
+  return { args, claudeId, env }
 }

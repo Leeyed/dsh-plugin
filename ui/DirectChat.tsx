@@ -142,32 +142,20 @@ export function DirectChat({ bloomSwitcher, navigation, startNative, instantHand
   const draftConfigId = !target.id && typeof savedConfig === 'string' && savedConfig ? savedConfig : 'default'
   const engineMeta = engines.find(item => item.id === engine)?.meta
   const showSplitPane = canShowSplit && Boolean(diffState?.open)
-  const [animatingSplit, setAnimatingSplit] = useState(0)
-  const prevShowSplitRef = useRef(showSplitPane)
-  const prevShellWidthRef = useRef(shellWidth)
-  useLayoutEffect(() => {
-    const widthChanged = prevShellWidthRef.current !== shellWidth
-    prevShellWidthRef.current = shellWidth
-    if (prevShowSplitRef.current === showSplitPane) return
-    prevShowSplitRef.current = showSplitPane
-    if (widthChanged) return
-    setAnimatingSplit(token => token + 1)
-  }, [showSplitPane, shellWidth])
+  // The transition must be present when the grid track changes, before a
+  // child layout effect can measure the new width. Don't animate resizes.
+  const [split, setSplit] = useState({ open: showSplitPane, width: shellWidth, moving: false })
+  if (split.open !== showSplitPane || split.width !== shellWidth) {
+    setSplit({ open: showSplitPane, width: shellWidth, moving: split.width === shellWidth })
+  }
   useEffect(() => {
-    if (animatingSplit === 0) return
-    const node = shellRef.current
-    if (!node) return
-    const settle = () => setAnimatingSplit(0)
-    const onEnd = (event: TransitionEvent) => {
-      if (event.target === node && event.propertyName === 'grid-template-columns') settle()
-    }
-    node.addEventListener('transitionend', onEnd)
-    const timer = setTimeout(settle, 600)
-    return () => {
-      node.removeEventListener('transitionend', onEnd)
-      clearTimeout(timer)
-    }
-  }, [animatingSplit])
+    if (!split.moving) return
+    const track = shellRef.current?.getAnimations().find(animation =>
+      'transitionProperty' in animation && animation.transitionProperty === 'grid-template-columns')
+    const settle = () => setSplit(current => current === split ? { ...current, moving: false } : current)
+    if (track) void track.finished.then(settle, settle)
+    else settle()
+  }, [split])
 
   const headerTitle = <div className="dchat-title">
     {target.id && <>
@@ -205,9 +193,10 @@ export function DirectChat({ bloomSwitcher, navigation, startNative, instantHand
 
   return <div ref={shellRef} className="dchat-shell"
     style={canShowSplit ? { gridTemplateColumns: `minmax(0, 1fr) ${showSplitPane ? resolvedRightbarWidth : 0}px` } : undefined}
-    data-animating-split={animatingSplit > 0 || undefined}
+    data-animating-split={split.moving || undefined}
     data-dragging-split={draggingSplit || undefined}>
-    <section className={conversationLayout.root + ' dchat'} data-blank={!target.id || undefined} data-hero-engine={!target.id ? engine : undefined}
+    <section className={conversationLayout.root + ' dchat'} data-phase={target.id ? 'active' : undefined}
+      data-blank={!target.id || undefined} data-hero-engine={!target.id ? engine : undefined}
       style={!target.id && engineMeta?.accentColor ? { '--dchat-hero-accent': engineMeta.accentColor } as CSSProperties : undefined} aria-label={t('panel')}>
       <ChatHeader sessionId={target.id || undefined}
         useSession={select => select(target.id ? { blank: false } : undefined)}

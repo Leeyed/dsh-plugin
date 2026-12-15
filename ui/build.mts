@@ -112,15 +112,15 @@ const { outputFiles } = await build({
           'Rows directChatFormatTime')
         source = replaceExact(source,
           'type ProjectRowItemProps = {',
-          'type ProjectRowItemProps = {\n  directActions?: ReactNode\n  directGroupAction?: ReactNode',
+          'type ProjectRowItemProps = {\n  directGroupAction?: ReactNode',
           'Rows ProjectRowItemProps')
         source = replaceExact(source,
           'function ProjectRow({\n  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,',
-          'function ProjectRow({\n  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions, directActions, directGroupAction,',
+          'function ProjectRow({\n  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions, directGroupAction,',
           'Rows ProjectRow params')
         source = replaceExact(source,
           '      data-row-key={`workspace:${group.key}`}',
-          '      tabIndex={directGroupAction ? 0 : undefined}\n      data-row-key={(group as any).directCwd !== undefined ? group.key : `workspace:${group.key}`}',
+          '      tabIndex={directGroupAction ? 0 : undefined}\n      data-row-key={`workspace:${group.key}`}',
           'Rows ProjectRow row-key')
         source = replaceExact(source,
           'value: { ...workspaceMenuTarget, displayTitle: label } })}',
@@ -130,13 +130,9 @@ const { outputFiles } = await build({
       } })}`,
           'Rows keyboard workspace toggle')
         source = replaceExact(source,
-          "const label = row.workspaceId === undefined ? t('group.ungrouped') : row.label",
-          "const label = row.workspaceId === undefined && !('directCwd' in row) ? t('group.ungrouped') : row.label",
-          'Rows ProjectRow label')
-        source = replaceExact(source,
           '      <span className={css.rowActions}>\n        {workspaceMenuTarget !== undefined && (',
-          '      <span className={css.rowActions} data-dchat-workspace-actions={directGroupAction ? "" : undefined}>\n        {directGroupAction}\n        {directActions}\n        {workspaceMenuTarget !== undefined && (',
-          'Rows ProjectRow directActions')
+          '      <span className={css.rowActions} data-dchat-workspace-actions={directGroupAction ? "" : undefined}>\n        {directGroupAction}\n        {workspaceMenuTarget !== undefined && (',
+          'Rows ProjectRow group action')
         source = replaceExact(source,
           '{!node.blank && <div className={css.hoverTime}>{hoverTimeLabel(node.updatedAt, now, t)}</div>}',
           '{!node.blank && <div className={css.hoverTime}>{directChatFormatTime(node.updatedAt) ?? hoverTimeLabel(node.updatedAt, now, t)}</div>}',

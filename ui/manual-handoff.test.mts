@@ -73,6 +73,9 @@ test('builds the exact send-only API payload', () => {
     targetCwd: '/repo',
     requestId: input.requestId,
   })
+  const reviewed = manualHandoffPayload({...input,composedText:'Please review this change'})
+  assert.equal(reviewed.text,'Please review this change')
+  assert.equal(reviewed.sourceText,input.text)
 })
 
 test('posts message handoff with same-origin JSON and preserves server failures for retry', async ({ mock }) => {

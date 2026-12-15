@@ -66,6 +66,26 @@ test('Claude keeps result totals separate from the last request and suppresses s
   assert.equal(reads, 0)
 })
 
+test('Claude falls back to the native summary for placeholder input, not output or turn totals', async () => {
+  const { events, emit } = capture()
+  const usage = claudeLiveUsage(async () => ({totalTokens:3200, rawMaxTokens:200000}), emit)
+  usage.enableSummary('2.1.347')
+  const result = { subtype:'success', modelUsage:{model:{contextWindow:200000}}, usage:{input_tokens:90000, output_tokens:110} }
+  for (const output_tokens of [0, 15]) {
+    events.length = 0
+    usage.invalidate()
+    usage.finish(result, false, {model:'model', usage:{input_tokens:0, output_tokens}})
+    await usage.context()
+    assert.deepEqual(events.filter(([type]) => type === 'update').map(([, data]) => data), [
+      {update:{sessionUpdate:'usage_update', used:undefined, size:200000}},
+      {update:{sessionUpdate:'usage_update', used:3200, size:200000}},
+    ])
+  }
+  events.length = 0
+  usage.finish(result, false, {model:'model', usage:{input_tokens:0, cache_read_input_tokens:230, output_tokens:6}})
+  assert.ok(events.some(([type, data]) => type === 'usage' && data.contextUsed === 236))
+})
+
 test('Claude coalesces summary reads and discards a reply from before a model or prompt change', async () => {
   const requests: PromiseWithResolvers<unknown>[] = []
   const { events, emit } = capture()

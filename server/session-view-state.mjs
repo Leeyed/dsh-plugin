@@ -86,5 +86,6 @@ function createSessionViewState(directory) {
   };
 }
 export {
-  createSessionViewState
+  createSessionViewState,
+  persistedMap
 };

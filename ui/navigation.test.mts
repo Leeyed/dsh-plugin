@@ -129,6 +129,20 @@ test('switching a grouped CLI draft moves its input only to the same group and w
   assert.equal(activeDraft(navigation).getSnapshot().text, 'session input')
 })
 
+test('switching before the first turn can move the matching allocated session draft only', () => {
+  const navigation = createNavigation(()=>{},null)
+  navigation.open('empty')
+  const source = activeDraft(navigation)
+  const file = new File(['data'],'draft.txt')
+  source.setAttachments([{id:0,file}])
+  const target = navigation.getSnapshot()
+  navigation.switchDraftEngine(target,'codex','claude','/project','another')
+  assert.equal(navigation.getSnapshot(),target)
+  navigation.switchDraftEngine(target,'codex','claude','/project','empty')
+  assert.equal(activeDraft(navigation).getSnapshot().attachments[0].file,file)
+  assert.equal(source.getSnapshot().attachments.length,0)
+})
+
 test('engine switching preserves occupied destination text and attachments', () => {
   const navigation = createNavigation(() => {}, null)
   navigation.start('claude', '/project', 'review')
@@ -139,11 +153,30 @@ test('engine switching preserves occupied destination text and attachments', () 
   navigation.start('codex', '/project', 'review')
   const source = activeDraft(navigation)
   source.setText('keep this too')
+  source.setCommand('plan')
   navigation.switchDraftEngine(navigation.getSnapshot(), 'codex', 'claude')
   assert.equal(activeDraft(navigation), destination)
   assert.equal(destination.getSnapshot().text, 'keep this')
   assert.deepEqual(destination.getSnapshot().attachments, [{ id: 2, file }])
   assert.equal(source.getSnapshot().text, 'keep this too')
+  assert.equal(source.getSnapshot().command, 'plan')
+  assert.equal(destination.getSnapshot().command, null)
+})
+
+test('engine switching does not copy a draft being sent or merge into a staged command', () => {
+  const navigation = createNavigation(() => {}, null)
+  navigation.start('codex','/project')
+  const source = activeDraft(navigation)
+  source.setAttachments([{id:0,file:new File(['data'],'photo.png')}])
+  const settle = source.beginSend()!
+  navigation.switchDraftEngine(navigation.getSnapshot(),'codex','claude')
+  assert.equal(activeDraft(navigation).getSnapshot().attachments.length,0)
+  settle(false)
+  activeDraft(navigation).setCommand('plan')
+  navigation.start('codex','/project')
+  navigation.switchDraftEngine(navigation.getSnapshot(),'codex','claude')
+  assert.equal(activeDraft(navigation).getSnapshot().attachments.length,0)
+  assert.equal(source.getSnapshot().attachments.length,1)
 })
 
 test('a send stays pending across navigation and its receipt settles only that draft', () => {

@@ -96,6 +96,7 @@ async function startSession(options: Launch) {
 }
 
 export const engine = {
+  chatTool: true,
   dshLaunchOptions: (binding: NonNullable<AgyLaunch['agyDsh']>) => ({ agyDsh: binding }),
   id: 'agy',
   fixedOAuthConfigs: true,

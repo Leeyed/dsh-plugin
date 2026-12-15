@@ -13,6 +13,13 @@ function services<S extends object>(values: S) {
 
 const unexpected = () => assert.fail('unexpected host call')
 
+function directDraft(text: string, files: File[] = []) {
+  const draft = createNavigation(() => {}, null).draftFor({cwd:'/project'}, 'codex')
+  draft.setText(text)
+  draft.setAttachments(files.map((file,id)=>({id,file})))
+  return draft
+}
+
 function nativeContext(getDraft: () => string) {
   const scope = {}
   return { get: services({
@@ -147,12 +154,12 @@ test('startNativeFromDirect opens workspace and transfers direct draft when nati
     }),
   }
 
-  const transferred = await startNativeFromDirect(ctx, undefined, '/workspace/project', 'draft from codex', id => assert.equal(id, 'native-2'))
+  const transferred = await startNativeFromDirect(ctx, undefined, '/workspace/project', directDraft('draft from codex'), id => assert.equal(id, 'native-2'))
   assert.equal(transferred, true)
   assert.equal(openedWorkspace, 'ws:/workspace/project')
   assert.equal(nativeDraft, 'draft from codex')
 
-  const preserved = await startNativeFromDirect(ctx, 'ws:/workspace/project', '/workspace/project', 'should not overwrite', id => assert.equal(id, 'native-2'))
+  const preserved = await startNativeFromDirect(ctx, 'ws:/workspace/project', '/workspace/project', directDraft('should not overwrite'), id => assert.equal(id, 'native-2'))
   assert.equal(preserved, false)
   assert.equal(nativeDraft, 'draft from codex')
 })
@@ -165,7 +172,7 @@ test('cancelled workspace navigation leaves the previously selected handoff alon
     get: services({ uiSession: { adapter: { current: { getSnapshot: () => ({ key: 'previous' }) } } },
       sessions: undefined, conversation: undefined }),
   }
-  assert.equal(await startNativeFromDirect(ctx, 'workspace', undefined, '', () => assert.fail()), false)
+  assert.equal(await startNativeFromDirect(ctx, 'workspace', undefined, undefined, () => assert.fail()), false)
 })
 
 function nativeGroupFixture(connect = async () => 'blank') {
@@ -184,9 +191,13 @@ function nativeGroupFixture(connect = async () => 'blank') {
   const selection: string[] = []
   const changes: GroupChange[] = []
   let text = ''
+  let files: File[] = []
   const input = {
-    state: { getSnapshot: () => ({ draft: text }) },
+    phase: 'plain',
+    state: { getSnapshot: () => ({ draft: text, phase:input.phase, attachmentIds:files.map((_,i)=>String(i)) }) },
     setDraft: (value: string) => { text = value },
+    readFiles: () => ({ files, clear: () => { files = [] } }),
+    addFiles: (values: readonly File[]) => { files = [...values]; return true },
   }
   let navigation: AbortController | undefined
   const ctx = {
@@ -224,6 +235,50 @@ function nativeGroupFixture(connect = async () => 'blank') {
   return { ctx, draft, group, list, current, panelInfo, selection, changes, input }
 }
 
+test('plain files and images move together through native grouped drafts without extra persistence', async () => {
+  for (const text of ['', 'review these']) {
+    const {ctx,group,input,draft} = nativeGroupFixture()
+    const files = [new File(['notes'],'notes.txt'),new File(['image'],'photo.png',{type:'image/png'})]
+    const source = directDraft(text,files)
+    assert.equal(await startNativeFromDirect(ctx,'ws','/project',source,unexpected,{group,groupDraft:draft}),true)
+    assert.equal(source.getSnapshot().attachments.length,0)
+    assert.equal(source.getSnapshot().text,'')
+    assert.equal(input.readFiles().files[1],files[1])
+    const values = new Map<string,string>()
+    const storage = {getItem:(key:string)=>values.get(key) ?? null, setItem:(key:string,value:string)=>values.set(key,value), removeItem:(key:string)=>values.delete(key)}
+    const navigation = createNavigation(()=>{},storage)
+    startDirectFromNative(ctx,navigation,'agy','/project',{sessionId:'blank',groupDraft:draft})
+    const target = navigation.draftFor(navigation.getSnapshot(),'agy').getSnapshot()
+    assert.equal(target.text,text)
+    assert.equal(target.attachments[0].file,files[0])
+    assert.equal(target.attachments[1].file,files[1])
+    assert.equal(input.state.getSnapshot().draft,'')
+    assert.deepEqual(input.readFiles().files,[])
+    assert.doesNotMatch([...values.values()].join(''),/attachments|notes.txt|photo.png/)
+    const restored = createNavigation(()=>{},storage)
+    assert.equal(restored.draftFor(restored.getSnapshot(),'agy').getSnapshot().attachments.length,0)
+  }
+})
+
+test('native draft refusal, occupied input, busy state and late edits never split a CLI draft', async () => {
+  for (const state of ['refused','occupied','sending','edited','submitting']) {
+    const {ctx, input} = nativeGroupFixture()
+    const file = new File(['data'],'draft.txt')
+    const source = directDraft('keep',[file])
+    if (state === 'refused') input.addFiles = () => false
+    if (state === 'occupied') input.addFiles([new File([],'other.txt')])
+    if (state === 'sending') source.beginSend()
+    if (state === 'submitting') input.phase = 'submitting'
+    const opening = startNativeFromDirect(ctx,'ws','/project',source,()=>{})
+    if (state === 'edited') source.setText('updated')
+    assert.equal(await opening,false,state)
+    assert.equal(input.state.getSnapshot().draft,'')
+    assert.equal(input.readFiles().files.length,state==='occupied'?1:0)
+    assert.equal(source.getSnapshot().attachments[0].file,file)
+    assert.equal(source.getSnapshot().text,state==='edited'?'updated':'keep')
+  }
+})
+
 test('native group start selects the host blank and assigns only that ID when it leaves blank state', async () => {
   const { draft, group, list, selection, changes } = nativeGroupFixture()
   assert.equal(await draft.start(group), true)
@@ -236,6 +291,52 @@ test('native group start selects the host blank and assigns only that ID when it
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(changes, [{ action: 'move', kind: 'native', sessionId: 'blank', groupId: 'review', cwd: '/project' }])
   assert.equal(draft.getSnapshot(), null)
+})
+
+test('native to CLI refuses missing files, occupied drafts and in-flight input as a whole', async () => {
+  for (const state of ['missing','occupied','sending']) {
+    const {ctx, input, draft, group} = nativeGroupFixture()
+    await draft.start(group)
+    const navigation = createNavigation(()=>{},null)
+    const target = navigation.draftFor({cwd:group.cwd,groupId:group.id},'codex')
+    input.setDraft('keep native')
+    input.addFiles([new File([],'keep.txt')])
+    if (state==='missing') input.readFiles = () => ({files:[],clear:unexpected})
+    if (state==='occupied') target.setCommand('plan')
+    if (state==='sending') input.phase='sending'
+    const before = target.getSnapshot()
+    startDirectFromNative(ctx,navigation,'codex',group.cwd,{sessionId:'blank',groupDraft:draft})
+    assert.equal(target.getSnapshot(),before)
+    assert.equal(input.state.getSnapshot().attachmentIds.length,1)
+    assert.equal(input.state.getSnapshot().draft,'keep native')
+  }
+})
+
+test('handoff copies files and text between native and CLI without clearing the original or mixing drafts', () => {
+  const {input} = nativeGroupFixture()
+  const ctx = {get:services({
+    sessions:{scope:()=> 'scope',binding:unexpected},
+    conversation:{input:{for:()=>input,requestDraftInitialization:unexpected}},
+  })}
+  const navigation = createNavigation(()=>{},null)
+  const file = new File(['data'],'notes.txt')
+  const source = navigation.draftFor({id:'source'})
+  source.setAttachments([{id:0,file}])
+  source.setText('keep')
+  const direct = {sourceEngine:'claude',sourceSessionId:'source'}
+  openHandoffWithDraft(ctx,navigation,direct,'native','blank')
+  assert.equal(input.readFiles().files[0],file)
+  assert.equal(source.getSnapshot().attachments[0].file,file)
+  assert.equal(source.getSnapshot().text,'keep')
+  input.setDraft('new text')
+  openHandoffWithDraft(ctx,navigation,direct,'native','blank')
+  assert.equal(input.state.getSnapshot().draft,'new text')
+  openHandoffWithDraft(ctx,navigation,{sourceEngine:'native',sourceSessionId:'blank'},'codex','target')
+  const target = navigation.draftFor({id:'target'}).getSnapshot()
+  assert.equal(target.attachments[0].file,file)
+  assert.equal(target.text,'new text')
+  assert.equal(input.readFiles().files[0],file)
+  assert.equal(input.state.getSnapshot().draft,'new text')
 })
 
 test('composer switching DSH to CLI carries the current blank group and text to its workspace', async () => {
@@ -288,7 +389,7 @@ test('composer switching CLI to DSH keeps the group and never overwrites native 
   for (const [existing, text] of [['', '  CLI text\n'], ['keep native input', 'CLI text'], ['', '']]) {
     const { ctx, draft, group, list, changes, input } = nativeGroupFixture()
     input.setDraft(existing)
-    const transferred = await startNativeFromDirect(ctx, 'ws', '/project/', text, () => assert.fail(), { group, groupDraft: draft })
+    const transferred = await startNativeFromDirect(ctx, 'ws', '/project/', directDraft(text), () => assert.fail(), { group, groupDraft: draft })
     assert.equal(transferred, !existing && Boolean(text))
     assert.equal(input.state.getSnapshot().draft, existing || text)
     assert.equal(draft.getSnapshot()?.groupId, 'review')
@@ -301,7 +402,7 @@ test('composer switching CLI to DSH keeps the group and never overwrites native 
 test('a native target that is already persisted is neither opened nor grouped', async () => {
   const { ctx, draft, group, selection, list, changes, input } = nativeGroupFixture()
   list.set({ byId: { blank: { blank: false } } })
-  assert.equal(await startNativeFromDirect(ctx, 'ws', '/project', 'group text', () => assert.fail(), { group, groupDraft: draft }), false)
+  assert.equal(await startNativeFromDirect(ctx, 'ws', '/project', directDraft('group text'), () => assert.fail(), { group, groupDraft: draft }), false)
   assert.deepEqual(selection, [])
   assert.deepEqual(changes, [])
   assert.equal(draft.getSnapshot(), null)
@@ -314,7 +415,7 @@ test('changing the CLI source while native connect is pending leaves the new sel
   const navigation = createNavigation(() => {}, null)
   navigation.start('codex', '/project', 'review')
   const source = navigation.getSnapshot()
-  const opening = startNativeFromDirect(ctx, 'ws', '/project', 'group text', () => assert.fail(), {
+  const opening = startNativeFromDirect(ctx, 'ws', '/project', directDraft('group text'), () => assert.fail(), {
     groupDraft: draft, group, canOpen: () => navigation.getSnapshot() === source,
   })
   navigation.start('codex', '/project')

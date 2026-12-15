@@ -59,8 +59,9 @@ const usageFields = {
 
 function workspace(row: SummaryRow) {
   try {
-    const uris = JSON.parse(row.workspace_uris as string) as string[]
-    return fileURLToPath(uris[0])
+    const uris: unknown = JSON.parse(row.workspace_uris as string)
+    if (!Array.isArray(uris) || typeof uris[0] !== 'string') return
+    return {cwd:fileURLToPath(uris[0]), ...(uris.length > 1 ? {workspaceDiscovery:false as const} : {})}
   } catch { return undefined }
 }
 
@@ -145,7 +146,7 @@ function listDirectory(directory: string) {
       if (!isNativeId(remoteId) || ((row.step_count as number) <= 0 && !nativeParent)) return []
       const { archived, title } = agyAnnotations(directory, remoteId)
       return [{
-        remoteId, nativeParent, cwd: workspaces.get(remoteId) || workspaces.get(nativeParent),
+        remoteId, nativeParent, ...(workspaces.get(remoteId) ?? workspaces.get(nativeParent)),
         title: title || row.title || row.agent_name, createdAt: row.created_at, updatedAt: row.last_modified_time,
         status: status(row), archived, file,
       }]

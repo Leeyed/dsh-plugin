@@ -1,3 +1,5 @@
+import { messageTextIssue } from '../shared/message-text.mjs'
+
 type Reply = { role?: string; phase?: string | null; text?: string; interrupted?: boolean }
 type TranscriptRow = Reply & { timestamp?: number; completedAt?: number; turnUsage?: unknown; attachments?: readonly unknown[] }
 
@@ -25,10 +27,6 @@ export function isFinalReply(messages: readonly Reply[], index: number) {
   return finalReplyIndex(messages, turnAssistantIndices(messages, index)) === index
 }
 
-export function hasLocalAttachmentPaths(text: string) {
-  return /^[\t ]*Attached files \(local paths\):[\t ]*\r?$/m.test(text)
-}
-
 // A handoff is all-or-nothing: never silently drop unsafe or interrupted text.
 export function turnMessageText(messages: readonly Reply[], finalIndex: unknown) {
   if (!Array.isArray(messages) || typeof finalIndex !== 'number' || !Number.isSafeInteger(finalIndex) || finalIndex < 0 || finalIndex >= messages.length) return
@@ -39,8 +37,7 @@ export function turnMessageText(messages: readonly Reply[], finalIndex: unknown)
     const { text, interrupted } = messages[index]
     if (interrupted) return
     if (typeof text !== 'string' || !text.trim()) continue
-    if (text.trimStart().startsWith('<conversation_handoff>') || hasLocalAttachmentPaths(text) ||
-        /^\s*\/[\w:-]+(?:\s|$)/u.test(text)) return
+    if (messageTextIssue(text)) return
     parts.push(text)
   }
   return parts.join('\n\n')

@@ -1,5 +1,5 @@
-import { existsSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, lstatSync, statSync } from 'node:fs'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { codexDirectory } from './cli-directory.mjs'
 import { cleanHandoffTitle } from './handoff.mjs'
 import { lastModified, latestTimestamp, nativeUuid, openNativeDatabase, transcriptFiles, transcriptLines } from './native-history.mjs'
@@ -8,6 +8,7 @@ type NativeTime = string | number
 
 interface MetadataRow {
   id?: string | null
+  rollout_path?: string | null
   cwd?: string | null
   title?: string | null
   name?: string | null
@@ -88,22 +89,43 @@ export function workspaceExists(cwd: unknown): boolean {
   return typeof cwd === 'string' && statSync(cwd, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
-function storedMetadata(directory: string) {
+function storedMetadata(directory: string, onlyId?: string) {
   const metadata = new Map<MetadataRow['id'], MetadataRow>()
   const parents = new Map<SpawnEdge['child_thread_id'], SpawnEdge>()
   const db = openNativeDatabase(join(directory, 'state_5.sqlite'))
   if (!db) return { metadata, parents }
   try {
     const fields = new Set(db.prepare('PRAGMA table_info(threads)').all().map(column => column.name))
-    const names = metadataColumns.filter(name => fields.has(name))
-    const rows = names.length ? db.prepare('SELECT ' + names.join(', ') + ' FROM threads').all() as MetadataRow[] : []
+    const names: (keyof MetadataRow)[] = metadataColumns.filter(name => fields.has(name))
+    const single = onlyId && fields.has('id')
+    if (single && fields.has('rollout_path')) names.push('rollout_path')
+    const rows = names.length ? db.prepare('SELECT ' + names.join(', ') + ' FROM threads' + (single ? ' WHERE id=?' : ''))
+      .all(...(single ? [onlyId] : [])) as MetadataRow[] : []
     for (const row of rows) metadata.set(row.id, row)
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='thread_spawn_edges'").get()) {
-      const edges = db.prepare('SELECT parent_thread_id, child_thread_id, status FROM thread_spawn_edges').all() as SpawnEdge[]
+      const edges = db.prepare('SELECT parent_thread_id, child_thread_id, status FROM thread_spawn_edges' + (onlyId ? ' WHERE child_thread_id=?' : ''))
+        .all(...(onlyId ? [onlyId] : [])) as SpawnEdge[]
       for (const edge of edges) parents.set(edge.child_thread_id, edge)
     }
     return { metadata, parents }
   } finally { db.close() }
+}
+
+function indexedTranscript(directory: string, id: string, file: MetadataRow['rollout_path']) {
+  if (typeof file !== 'string' || !isAbsolute(file) || file.includes('\0') || !nativeUuid.test(id)) return
+  const [root, ...parts] = relative(directory, file).split(sep)
+  const archived = root === 'archived_sessions'
+  if (archived ? parts.length !== 1 : root !== 'sessions' || parts.length > 4) return
+  const name = parts.pop()
+  if (!name?.endsWith(`${id}.jsonl`) && !name?.endsWith(`${id}.jsonl.zst`)) return
+  // Match transcriptFiles: the history root can be shared, but never follow
+  // nested links or a stale path into a different account's tree.
+  let parent = join(directory, root)
+  for (const part of parts) {
+    parent = join(parent, part)
+    if (!lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()) return
+  }
+  if (join(parent, name) === file && lstatSync(file, { throwIfNoEntry: false })?.isFile()) return { file, archived }
 }
 
 function nativeSource(value: unknown): unknown {
@@ -127,16 +149,17 @@ export async function list({ home, directory = codexDirectory(home === undefined
   directory?: string
   remoteId?: string
 }): Promise<IndexEntry[]> {
-  const { metadata, parents } = storedMetadata(directory)
+  const { metadata, parents } = storedMetadata(directory, onlyId)
   const titles = new Map<string, string>()
   const index = join(directory, 'session_index.jsonl')
   if (existsSync(index)) {
     for await (const entry of transcriptLines(index)) {
       const row = entry as SessionIndexRow
-      if (row.id && row.thread_name) titles.set(row.id, row.thread_name)
+      if (row.id && row.thread_name && (!onlyId || row.id === onlyId)) titles.set(row.id, row.thread_name)
     }
   }
-  const files = [
+  const indexed = onlyId && indexedTranscript(directory, onlyId, metadata.get(onlyId)?.rollout_path)
+  const files = indexed ? [indexed] : [
     ...transcriptFiles(join(directory, 'sessions'), 3).map(file => ({ file, archived: false })),
     ...transcriptFiles(join(directory, 'archived_sessions')).map(file => ({ file, archived: true })),
   ]

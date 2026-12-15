@@ -66,9 +66,14 @@ export function openCliWire(engine: Engine, command: string, args: string[], { c
     child.stdin.write(JSON.stringify(message) + '\n')
   }
 
-  async function request(method: string, params?: Record<string,unknown>, optionalTimeout?: number) {
+  async function request(method: string, params?: Record<string,unknown>, optionalTimeout?: number, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const id = protocol.requestId(++nextId)
     const result = Promise.withResolvers<unknown>()
+    const abort = () => {
+      if (!failure && engine === 'claude') send({ type: 'control_cancel_request', request_id: id })
+      result.reject(signal?.reason)
+    }
     const timer = setTimeout(() => {
       const error = new Error(`${label} timed out during ${method}`)
       if (optionalTimeout === undefined) void close(error)
@@ -76,9 +81,11 @@ export function openCliWire(engine: Engine, command: string, args: string[], { c
     }, optionalTimeout ?? 30_000)
     try {
       pending.set(id, { method, ...result })
+      signal?.addEventListener('abort', abort, { once: true })
       send(protocol.encode(id, method, params))
       return await result.promise
     } finally {
+      signal?.removeEventListener('abort', abort)
       pending.delete(id)
       clearTimeout(timer)
     }

@@ -1,4 +1,4 @@
-import { Component, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import { DocumentModulesContext } from './DocumentPreview.tsx'
 import { createPtyTerminalModel } from './terminal-session.mts'
@@ -9,17 +9,19 @@ type Theme = { fontFamilies: { terminal: string }; fontSizes: { terminal: number
 const fallbackTheme = { fontFamilies: { terminal: '' }, fontSizes: { terminal: 13 } }
 const darkFallbackTheme = { ...fallbackTheme }
 type Model = ReturnType<typeof createPtyTerminalModel>
-type TerminalBodyProps = {
+export type TerminalBodyProps = {
   useTabInfo(): { tab: { id: string; visible: boolean; actions: { openTab(): void } } }
   useTerminal(id: string): ReturnType<Model['getSnapshot']>
   useTheme<T>(selector: (theme: Theme) => T): T
   view(id: string): Model
   t(key: string, params?: Record<string, string>): string
 }
+export type TerminalHost = { getTheme(): Theme | undefined; subscribeTheme(listener: () => void): () => void }
+export const TerminalHostContext = createContext<TerminalHost | null>(null)
 type TerminalProps = {
   id: string; termId: string; initialCwd: string; onTitle(title: string): void; onReplaceTerminal(): void
   t(key: string, params?: Record<string, string>): string
-  terminalHost: { getTheme(): Theme | undefined; subscribeTheme(listener: () => void): () => void }
+  terminalHost: TerminalHost
 }
 
 function isTerminalBody(body: unknown): body is ComponentType<TerminalBodyProps> {
@@ -46,24 +48,36 @@ class TerminalErrorBoundary extends Component<{ children: ReactNode }, { error: 
   }
 }
 
-export function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onReplaceTerminal, t }: TerminalProps) {
+export function useNativeTerminalBody() {
   const [NativeTerminalBody, setNativeTerminalBody] = useState<ComponentType<TerminalBodyProps> | null>(null)
   const [loadError, setLoadError] = useState('')
-  const terminalTitle = useRef(onTitle)
-  terminalTitle.current = onTitle
-  const model = useMemo(() => createPtyTerminalModel(id, termId, initialCwd, title => terminalTitle.current(title)), [id, termId, initialCwd])
-
   const getModules = useContext(DocumentModulesContext)
   useEffect(() => {
     let active = true
-    Promise.resolve().then(() => getModules?.()?.importChunk('@deepseek-ai/dsh-client-ui-sidebar-terminal', 'client.terminal.js'))
+    Promise.resolve().then(() => active && getModules?.()?.importChunk('@deepseek-ai/dsh-client-ui-sidebar-terminal', 'client.terminal.js'))
       .then(module => {
         const body = module && typeof module === 'object' && 'TerminalBody' in module ? module.TerminalBody : undefined
         if (!isTerminalBody(body)) throw new Error('Terminal renderer unavailable')
         if (active) setNativeTerminalBody(() => body)
-      }).catch(error => { if (active) setLoadError(error instanceof Error ? error.message : 'Failed to load terminal') })
+      }).catch(error => { if (active) setLoadError(error instanceof Error && error.message || 'Failed to load terminal') })
     return () => { active = false }
   }, [getModules])
+  return { NativeTerminalBody, loadError }
+}
+
+const subscribeWithoutTheme = () => () => {}
+export function useNativeTerminalTheme(terminalHost: TerminalHost | null): TerminalBodyProps['useTheme'] {
+  const readThemeSnapshot = useCallback(() => terminalHost?.getTheme() ??
+    (typeof document !== 'undefined' && document.body?.hasAttribute('data-ds-dark-theme') ? darkFallbackTheme : fallbackTheme), [terminalHost])
+  const subscribe = terminalHost?.subscribeTheme ?? subscribeWithoutTheme
+  return selector => selector(useSyncExternalStore(subscribe, readThemeSnapshot, readThemeSnapshot))
+}
+
+export function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle, onReplaceTerminal, t }: TerminalProps) {
+  const terminalTitle = useRef(onTitle)
+  terminalTitle.current = onTitle
+  const model = useMemo(() => createPtyTerminalModel(id, termId, initialCwd, title => terminalTitle.current(title)), [id, termId, initialCwd])
+  const { NativeTerminalBody, loadError } = useNativeTerminalBody()
 
   const useTabInfo = useMemo(() => () => ({
     tab: {
@@ -76,9 +90,7 @@ export function RightbarTerminal({ id, termId, initialCwd, terminalHost, onTitle
   }), [termId, onReplaceTerminal])
 
   const useTerminal = useCallback(() => useSyncExternalStore(model.subscribe, model.getSnapshot), [model])
-  const readThemeSnapshot = useCallback(() => terminalHost.getTheme() ??
-    (typeof document !== 'undefined' && document.body?.hasAttribute('data-ds-dark-theme') ? darkFallbackTheme : fallbackTheme), [terminalHost])
-  const useTheme: TerminalBodyProps['useTheme'] = selector => selector(useSyncExternalStore(terminalHost.subscribeTheme, readThemeSnapshot, readThemeSnapshot))
+  const useTheme = useNativeTerminalTheme(terminalHost)
 
   const terminalT = useMemo<TerminalBodyProps['t']>(() => (key, params) => {
     switch (key) {

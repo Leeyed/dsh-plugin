@@ -109,12 +109,7 @@ export function AgentSwitchControl({
 
   const label = agentDisplayName(engines, currentEngine, t)
   const items = [
-    ...targets.map(item => ({
-      id: item.id,
-      label: item.label,
-      icon: item.icon,
-      disabled: item.current,
-    })),
+    ...targets,
     ...(hasMessages ? [
       { type: 'separator' as const, id: '__handoff_sep' },
       {
@@ -137,6 +132,7 @@ export function AgentSwitchControl({
       portal
       side="top"
       align="end"
+      listClassName="dchat-agent-menu"
       onClose={() => setOpen(false)}
       items={items}
       selectedId={currentEngine}

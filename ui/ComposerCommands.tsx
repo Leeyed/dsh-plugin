@@ -1,9 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { IconPlusOutlineMedium, isMobileDevice, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import composerCss from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/InputBar.module.css'
 import { MenuView } from '@deepseek-ai/dsh-client-ui-input-trigger/src/client/MenuView.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { listWorkspaceFiles } from './chat-api.mts'
+import { recipientCandidates, recipientDirectory, recipientQuery, type RecipientContext } from './recipient-candidates.mts'
 import type { InputTriggerCandidate, InputTriggerCrumb, MenuState } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { stageCommand } from './composer-state.mts'
 import {
@@ -13,17 +14,17 @@ import {
 
 const emptyHeaders = new Map<string, InputTriggerCrumb[]>()
 type Range = ReturnType<typeof slashCommandAt>
-type Props = {
+type Props = RecipientContext & {
   input: React.RefObject<HTMLTextAreaElement | null>; draft: string; onDraft(text: string): void
   onNativeChoice?(entry: MenuEntry, text: string, range: Range): boolean
   entries: readonly MenuEntry[]; addItems: readonly MenuEntry[]; sessionId?: string; disabled: boolean
   t(key: string): string
 }
 type MentionState = { key: string; status: 'idle' | 'pending' | 'ready'; entries: MentionEntry[] }
-type Pick = MenuEntry | { id: string; mention: MentionEntry }
+type Pick = MenuEntry | { id: string; mention: MentionEntry } | {id: string; recipient: string}
 type Key = React.KeyboardEvent<HTMLTextAreaElement>
 
-export function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, addItems, sessionId, disabled, t }: Props) {
+export function useComposerCommands({ input, draft, onDraft, onNativeChoice, entries, addItems, sessionId, disabled, t, engines, workspaceSource, sourceCwd }: Props) {
   const source = `direct-chat-command-${useId()}`
   const mentionSource = `direct-chat-mention-${useId()}`
   const caretAfterUpdate = useRef<number | null>(null)
@@ -34,6 +35,7 @@ export function useComposerCommands({ input, draft, onDraft, onNativeChoice, ent
   const [dismissedDraft, setDismissedDraft] = useState<string | null>(null)
   const [plusOpen, setPlusOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [directory, setDirectory] = useState<{source:string; rows: Parameters<typeof recipientCandidates>[0]} | null>(null)
   const [mentionState, setMentionState] = useState<MentionState>({ key: '', status: 'idle', entries: [] })
   const typedRange = selection && slashCommandAt(draft, selection.start, selection.end)
   const slashRange = !plusOpen && dismissedDraft !== draft ? typedRange : null
@@ -42,6 +44,18 @@ export function useComposerCommands({ input, draft, onDraft, onNativeChoice, ent
     : null
   const mentionParts = mentionRange ? splitMentionQuery(mentionRange.query) : null
   const mentionKey = mentionParts && sessionId ? `${sessionId}:${mentionParts.dir}` : ''
+  const query = mentionRange && recipientQuery(mentionRange.query, draft[mentionRange.start + 1] === '"')
+  const sourceKey = query != null ? sessionId : undefined
+  useEffect(() => {
+    if (!sourceKey) { setDirectory(null); return }
+    const lookup = recipientDirectory(sourceKey)
+    let current = true
+    void lookup.load().then(rows => { if (current) setDirectory({ source: sourceKey, rows }) })
+    return () => { current = false; lookup.dispose() }
+  }, [sourceKey])
+  const recipients = useMemo(() => sourceKey && directory?.source === sourceKey && query != null
+    ? recipientCandidates(directory.rows, sourceKey, query, { engines, sourceCwd, workspaceSource, t }) : [],
+  [directory, query, sourceKey, engines, sourceCwd, workspaceSource, t])
 
   useEffect(() => {
     fileCache.current.clear()
@@ -73,7 +87,8 @@ export function useComposerCommands({ input, draft, onDraft, onNativeChoice, ent
   const mentionEntries = mentionRange && mentionState.key === mentionKey
     ? filterMentionEntries(mentionState.entries, mentionParts?.needle ?? '')
     : []
-  const mentionActive = Boolean(mentionRange && (mentionPending || mentionEntries.length > 0))
+  const loadingRecipients = Boolean(sourceKey && directory?.source !== sourceKey)
+  const mentionActive = Boolean(mentionRange && (loadingRecipients || recipients.length || mentionPending || mentionEntries.length > 0))
   const mode = commandItems.length > 0 ? 'command' : mentionActive ? 'mention' : null
   const allItems: { entry: Pick; candidate: InputTriggerCandidate }[] = mode === 'command'
     ? commandItems
@@ -82,12 +97,16 @@ export function useComposerCommands({ input, draft, onDraft, onNativeChoice, ent
           entry: { id: `mention:${entry.path}`, mention: entry },
           candidate: {
             name: entry.name,
+            section: t('mention.files'),
             label: entry.name,
             icon: entry.directory ? 'folder' : 'file',
             drill: entry.directory,
           },
         }))
       : []
+  if (mode === 'mention' && !mentionPending) for (const candidate of recipients) {
+    if (candidate.value) allItems.push({ entry: { id: candidate.value, recipient: candidate.value }, candidate })
+  }
   const open = mode !== null
   const activeSource = mode === 'mention' ? mentionSource : source
   const activeIndex = allItems.length > 0 ? Math.max(0, allItems.findIndex(({ entry }) => entry.id === selectedId)) : -1
@@ -111,7 +130,7 @@ export function useComposerCommands({ input, draft, onDraft, onNativeChoice, ent
     generation: 0,
     groups: open ? [{
       source: activeSource,
-      status: mode === 'mention' && mentionPending ? 'pending' : 'ready',
+      status: mode === 'mention' && (mentionPending || loadingRecipients) ? 'pending' : 'ready',
       showGroupTitle: false,
       items: allItems.map(({ candidate }) => candidate),
     }] : [],
@@ -147,6 +166,14 @@ export function useComposerCommands({ input, draft, onDraft, onNativeChoice, ent
 
   const choose = (entry: Pick | undefined, range = slashRange, action?: 'pick' | 'drill') => {
     if (!entry || disabled) return
+    if ('recipient' in entry) {
+      if (!mentionRange || !selection || input.current?.value !== draft) return
+      close()
+      const tail = draft.slice(selection.start)
+      const prefix = draft.slice(0, mentionRange.start) + entry.recipient + (/^\s/.test(tail) ? '' : ' ')
+      updateDraft({text: prefix + tail, caret: prefix.length})
+      return
+    }
     if ('mention' in entry) {
       if (!mentionRange) return
       const drill = action === 'drill' && entry.mention.directory
@@ -198,10 +225,10 @@ export function useComposerCommands({ input, draft, onDraft, onNativeChoice, ent
       return true
     }
     if (event.key === 'Enter' || event.key === 'Tab') {
-      if (allItems.length === 0) return false
+      if (allItems.length === 0 && !mentionPending && !loadingRecipients) return false
       event.preventDefault()
       const picked = allItems[activeIndex]?.entry
-      const action = event.key === 'Tab' && picked && 'mention' in picked && picked.mention.directory ? 'drill' : undefined
+      const action = event.key === 'Tab' && allItems[activeIndex]?.candidate.drill ? 'drill' : undefined
       if (!event.repeat) choose(picked, slashRange, action)
       return true
     }
@@ -218,7 +245,8 @@ export function useComposerCommands({ input, draft, onDraft, onNativeChoice, ent
   }
 
   return {
-    dropdown: open && <div className={composerCss.overlayAnchor} data-composer-overlay>
+    dropdown: open && <div className={composerCss.overlayAnchor} data-composer-overlay
+      data-recipient-selected={activeIndex >= 0 && 'recipient' in allItems[activeIndex].entry ? '' : undefined}>
       <MenuView menu={createSnapshotStore(menuState)} headers={createSnapshotStore<ReadonlyMap<string, readonly InputTriggerCrumb[]>>(mentionCrumbs)}
         t={key => menuLabels[key] ?? key}
         onPick={(_, index, action) => choose(allItems[index]?.entry, slashRange, action)}

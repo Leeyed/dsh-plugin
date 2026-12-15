@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { Button, Checkbox, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, IconChevronDownOutlineRegular, Input, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { mcpEngines } from '../shared/session-config-mcp.mjs'
 import { configError, isBinding, mcpBinding, mcpOwners, requestConfigs,
   type Binding, type Config, type ConfigChange, type ConfigSnapshot, type Draft } from './session-config-settings.mts'
@@ -91,7 +91,9 @@ export function SessionConfigSettings({ active = true, engineSource, t }: Props)
   }
 
   const bindingLabel = (binding: Binding) => t(`sessionConfigs.mcpBinding.${binding}`)
-  const feedback = notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'dchat-archive-error' : undefined}>
+  const feedback = notice && <p role={notice.error ? 'alert' : 'status'}
+    className={notice.error ? 'dchat-settings-notice dchat-archive-error' : 'dchat-settings-notice'}
+    data-tone={notice.error ? 'error' : 'info'}>
     {t(`sessionConfigs.${notice.key}`)}{notice.status ? ` (HTTP ${notice.status})` : ''}
   </p>
 
@@ -114,31 +116,38 @@ export function SessionConfigSettings({ active = true, engineSource, t }: Props)
         {fields.map(field => {
           const available = snapshot[field]
           const options = [...new Set([...available, ...draft[field]])]
+          const isMcp = field === 'mcpServers'
           return <div key={field} className="dchat-profile-field" role="group" aria-label={t(`sessionConfigs.${field}`)}>
-            <span className="dchat-profile-field-label">{t(`sessionConfigs.${field}`)}</span>
-            {options.length ? <div className="dchat-shared-checkboxes">
+            <div className="dchat-config-field-head">
+              <span className="dchat-profile-field-label">{t(`sessionConfigs.${field}`)}</span>
+              {options.length > 0 && <span className="dchat-config-count">{draft[field].length}/{options.length}</span>}
+            </div>
+            {options.length ? <div className={isMcp ? 'dchat-config-mcp-list' : 'dchat-shared-checkboxes'}>
               {options.map(name => {
                 const checked = draft[field].includes(name)
                 const checkbox = <Checkbox key={name} disabled={busy} checked={checked}
                   label={available.includes(name) ? name : t('sessionConfigs.unavailable', { name })}
                   className="dchat-archive-engine" onChange={selected => toggle(field, name, selected)} />
-                if (field !== 'mcpServers') return checkbox
+                if (!isMcp) return checkbox
                 const owners = mcpOwners(snapshot, name)
                 const binding = mcpBinding(draft, name)
-                return <div key={name} className="dchat-mcp-check-item" style={{ flexWrap: 'wrap', minWidth: 0, maxWidth: '100%' }}>
+                return <div key={name} className="dchat-mcp-check-item dchat-config-mcp-row" data-checked={checked || undefined}>
                   {checkbox}
-                  {checked && <select className="dchat-option-trigger" style={{ maxWidth: '100%' }}
-                    aria-label={t('sessionConfigs.mcpBindingLabel', { name })} value={binding} disabled={busy}
-                    onChange={event => {
-                      const value = event.target.value
-                      if (isBinding(value)) setDraft(current => current && ({ ...current, mcpBindings: { ...current.mcpBindings, [name]: value } }))
-                    }}>
-                    {mcpEngines.filter(origin => owners.includes(origin) || origin === binding).map(origin =>
-                      <option key={origin} value={origin} disabled={!owners.includes(origin)}>
-                        {owners.includes(origin) ? bindingLabel(origin) : t('sessionConfigs.unavailable', { name: bindingLabel(origin) })}
-                      </option>)}
-                    <option value="engine">{bindingLabel('engine')}</option>
-                  </select>}
+                  {checked && <span className="dchat-select-wrap dchat-config-mcp-select">
+                    <select
+                      aria-label={t('sessionConfigs.mcpBindingLabel', { name })} value={binding} disabled={busy}
+                      onChange={event => {
+                        const value = event.target.value
+                        if (isBinding(value)) setDraft(current => current && ({ ...current, mcpBindings: { ...current.mcpBindings, [name]: value } }))
+                      }}>
+                      {mcpEngines.filter(origin => owners.includes(origin) || origin === binding).map(origin =>
+                        <option key={origin} value={origin} disabled={!owners.includes(origin)}>
+                          {owners.includes(origin) ? bindingLabel(origin) : t('sessionConfigs.unavailable', { name: bindingLabel(origin) })}
+                        </option>)}
+                      <option value="engine">{bindingLabel('engine')}</option>
+                    </select>
+                    <IconChevronDownOutlineRegular size={12} className="dchat-select-chevron" aria-hidden="true" />
+                  </span>}
                 </div>
               })}
             </div> : <p>{t('sessionConfigs.none')}</p>}
@@ -156,21 +165,34 @@ export function SessionConfigSettings({ active = true, engineSource, t }: Props)
         <Button variant="primary" size="sm" disabled={busy} onClick={() => { setNotice(null); setDraft(blankConfig) }}>{t('sessionConfigs.add')}</Button>
       </div>
       {snapshot.configs.length ? <ul className="dchat-archive-rows">
-        {snapshot.configs.map(config => <li className="dchat-archive-row" key={config.id}>
+        {snapshot.configs.map(config => <li className="dchat-archive-row dchat-config-card" key={config.id}>
           <div className="dchat-archive-detail">
-            <strong className="dchat-archive-title" title={config.name}>{config.name}</strong>
-            {config.readOnly && <span className="dchat-archive-meta">{t('sessionConfigs.readOnly')}</span>}
-            {fields.map(field => <p key={field}>
-              {t(`sessionConfigs.${field}`)}: {config[field].map(name => field === 'mcpServers'
-                ? t('sessionConfigs.mcpBindingSummary', { name, binding: bindingLabel(mcpBinding(config, name)) })
-                : name).join(', ') || t('sessionConfigs.none')}
-            </p>)}
+            <div className="dchat-profile-title-row">
+              <strong className="dchat-archive-title" title={config.name}>{config.name}</strong>
+              {config.readOnly && <Tag tone="neutral">{t('sessionConfigs.readOnly')}</Tag>}
+            </div>
+            <div className="dchat-config-meta-list">
+              {fields.map(field => {
+                const entries = config[field]
+                return <div key={field} className="dchat-config-meta-row">
+                  <span className="dchat-config-meta-label">{t(`sessionConfigs.${field}`)}</span>
+                  {entries.length > 0 ? <div className="dchat-config-tags">
+                    {entries.map(name => <Tag key={name} tone="neutral">
+                      {field === 'mcpServers'
+                        ? t('sessionConfigs.mcpBindingSummary', { name, binding: bindingLabel(mcpBinding(config, name)) })
+                        : name}
+                    </Tag>)}
+                  </div> : <span className="dchat-config-meta-empty">{t('sessionConfigs.none')}</span>}
+                </div>
+              })}
+            </div>
           </div>
           <div className="dchat-archive-actions">
             <Button variant="outline" size="sm" disabled={busy || config.readOnly} onClick={() => openDraft(config)}>
               {t('sessionConfigs.edit')}
             </Button>
-            <Button variant="outline" size="sm" disabled={busy || config.readOnly}
+            <Button variant="outline" size="sm" className={config.readOnly ? undefined : 'dchat-profile-danger'}
+              disabled={busy || config.readOnly}
               onClick={() => { setNotice(null); setPendingDelete(config) }}>
               {t('archiveSettings.delete')}
             </Button>

@@ -54,6 +54,45 @@ test('replays mixed Codex records without duplicating messages, reasoning or she
   assert.equal(step.tool, reply.tools?.[0])
 })
 
+test('replays both Codex web search history layouts and preserves the following answer', async t => {
+  const url = 'https://example.test/manual'
+  const rawUrl = 'https://fixture-user:fixture-pass@example.test/manual?token=fixture-token#fixture-anchor'
+  const search = { type: 'search', query: 'fixture manual', queries: ['fixture manual', 'fixture setup'] }
+  const open = { type: 'open_page', url: rawUrl }
+  const rows = await replay(t, [
+    event('task_started', { turn_id: 'search-turn' }),
+    event('user_message', { message: 'Find the manual.' }),
+    event('agent_message', { message: 'Checking.', phase: 'commentary' }),
+    event('web_search_begin', { call_id: 'search' }),
+    event('web_search_end', { call_id: 'search', query: 'fixture manual', action: search }),
+    response('web_search_call', { id: 'search', status: 'completed', action: search }),
+    event('item_completed', { item: { type: 'WebSearch', id: 'open', query: rawUrl, action: open } }),
+    response('web_search_call', { id: 'open', status: 'completed', action: open }),
+    response('function_call', { namespace: 'web', name: 'run', call_id: 'extension' }),
+    event('item_completed', { item: { type: 'Extension', kind: 'web.search', id: 'extension', query: '',
+      action: { type: 'findInPage', url: rawUrl, pattern: 'setup' } } }),
+    response('web_search_call', { status: 'completed', action: { type: 'find_in_page', url: rawUrl, pattern: 'install' } }),
+    event('item_completed', { item: { type: 'webSearch', id: 'fallback', query: 'legacy query', action: null } }),
+    event('item_completed', { item: { type: 'AgentMessage', id: 'answer', phase: 'final_answer',
+      content: [{ type: 'Text', text: 'See the manual.' }] } }),
+    response('message', { id: 'answer', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'See the manual.' }] }),
+    event('task_complete', { turn_id: 'search-turn' }, timestamp),
+  ])
+  assert.deepEqual(rows.map(row => row.text), ['Find the manual.', 'Checking.', 'See the manual.'])
+  const reply = rows[2]
+  assert.equal(reply.role, 'assistant')
+  assert.equal(reply.phase, 'final_answer')
+  assert.equal(reply.completedAt, Date.parse(timestamp))
+  assert.deepEqual(reply.tools?.map(tool => [tool.kind, tool.status, tool.title, tool.locations]), [
+    ['search', 'completed', 'Web search: fixture manual; fixture setup', undefined],
+    ['search', 'completed', `Web search: ${url}`, undefined],
+    ['search', 'completed', `Web search: 'setup' in ${url}`, undefined],
+    ['search', 'completed', `Web search: 'install' in ${url}`, undefined],
+    ['search', 'completed', 'Web search: legacy query', undefined],
+  ])
+  assert.deepEqual(reply.steps, reply.tools?.map(tool => ({ kind: 'tool', tool })))
+})
+
 test('retains the completed footer across rollback and distinguishes aborted and open turns', async t => {
   const usage = { input_tokens: 9, cached_input_tokens: 2, output_tokens: 4, reasoning_output_tokens: 1, total_tokens: 13 }
   const turn = (id: string) => [event('task_started', { turn_id: id }), event('user_message', { message: id }),

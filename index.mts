@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { EngineEmit } from './engines/types.mjs'
 import type { RuntimeEngine } from './registry.mjs'
 import { nativeHandoffHost, type PluginHost, type PluginConfig } from './server/plugin-host.mjs'
+import { registerDshChatTool } from './server/dsh-chat-tool.mjs'
 import type { Adapter, LiveSession, InitialRecord } from './server/live-session.mjs'
 import type { SessionEvent } from './server/session-events.mjs'
 import type { MessageDeliveryDependencies } from './server/message-delivery.mjs'
@@ -42,7 +43,7 @@ import { createEngineAdmin } from './server/engine-admin.mjs'
 import { createSessionWorkspaceHttp } from './server/session-workspace-http.mjs'
 import { sendDirectoryDownload } from './server/workspace-archive.mjs'
 import { cancelIdleRelease, createLiveSession, hasPendingTools, syncTurnWait } from './server/live-session.mjs'
-import { handoffOptions, changedHandoffOptions, selectedHandoffOptions, verifyHandoffOptions, deliverManualHandoff } from './server/message-delivery.mjs'
+import { handoffOptions, changedHandoffOptions, selectedHandoffOptions, verifyHandoffOptions, deliverManualHandoff, deliverChatMessage } from './server/message-delivery.mjs'
 import { sessionGroupStore } from './server/session-groups.mjs'
 import { changeKey, previousNativeIds, isPreviousNativeParent, isChild, indexedRecord, visibleRecords,
   relatedSessionIds, groupMemberIds, changeGroup } from './server/session-identity.mjs'
@@ -57,6 +58,8 @@ import { createSessionEvents } from './server/session-events.mjs'
 import { compareNativeHistory, compareNativeTail } from './server/native-merge.mjs'
 import { pendingQueueItem } from './server/turn-input.mjs'
 import { createSessionTurns } from './server/session-turns.mjs'
+import { createModelRefresh } from './server/session-model-refresh.mjs'
+import { sideQuestionText } from './shared/side-question.mjs'
 import { createTranscriptView } from './server/session-transcript.mjs'
 import { nativeCatalog, nativeId, nativeUuid } from './server/native-history.mjs'
 import { terminalResumeCommand } from './server/terminal-resume.mjs'
@@ -70,13 +73,17 @@ import { nativeSessionHeader, readNativeSessionForHandoff } from './server/hando
 import { createHandoffHttp, type HandoffFields } from './server/handoff-http.mjs'
 import { createHandoffStore } from './server/handoff-store.mjs'
 import { createNativeHandoffBridge } from './server/native-handoff-bridge.mjs'
-import { resolveDshMessage, validHostSessionId } from './server/dsh-message-source.mjs'
+import { recentDshMessages, resolveDshMessage, validHostSessionId } from './server/dsh-message-source.mjs'
+import { readTail } from './server/chat-read.mjs'
 import { deliverDshMessage } from './server/dsh-message-target.mjs'
 import { body, isObject, json, reject, requestError, textField } from './server/http.mjs'
 import { attachmentFilename, attachmentsFor, createSessionAttachments } from './server/session-attachments.mjs'
 import { createSessionStorage, messageCount, validSessionId } from './server/session-storage.mjs'
 import { createSessionResidency, type LoadSession } from './server/session-residency.mjs'
 import { createSessionViewState } from './server/session-view-state.mjs'
+import { workspaceDiscovery, type WorkspaceCandidate } from './server/workspace-discovery.mjs'
+import { createChatToolServer, type ChatTool } from './server/chat-tool.mjs'
+import { createChatSend } from './server/chat-send.mjs'
 
 type Identity = Pick<SessionRecord, 'engine' | 'id' | 'remoteId'>
 type Row = SessionRecord | (Entry & Partial<SessionRecord>)
@@ -88,7 +95,7 @@ function permissionDetail(input: unknown) {
 }
 
 export const name = 'direct-chat'
-export const inject = { webServer: true, connection: true, subprocess: false, llm: false, attachments: false, settings: false, credentials: false, deepseekAccount: false, configEditor: false, launchEnvironment: false, sessionQuery: false, sessions: false, agents: false, sessionController: false, sessionPersistence: false, agentDefaultModel: false, workspaceRegistry: false }
+export const inject = { webServer: true, connection: true, tools: false, subprocess: false, llm: false, attachments: false, settings: false, credentials: false, deepseekAccount: false, configEditor: false, launchEnvironment: false, sessionQuery: false, sessions: false, agents: false, sessionController: false, sessionPersistence: false, agentDefaultModel: false, workspaceRegistry: false }
 const base = '/api/direct-chat/sessions'
 const store = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'direct-chat')
 
@@ -99,6 +106,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
   const sessions = new Map<string, LiveSession>()
   const sessionStorage = createSessionStorage(store, message => ctx.logger?.warn?.(message))
   const pendingMessageSends = new Set()
+  const pendingDrafts = new Set<string>()
   const pendingHandoffOptions = new Set()
   const handoffStore = createHandoffStore(store)
   handoffStore.cleanupOldEntries()
@@ -550,7 +558,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       const r = s.record
       if (isChild(r)) continue
       const pendingReviews = pendingReviewArtifactsForStatus(s)
-      const hasAttention = s.permissions.size > 0 || s.elicitations.size > 0 || pendingReviews.length > 0
+      const hasAttention = s.permissions.size > 0 || s.elicitations.size > 0 || pendingReviews.length > 0 || chatSend.view(s)?.request
       const state = hasAttention
         ? 'attention'
         : ((!configuringDshOnly(s) && s.busy) || hasPendingTools(s) || showsRunningAgents(s))
@@ -598,9 +606,12 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     }
     return items.sort((a, b) => b.updatedAt - a.updatedAt)
   }
+  function globalStatus() {
+    return {petEnabled:petEnabled(),sessions:sessionStatusSnapshot(),nativeHandoffs:nativeHandoffSnapshot(),nativeChatRequests:chatSend.nativeRequests()}
+  }
   function broadcastGlobalStatus(extra?: object) {
     if (!statusClients.size) return
-    const payload = { petEnabled: petEnabled(), sessions: sessionStatusSnapshot(), nativeHandoffs: nativeHandoffSnapshot(), ...(extra || {}) }
+    const payload = { ...globalStatus(), ...extra }
     const frame = 'data: ' + JSON.stringify(payload) + '\n\n'
     for (const client of statusClients) client.write(frame)
   }
@@ -614,6 +625,9 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     ctx.logger?.warn?.('Cannot read profiles.json; skipped account directory checks')
   }
   const controller = new AbortController()
+  const modelRefresh = createModelRefresh(controller.signal)
+  const discovery = workspaceDiscovery({directory:viewDir, registry:ctx.workspaceRegistry, signal:controller.signal,
+    warn:message=>ctx.logger?.warn?.(message)})
   const { namedConfigs, requireSessionConfig, supportsNamedSource, checkNamedLaunch, profileConfigChoices, supportsDsh, startConfigured } = createSessionLaunch({
     store, presets: config.sessionConfigs, signal: controller.signal, engineProfiles, prepareProfileLinks, dshGateway,
     capabilities: engine => engines.get(engine),
@@ -704,7 +718,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       canSwitchConfig:canConfigure && !readOnly && !busy}
   }
   function hasLiveWork(s: LiveSession) {
-    return s.permissions.size > 0 || s.elicitations.size > 0 || hasPendingTools(s) || hasRunningAgents(s)
+    return Boolean(s.askingSideQuestion) || s.permissions.size > 0 || s.elicitations.size > 0 || hasPendingTools(s) || hasRunningAgents(s)
   }
   function adapterInUse(s: LiveSession) {
     return activeSession(s) || hasLiveWork(s)
@@ -742,6 +756,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     if (session) {
       cancelIdleRelease(session)
       session.inspecting?.controller.abort()
+      modelRefresh.forget(session)
       detach(session)
     }
     sessions.delete(id)
@@ -895,6 +910,14 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
   }
   async function mergeNativeContinuation(s: LiveSession, entry: Entry | undefined, mode: HistoryCheck, owner?: BindingChange) {
     const r = s.record
+    // A viewer may already be reading the previous revision. Check the file
+    // again after that read before accepting a prompt from the browser.
+    if (mode === 'prompt' && r.engine === 'codex' && s.nativeSync) {
+      const account = sessionProfileId(r)
+      await s.nativeSync
+      requirePresent(r.id, r)
+      if (sessionProfileId(r) !== account) throw reject(409, 'Session account changed before sending')
+    }
     if (!entry || r.remoteId!==entry.remoteId || !r.messages.length || nativeSyncBusy(s,owner)) return false
     if (s.nativeSync) return s.nativeSync
     const { key: revision, reusableForPrompt } = nativeRevision(entry)
@@ -910,7 +933,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     s.nativeSync = (async () => {
       const rows = await catalog.messages(entry).catch(() => undefined)
       requirePresent(r.id, r)
-      if (r.remoteId!==entry.remoteId || sessionProfileId(r)!==account) return false
+      if (controller.signal.aborted || sessions.get(r.id) !== s || r.remoteId!==entry.remoteId || sessionProfileId(r)!==account) return false
       if (!rows?.length) {
         s.nativeReadUnavailable = true
         return false
@@ -1070,10 +1093,44 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     const parent=s.record.parentId && sessions.get(s.record.parentId)
     if(parent) broadcast(parent,'agents',agentList(parent))
   }
+  function canRefreshModels(s: LiveSession) {
+    const r = s.record
+    if (r.resumable === false || isArchived(r) || isDshProfile(r.engine,r.profileId)) return false
+    return s.adapter ? typeof s.adapter.refreshModels === 'function' :
+      Boolean(r.remoteId && supportsSessionConfig(r) && engines.get(r.engine)?.inspectModels)
+  }
+  async function refreshModels(s: LiveSession, force: boolean) {
+    if (!canRefreshModels(s) || !s.clients.size || s.busy || s.opening || s.closing || s.inspecting || s.unconfirmedOptions) {
+      throw reject(409,'Model refresh unavailable')
+    }
+    const {adapter, record} = s
+    const {remoteId, cwd, profileId, configId} = record
+    const definition = engines.get(record.engine)
+    await modelRefresh.refresh(s, force, async signal => {
+      if (adapter?.refreshModels) return adapter.refreshModels(signal)
+      if (!remoteId || !definition?.inspectModels) throw reject(409,'Model refresh unavailable')
+      return definition.inspectModels({remoteId,cwd,signal,...accountLaunch(record,definition)})
+    }, options => {
+      requireWritable(s)
+      if (sessions.get(record.id)!==s || s.adapter!==adapter || s.configuring || s.unconfirmedOptions ||
+          record.remoteId!==remoteId || record.profileId!==profileId || record.configId!==configId || (!adapter && (s.opening || s.busy))) {
+        throw reject(409,'Session changed')
+      }
+      const changed = !isDeepStrictEqual(modelRefresh.visible(s),options)
+      if (adapter) {
+        record.options = options
+        if (!isDeepStrictEqual(record.capabilitiesMedia,adapter.capabilities)) {
+          record.capabilitiesMedia = adapter.capabilities
+          broadcast(s,'capabilities',sessionCapabilities(s))
+        }
+      }
+      if (changed) broadcast(s,'options',options)
+    })
+  }
   function sessionCapabilities(s: LiveSession) {
     const r = s.record
     const media = (s.adapter ? undefined : s.view?.capabilities) ?? r.capabilitiesMedia
-    return {...media,readOnly:r.resumable===false || isArchived(r),
+    return {...media,...(canRefreshModels(s) ? {refreshModels:true} : {}),readOnly:r.resumable===false || isArchived(r),
       parallel:r.resumable!==false && !r.parentId && r.messages.length>0,steer:typeof s.adapter?.steer === 'function'}
   }
   const receiptView = ({requestId,digest,...receipt}: Delivery) => receipt
@@ -1086,7 +1143,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       ? [...s.updates.filter(item=>item.update?.sessionUpdate!=='available_commands_update'),{update:{sessionUpdate:'available_commands_update',availableCommands:view.commands}}]
       : s.updates
     const waitingForAgyCatalog = engine === 'agy' && !isDshProfile(engine,s.record.profileId) && !s.adapter && !isArchived(s.record) && s.record.resumable !== false
-    let visibleOptions = waitingForAgyCatalog ? (options ?? []).filter(option => !['model','thought_level'].includes(option.category ?? option.id)) : view?.options ?? options
+    let visibleOptions = waitingForAgyCatalog ? (options ?? []).filter(option => !['model','thought_level'].includes(option.category ?? option.id)) : modelRefresh.visible(s)
     if (!s.adapter && isDshProfile(engine,s.record.profileId)) {
       const profile=dshGateway.profiles(engine).find(item=>item.id===s.record.profileId)
       const currentValue = s.record.dshModel
@@ -1100,6 +1157,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       ...(agyForkUnavailable(s.record) ? {forkUnavailableReason:'agy-acp'}
         : s.nativeReadUnavailable ? {forkUnavailableReason:'native-history'} : {}),
       configId:sessionConfigId(s.record), engineReady:Boolean(s.adapter), composerReady:Boolean(s.adapter || s.view),
+      chatSend:chatSend.view(s),
       ...(s.codexLoginWarning ? {codexLoginWarning:true} : {}),
       ...(s.record.handoffFrom ? { handoffFrom: s.record.handoffFrom } : {}),
       ...(s.record.manualHandoffs?.length ? {manualHandoffs:s.record.manualHandoffs.map(receiptView)} : {}),
@@ -1135,7 +1193,9 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     }).then(view=>{
       if (view && !signal.aborted && sessions.get(s.record.id)===s && s.record.remoteId===remoteId && s.record.profileId===profileId &&
           !s.adapter && !s.busy && !s.bindingChange && !s.opening && s.clients.size) {
+        modelRefresh.forget(s)
         s.view=view
+        modelRefresh.prime(s)
         broadcast(s,'snapshot',snapshot(s))
       }
     }).finally(()=>{ if (s.inspecting?.controller===inspection) s.inspecting=undefined })
@@ -1152,7 +1212,11 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       await adapter.configure(id,currentValue)
     }
   }
-  async function startAdapter(record: SessionRecord, definition: RuntimeEngine, launch: AccountLaunch, emitUpdate: EngineEmit, nextProfileId?: string) {
+  function withChatTool(id:string, definition:RuntimeEngine, start:(tool?:ChatTool)=>Promise<Adapter>) {
+    return definition.chatTool === true
+      ? chatTools.launch((adapter,name,args,signal) => chatSend.call(id,adapter,name,args,signal),start) : start()
+  }
+  async function startAdapter(record: SessionRecord, definition: RuntimeEngine, launch: AccountLaunch, emitUpdate: EngineEmit, nextProfileId?: string, purpose?: 'probe') {
     requireSessionConfig(record)
     const switchingAccount=Boolean(nextProfileId), engine=record.engine
     const {resumeId,replayHistory,missingResumeId}=planSessionResume({engine,switchingAccount,retainedHistory:hasSessionHistory(record),
@@ -1162,8 +1226,8 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     const historyDirectory=resumeId && agyLaunchHistory(record,definition,profileId)
     const savedOptions=record.options
     let forkedForProvider = false
-    const adapter=await startConfigured(record,launch,record.id,async options=>{
-      const params = {engine:record.engine,cwd:record.cwd,...options,signal:controller.signal,emit:emitUpdate,
+    const start = (chatTool?:ChatTool) => startConfigured(record,launch,record.id,async options=>{
+      const params = {engine:record.engine,cwd:record.cwd,...options,signal:controller.signal,emit:emitUpdate,...(chatTool ? {chatTool} : {}),
         ...(nextProfileId ? {switchingAccount:true} : {})}
       try {
         const input = {...params,resumeId,forkRecipe:record.forkRecipe,replayHistory,
@@ -1176,6 +1240,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
         return definition.fork({...params,sourceId:resumeId})
       }
     })
+    const adapter:Adapter = purpose === 'probe' || isChild(record) ? await start() : await withChatTool(record.id,definition,start)
     try {
       if (!isResumeAdapterIdValid({switchingAccount,resumeId,forkedForProvider,adapterId:adapter.id})) {
         throw reject(409,'The selected account could not continue this conversation')
@@ -1362,6 +1427,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     if (s.adapter) watchAdapter(s,s.adapter)
   }
   function watchAdapter(s: LiveSession, adapter: Adapter) {
+    modelRefresh.prime(s)
     if (!(adapter.disconnected instanceof Promise)) return
     const disconnected = () => {
       if (controller.signal.aborted || s.adapter !== adapter || sessions.get(s.record.id) !== s) return
@@ -1383,7 +1449,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     }
     void adapter.disconnected.then(disconnected,disconnected)
   }
-  async function open(s: LiveSession) {
+  async function open(s: LiveSession, purpose?: 'probe') {
     requireWritable(s)
     releaseUnconfirmed(s)
     if (s.unconfirmedOptions) throw reject(409,'Wait for background work to finish before reopening the session')
@@ -1392,6 +1458,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     requireWritable(s)
     if (s.adapter) return s.adapter
     if (!s.opening) {
+      modelRefresh.forget(s)
       s.codexLoginWarning=false
       s.openError = undefined
       s.openErrorCode = undefined
@@ -1404,7 +1471,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
         try {
           adapter=await startAdapter(r,definition,launch,(...event)=>{
             if (starting || s.adapter===adapter) emit(s,...event)
-          })
+          },undefined,purpose)
           controller.signal.throwIfAborted()
           const pending = shouldSave(s,r) && sessionStorage.prepareHistory(r)
           const history = pending ? await pending : undefined
@@ -1444,9 +1511,24 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     attachments, open, requireWritable, reviewArtifacts, scheduleRelease, save, taskState, broadcast, broadcastGlobalStatus,
     snapshot, emit: publishEvent, finishActivity, settlePendingQuestions, release: shutdown.release, releaseUnconfirmed,
     canDrain: record => !controller.signal.aborted && !isArchived(record) && !archiveChanges.has(changeKey(record)),
-    resolvePrompt: (engine, input) => engines.get(engine)?.resolvePrompt?.(input),
+    resolvePrompt: (engine, input) => {
+      if (sideQuestionText(input.text) !== undefined) throw reject(400, 'Use the side question action for /btw')
+      return engines.get(engine)?.resolvePrompt?.(input)
+    },
     refreshEngine: engine => catalog.refreshEngine(engine),
-    refreshAgents: s => { void refreshIndexedAgents(s).then(() => ensureAgentPoll(s)).catch(() => {}) },
+    refreshAfterTurn(s) {
+      void refreshIndexedAgents(s).then(() => ensureAgentPoll(s)).catch(() => {})
+      // Start the viewer's comparison while the user is reading the reply.
+      if (s.record.engine !== 'codex' || !s.clients.size || s.record.queue.length || isChild(s.record)) return
+      void residency.reading(async read => {
+        const r = s.record, account = sessionProfileId(r)
+        await read(r)
+        if (!s.clients.size || nativeSyncBusy(s) || controller.signal.aborted) return
+        const entry = await nativeEntryFor(r, true)
+        if (!s.clients.size || controller.signal.aborted || sessions.get(r.id) !== s || sessionProfileId(r) !== account) return
+        await mergeNativeContinuation(s, entry, 'poll')
+      }).catch(() => {})
+    },
   })
   function requireWritable(s: LiveSession) {
     requirePresent(s.record.id,s.record)
@@ -1477,6 +1559,43 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     listNativeWorkspaces: () => ctx.workspaceRegistry?.list?.(),
     hasPendingNativeHandoff: id => Boolean(handoffStore.getPendingNative(id)),
   }
+  const chatTools = createChatToolServer()
+  const chatSend = createChatSend({
+    sessions,list:listRows,
+    async recent({id,engine,cwd},signal) {
+      if (engine==='native') return recentDshMessages(ctx,id.slice('native:'.length),cwd,signal)
+      const record=sessions.get(id)?.record
+      const entry=record ? undefined : (await catalog.list()).get(id)
+      const row=record ?? entry
+      if (!row || row.cwd!==cwd || row.engine!==engine || isChild(row)) throw reject(409,'Session unavailable')
+      const key=changeKey(row)
+      const verify=()=>{
+        signal.throwIfAborted()
+        requirePresent(id,row)
+        if (record!==sessions.get(id)?.record || changeKey(row)!==key || isArchived(row) || archiveChanges.has(key) || bindingChanges.has(key)) throw reject(409,'Session changed')
+      }
+      verify()
+      if (entry) {
+        const revision=importRevision(entry,true)
+        const messages=await catalog.messages(entry)
+        verify()
+        if (revision!==importRevision(entry,true)) throw reject(409,'Transcript changed')
+        return {messages:messages.slice(-readTail),total:messages.length}
+      }
+      if (!record) throw reject(409,'Session unavailable')
+      const result=await sessionStorage.recent(record,readTail,signal)
+      verify()
+      return result
+    },
+    nativeChanged:() => { if (!controller.signal.aborted) broadcastGlobalStatus() },
+    busy:s => Boolean(activeSession(s) || s.record.queue.length || s.closing || hasPendingTools(s) || hasRunningAgents(s)),
+    changed(s) {
+      if (controller.signal.aborted) return
+      if (s.clients.size) broadcast(s,'snapshot',snapshot(s))
+      broadcastGlobalStatus()
+    },
+    deliver:input => residency.reading(load => deliverChatMessage(input,{...delivery,lookup:lookupSession.bind(undefined,load)})),
+  })
   function nativeGroupWorkspace(sessionId: string) {
     const workspace = ctx.workspaceRegistry?.list?.().find(ws => ws.sessionIds?.includes(sessionId))?.path
       || nativeSessionHeader(ctx.sessions?.get?.(sessionId))?.cwd
@@ -1486,7 +1605,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
         try { return view?.header?.cwd } finally { view?.[Symbol.dispose]?.() }
       })
   }
-  async function listRows(relatedTo: string | null) {
+  async function listRows(relatedTo: string | null, refreshSidebar = false) {
     const native = await catalog.list()
     const cached = [...sessions.values()].map(s=>s.record)
     const entries: Row[] = visibleRecords(cached,native)
@@ -1519,6 +1638,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     }
     const rows=[]
     const memberships=sessionGroups.directMembers()
+    const candidates: WorkspaceCandidate[] | undefined = refreshSidebar ? [] : undefined
     for(const r of entries) {
       const key=changeKey(r)
       if(!engines.has(r.engine) || deleted.has(r.id) || deleted.has(key)) continue
@@ -1532,6 +1652,8 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
         !activeKeys.has(r.id) && !activeKeys.has(key))
       const renaming=renameMode(r,indexed)
       const mode=archiveMode(r,indexed)
+      const archived=isArchived(r,indexed), readOnly=r.resumable===false || indexed?.resumable===false
+      candidates?.push({cwd:r.cwd, archived, readOnly, workspaceDiscovery:indexed?.workspaceDiscovery})
       const resumeCommand = indexed && indexed.resumable !== false &&
         !isArchived(r,indexed) && !activeKeys.has(r.id) && !activeKeys.has(key) && !nativeWriters.has(key) &&
         !bindingChanges.has(key) && !archiveChanges.has(key) && !renameChanges.has(key) && !deleting.has(key) &&
@@ -1543,11 +1665,12 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
         ...(related?.has(r.id) ? {related:true} : {}),
         ...(resumeCommand ? {resumeCommand} : {}),
         ...(agyForkUnavailable(r) ? {forkUnavailableReason:'agy-acp'} : {}),
-        isChild:false, readOnly:r.resumable===false || indexed?.resumable===false,
+        isChild:false, readOnly,
         actions:{delete:canDelete,rename:renaming!=='unsupported'}, renameMode:renaming,
-        archiveMode:mode, canNativeArchive:mode!=='local' && supportsNativeArchive(r), archived:isArchived(r,indexed), createdAt:r.createdAt ?? indexed?.createdAt,
+        archiveMode:mode, canNativeArchive:mode!=='local' && supportsNativeArchive(r), archived, createdAt:r.createdAt ?? indexed?.createdAt,
         updatedAt:Math.max(r.updatedAt || 0,indexed?.updatedAt || 0) || r.createdAt || 0})
     }
+    if (candidates) discovery.schedule(candidates)
     if (relatedTo && !relatedTo.startsWith('native:') && ctx.sessionController?.list && ctx.sessionPersistence && ctx.workspaceRegistry?.list) {
       const attached=new Map(ctx.workspaceRegistry.list().flatMap(w=>w.sessionIds.map(id=>[id,w.path])))
       const archived=new Set(ctx.workspaceRegistry.archivedSessionIds)
@@ -1724,7 +1847,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     const agyForkHelp='Antigravity ACP has not reported fork support. Open the conversation in the Antigravity terminal and run /fork.'
     const sourceId = record.remoteId
     const forkAdapter = definition?.fork?.bind(definition)
-    if (!canFork(record) || !sourceId || !forkAdapter) throw agyForkUnavailable(record) ? forkRejected('fork_agy_unsupported',agyForkHelp)
+    if (!definition || !canFork(record) || !sourceId || !forkAdapter) throw agyForkUnavailable(record) ? forkRejected('fork_agy_unsupported',agyForkHelp)
       : forkRejected('fork_unsupported','This engine cannot fork this session')
     if (activeSession(source) || (tail!==undefined && (nativeSyncBusy(source) || record.queue.length))) {
       throw forkRejected('fork_busy','Session is busy or has queued messages')
@@ -1764,14 +1887,14 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       const launch=accountLaunch(record,definition)
       const profileId=sessionProfileId(record)
       const historyProfile=record.engine==='agy' ? agyHistoryProfileId(record) : undefined
-      adapter=await startConfigured(record,launch,id,options=>forkAdapter({
-        sourceId,sourceRecipe:record.forkRecipe,cwd:record.cwd,signal:controller.signal,...options,
+      adapter=await withChatTool(id,definition,chatTool=>startConfigured(record,launch,id,options=>forkAdapter({
+        sourceId,sourceRecipe:record.forkRecipe,cwd:record.cwd,signal:controller.signal,...options,...(chatTool ? {chatTool} : {}),
         ...(historyDirectory ? {historyDirectory} : {}),
         emit:(...event: SessionEvent)=>{
           if (!fork) events.push(event)
           else if (fork.adapter===adapter) emit(fork,...event)
         },
-      }))
+      })))
       if (!adapter?.id || adapter.id===record.remoteId) throw reject(502,'Engine did not return an independent session')
       await restoreOptions(adapter,record.options,!launch.dshProfile)
       fork=attach({id,remoteId:adapter.id,engine:record.engine,configId,profileId,...dshAdapterFields(launch,adapter),modelProvider:adapter.modelProvider,cwd:record.cwd,
@@ -1908,6 +2031,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       title: input.engine,
       createdAt: Date.now(),
       updatedAt: Date.now(),
+      transcriptVersion: transcriptVersion(input.engine),
       messages: [],
       options: initialOptions,
     }
@@ -1942,6 +2066,8 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     isDshProfile, accountLaunch, lookup, requirePresent, displayTitle, snapshot, prepareHandoffSession,
     broadcastGlobalStatus, llm: () => ctx.llm,
     readNativeSource: (id, signal) => readNativeSessionForHandoff(ctx, id, signal),
+    readNativeDraft: (id, locator, role, text, signal) => resolveDshMessage(ctx, id, locator, role, text, signal, true),
+    requireWritable, activeSession, pendingDrafts,
     nativeHost: () => nativeHandoffHost(ctx),
   })
   const handleEngineHttp = createEngineHttp({
@@ -2011,7 +2137,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
       res.write(': connected\n\n')
       statusClients.add(res)
-      res.write('data: ' + JSON.stringify({ petEnabled: petEnabled(), sessions: sessionStatusSnapshot(), nativeHandoffs: nativeHandoffSnapshot() }) + '\n\n')
+      res.write('data: ' + JSON.stringify(globalStatus()) + '\n\n')
       const timer = setInterval(() => res.write(': heartbeat\n\n'), 20000)
       res.on('close', () => { clearInterval(timer); statusClients.delete(res) })
       return
@@ -2075,6 +2201,11 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       }
       return
     }
+    if (path === '/api/direct-chat/sidebar/refresh' && req.method==='POST') {
+      await body(req,1024)
+      const rows = await listRows(null,true)
+      return json(res,200,{sessions:rows})
+    }
     if (path === '/api/direct-chat/session-groups' && req.method==='GET') return json(res,200,{groups:sessionGroups.list()})
     if (path === '/api/direct-chat/session-groups' && req.method==='POST') {
       const groups = await changeGroup(await body(req), {
@@ -2091,6 +2222,14 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     }
     const gitRequest = handleWorkspaceGit(req, res, url)
     if (gitRequest) return gitRequest
+    if (path === '/api/direct-chat/handoff/chat-send' && req.method === 'GET') {
+      res.setHeader('Cache-Control','no-store')
+      return json(res,200,chatSend.nativePreview(url.searchParams.get('source') ?? '',url.searchParams.get('request') ?? ''))
+    }
+    if (path === '/api/direct-chat/handoff/chat-send' && req.method === 'POST') {
+      await chatSend.decide(await body(req,512*1024))
+      return json(res,200,{ok:true})
+    }
     if (path === '/api/direct-chat/handoff/message/options' && req.method === 'POST') {
       const data=await body(req)
       if (!data || typeof data.requestId!=='string' || !nativeUuid.test(data.requestId) || !data.cwd || !data.engine ||
@@ -2099,7 +2238,8 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       pendingHandoffOptions.add(data.requestId)
       let probe
       try {
-        probe=await createSessionFromInput({...data,draft:true})
+        probe=attach(await prepareSessionRecord(data),true)
+        await open(probe,'probe')
         return json(res,200,{options:handoffOptions(probe.adapter)})
       } finally {
         await discardHandoffDraft(probe)
@@ -2326,7 +2466,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     }
     const forking=action==='fork' && req.method==='POST'
     const {tail:forkTail}=forking ? await body(req) : {}
-    const s = await lookup(id, action === 'prompt' && req.method === 'POST', forking ? (forkTail === undefined ? 'session' : 'footer') : undefined)
+    const s = await lookup(id, (action === 'prompt' || action === 'side-question') && req.method === 'POST', forking ? (forkTail === undefined ? 'session' : 'footer') : undefined)
     if (!s) throw reject(404, 'Unknown session')
     const backgroundCatalog = deferActivity && action === 'events' && supportsDsh(s.record.engine) &&
       !isDshProfile(s.record.engine, s.record.profileId)
@@ -2434,6 +2574,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
           s.indexTimer=undefined
           s.inspecting?.controller.abort()
           s.inspecting=undefined
+          if (!s.adapter) modelRefresh.forget(s)
           s.view=undefined
         }
         scheduleRelease(s)
@@ -2446,10 +2587,45 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     requirePresent(id,s.record)
     if (!['cancel','approve','elicit'].includes(action)) requireWritable(s)
     else if (s.record.resumable===false) throw reject(409,'Read-only subagent transcript')
-    if (!['cancel','approve','elicit','configure','prepare','prompt','queue','parallel','clear-handoff'].includes(action)) throw reject(404, 'Unknown action')
-    if (['configure','prepare','prompt','queue','parallel'].includes(action)) {
+    if (action === 'refresh-models') {
+      if (Object.keys(data).some(key=>key!=='force') || (data.force!==undefined && typeof data.force!=='boolean')) throw reject(400,'Expected a boolean force flag')
+      requireSessionConfig(s.record)
+      await refreshModels(s,data.force === true)
+      return json(res,200,{ok:true})
+    }
+    if (!['cancel','approve','elicit','configure','prepare','prompt','side-question','queue','parallel','clear-handoff'].includes(action)) throw reject(404, 'Unknown action')
+    if (['configure','prepare','prompt','side-question','queue','parallel'].includes(action)) {
       requireSessionConfig(s.record)
       if (s.record.agyHistoryProfileId && hasSessionHistory(s.record)) agyLaunchHistory(s.record,engines.get(s.record.engine))
+    }
+    if (action === 'side-question') {
+      const question = textField(data.question, 'question').trim()
+      if (Object.keys(data).length !== 1 || question.length > 32_768) throw reject(400, 'Expected one text question')
+      if (!engines.get(s.record.engine)?.capabilities?.sideQuestion || !s.record.remoteId || !s.record.messages.length ||
+          s.nativeConflict || s.nativeReadUnavailable) throw reject(409, 'Side questions unavailable in this conversation')
+      if (s.askingSideQuestion || s.configuring || s.forking || s.cancelling) throw reject(409, 'Side question is busy')
+      const client = new AbortController()
+      const disconnect = () => client.abort()
+      const signal = AbortSignal.any([client.signal, controller.signal, AbortSignal.timeout(120_000)])
+      if (res.destroyed) return
+      res.once('close', disconnect)
+      s.askingSideQuestion = true
+      try {
+        if (s.clients.size) broadcast(s, 'bindings', sessionBindings(s, false))
+        const adapter = await open(s)
+        requireWritable(s)
+        signal.throwIfAborted()
+        if (!adapter.sideQuestion || s.adapter !== adapter) throw reject(409, 'Side questions unavailable')
+        const text = await adapter.sideQuestion(question, signal)
+        requireWritable(s)
+        if (signal.aborted || s.adapter !== adapter || typeof text !== 'string' || !text.trim()) throw reject(502, 'No side answer')
+        return json(res, 200, { text })
+      } finally {
+        s.askingSideQuestion = false
+        res.off('close', disconnect)
+        scheduleRelease(s)
+        if (s.clients.size && !controller.signal.aborted) broadcast(s, 'bindings', sessionBindings(s, false))
+      }
     }
     if (action === 'prepare') {
       await prepareComposer(s)
@@ -2464,7 +2640,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       }
       return json(res, 200, responseSnapshot(s))
     }
-    if (action === 'configure' && (s.busy || s.forking || s.cancelling)) throw reject(409, 'Session is busy')
+    if (action === 'configure' && (s.busy || s.forking || s.cancelling || s.askingSideQuestion)) throw reject(409, 'Session is busy')
     if (action === 'parallel') {
       if (s.configuring) throw reject(409,'Session is busy')
       if (s.record.imported) await open(s)
@@ -2594,6 +2770,10 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     return json(res,200,responseSnapshot(s))
   }
   ctx.effect(() => {
+    const stopObservingWorkspaces = ctx.on?.('domain/changed',change=>{
+      if (change.domain==='workspace' && change.table==='workspaces' && change.operation==='put' &&
+          isObject(change.value) && typeof change.value.path==='string') discovery.remember([change.value.path])
+    })
     if (profilesReadable) void restored.then(ready => ready && scheduleHistoryUpgrade({
       store, signal: controller.signal, readProfiles, requireIdle: requireHistoryIdle,
       warn: message => ctx.logger?.warn?.(message),
@@ -2605,6 +2785,11 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       },
     })).catch(() => ctx.logger?.warn?.('Could not schedule the Direct Chat history upgrade'))
     const disposeNativeHandoffs = nativeHandoffs.register(ctx)
+    const disposeChatTool = registerDshChatTool(ctx,controller.signal,async (...args) => {
+      if (!await restored) throw reject(503,'Direct Chat sessions are unavailable')
+      await engines.ready
+      return chatSend.callNative(...args)
+    })
     const unregister = ctx.webServer.register({kind:'prefix',path:'/api/direct-chat',handler:(req,res) =>
       residency.reading(load => handle(req,res,load)).catch((error: unknown) => {
         const err = requestError(error)
@@ -2624,9 +2809,11 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     const stopObservingPet = observePet(() => broadcastGlobalStatus())
     return () => {
       stopObservingPet()
+      stopObservingWorkspaces?.()
+      disposeChatTool?.()
       disposeNativeHandoffs()
       clearTimeout(startupCheckTimer)
-      disposeLogins()
+      const closingLogins = disposeLogins()
       unregister()
       controller.abort()
       sessionGroups.close()
@@ -2652,7 +2839,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
         const adapter=s.adapter
         if (adapter) closing.push(Promise.resolve().then(()=>adapter.close()))
       }
-      closing.push(restored, sessionStorage.drain(), dshGateway.dispose())
+      closing.push(restored, closingLogins, discovery.drain(), sessionStorage.drain(), dshGateway.dispose(), chatTools.dispose())
       return Promise.allSettled(closing).then(async results=>{
         await sessionStorage.close()
         const failure=results.find(result=>result.status==='rejected')

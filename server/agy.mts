@@ -1,11 +1,14 @@
 import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { spawnCli } from '../engines/cli-process.mjs';
+import { pluginVersion } from './plugin-version.mjs';
 import { metricCount, totalInput } from './persisted-metrics.mjs';
 import { turnUsage } from '../engines/turn-usage.mjs';
 import type { EngineEvents, EngineMedia } from '../engines/types.mjs';
 import type { AgyStdioServer } from './agy-default-mcp.mjs';
+import { chatToolServerName, chatToolTokenKey, chatToolUrl, type ChatTool } from './cli-launch.mjs';
 import { createAgyOptions, visibleCapabilities, type RawAgyOption, type AgyDsh } from './agy-acp-options.mjs';
 import { createAgyReplay, matchesPromptEcho, newAgyToolUpdates, trackPromptEcho, type AgyUpdate } from './agy-acp-replay.mjs';
 
@@ -27,7 +30,7 @@ type Replies = {
 };
 type Events = Pick<EngineEvents, 'permission' | 'elicitation' | 'turn_usage' | 'usage' | 'history'> & { update: { sessionId?: string; update: AgyUpdate } };
 type Launch = { cwd: string; env?: NodeJS.ProcessEnv; resumeId?: string; forkFrom?: string; replayHistory?: boolean; appDataDirectory?: string;
-  geminiDirectory?: string; agyMcpServers?: AgyStdioServer[]; agyDsh?: AgyDsh; signal?: AbortSignal; emit(...event: { [K in keyof Events]: [K, Events[K]] }[keyof Events]): void };
+  geminiDirectory?: string; agyMcpServers?: AgyStdioServer[]; agyDsh?: AgyDsh; chatTool?: ChatTool; signal?: AbortSignal; emit(...event: { [K in keyof Events]: [K, Events[K]] }[keyof Events]): void };
 const cancelledPermission = { outcome: { outcome: 'cancelled' } };
 const replayUpdates = new Set(['available_commands_update', 'config_option_update', 'session_info_update', 'usage_update']);
 const forkUnavailable = () => Object.assign(new Error('Antigravity ACP does not support session forking'), {
@@ -66,7 +69,7 @@ function startupFailure(cause: unknown) {
   return isConnectivityFailure(error) ? unreachable(error) : cause;
 }
 
-export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, appDataDirectory, geminiDirectory, agyMcpServers, agyDsh, emit, signal }: Launch,
+export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, appDataDirectory, geminiDirectory, agyMcpServers, agyDsh, chatTool, emit, signal }: Launch,
   onSpawn?: (exited: Promise<true>, pid: number | undefined) => void) {
   signal?.throwIfAborted();
   if (forkFrom !== undefined && (typeof forkFrom !== 'string' || !forkFrom || resumeId !== undefined)) {
@@ -109,6 +112,12 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
       GOOGLE_GENAI_USE_VERTEXAI: undefined,
     };
   }
+  const existing = agyMcpServers ?? [];
+  const useTool = chatTool && !existing.some(server => server.name === chatToolServerName);
+  // AGY persists the entire ACP server definition, including headers and env.
+  // Keep the endpoint and capability in the launch environment only.
+  if (useTool) spawnEnv = { ...(spawnEnv ?? process.env), [chatToolTokenKey]:chatTool.token,
+    DSH_DIRECT_CHAT_MCP_URL:chatToolUrl(chatTool) };
   const child = spawnCli('agy', args, {
     cwd: directory,
     ...(spawnEnv ? { env: spawnEnv } : {}),
@@ -277,8 +286,10 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     if (!entry) return;
     pending.delete(id);
     clearTimeout(entry.timer);
-    if (error) entry.reject(Object.assign(new Error(error.message ?? 'AGY ACP request failed'), { rpcCode: error.code }));
-    else entry.resolve(result);
+    if (error) {
+      const message = typeof error.message === 'string' ? error.message : 'AGY ACP request failed';
+      entry.reject(Object.assign(new Error(chatTool?.token ? message.replaceAll(chatTool.token, '[redacted]') : message), { rpcCode: error.code }));
+    } else entry.resolve(result);
   }
 
   function requireOpen() {
@@ -461,7 +472,7 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     const initialized = await request('initialize', {
       protocolVersion: 1,
       clientCapabilities: { elicitation: { form: {} } },
-      clientInfo: { name: 'dsh-direct-chat', version: '0.1.0' },
+      clientInfo: { name: 'dsh-direct-chat', version: pluginVersion },
     });
     if (initialized?.protocolVersion !== 1) throw new Error('Unsupported AGY ACP protocol version');
     if (agyDsh && !initialized.authMethods?.some(method => method.id === 'gemini-api-key')) {
@@ -472,7 +483,11 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     const supportsFork = Boolean(agent?.sessionCapabilities?.fork || agent?.session_capabilities?.fork);
     capabilities = { image: promptCapabilities?.image === true, audio: promptCapabilities?.audio === true,
       ...(supportsFork ? { fork: true } : {}) };
-    const params = { cwd: directory, mcpServers: agyMcpServers ?? [] };
+    const mcpServers = useTool
+      ? [...existing, { name: chatToolServerName, command:process.execPath,
+        args:[fileURLToPath(new URL('./chat-tool-stdio.mjs',import.meta.url))], env:[] }]
+      : existing;
+    const params = { cwd: directory, mcpServers };
     let session: SessionReply | undefined;
     let replayed: ReturnType<ReturnType<typeof createAgyReplay>['finish']> | undefined;
     if (forkFrom) {

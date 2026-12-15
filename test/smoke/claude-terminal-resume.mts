@@ -33,7 +33,7 @@ async function isolate() {
   const binary = process.argv[2] ?? join(homedir(), '.local/bin/claude')
   assert.ok(isAbsolute(binary), 'Pass an absolute path to the native Claude binary')
   const repo = fileURLToPath(new URL('../..', import.meta.url))
-  const sources = ['engines', 'server', 'test/smoke/fixtures/claude-provider.mts']
+  const sources = ['package.json', 'engines', 'server', 'test/smoke/fixtures/claude-provider.mts']
   // Block access to inherited kernel keyrings as well as hiding home and session D-Bus.
   const abi = process.arch === 'x64' ? [0xc000003e, 248, 249, 250] :
     process.arch === 'arm64' ? [0xc00000b7, 217, 218, 219] : undefined

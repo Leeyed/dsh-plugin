@@ -155,7 +155,9 @@ export function ArchiveSettings({ embedded = false, history, engineSource, navig
       <span role="alert">{t('archiveSettings.loadFailed')}</span>
       <Button variant="outline" size="sm" onClick={() => void history.refresh()}>{t('archiveSettings.retry')}</Button>
     </div>}
-    {notice && <p role={notice.success ? 'status' : 'alert'} className={notice.success ? undefined : 'dchat-archive-error'}>
+    {notice && <p role={notice.success ? 'status' : 'alert'}
+      className={notice.success ? 'dchat-settings-notice' : 'dchat-settings-notice dchat-archive-error'}
+      data-tone={notice.success ? 'info' : 'error'}>
       {t(notice.key, { name: notice.name })}
     </p>}
     {rows.length > 0 ? <ul className="dchat-archive-rows">

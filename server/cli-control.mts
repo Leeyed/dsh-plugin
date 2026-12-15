@@ -1,5 +1,6 @@
 import { connect } from './cli-wire.mjs'
 import { claudeEnvironment, codexArgs } from './cli-launch.mjs'
+import { pluginVersion } from './plugin-version.mjs'
 
 type Wire = ReturnType<typeof connect>
 type Control = { cwd: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; waitForExit?: boolean }
@@ -17,7 +18,7 @@ async function withControl<T>(wire: Wire, {signal,waitForExit = true}: Control, 
 
 export async function initializeCodex(wire: Wire, experimentalApi = false) {
   await wire.request('initialize', {
-    clientInfo: { name: 'dsh-direct-chat', title: 'Direct Chat', version: '1.0.0' },
+    clientInfo: { name: 'dsh-direct-chat', title: 'Direct Chat', version: pluginVersion },
     capabilities: { experimentalApi, requestAttestation: false },
   })
   wire.send({ method: 'initialized' })

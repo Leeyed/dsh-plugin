@@ -15,7 +15,7 @@ function createSessionTurns({
   resolvePrompt,
   reviewArtifacts,
   refreshEngine,
-  refreshAgents,
+  refreshAfterTurn,
   scheduleRelease,
   prepareHistory,
   shareSettledHistory,
@@ -198,13 +198,14 @@ function createSessionTurns({
       const completed = type === "done" && result?.stopReason !== "cancelled" && !isChild(s.record) ? { id: s.record.id, at: s.record.updatedAt } : void 0;
       broadcast(s, "snapshot", snapshot(s));
       broadcast(s, type, result);
-      refreshAgents(s);
+      refreshAfterTurn(s);
       broadcastGlobalStatus(completed ? { completed } : void 0);
       scheduleRelease(s);
       drainQueue(s);
     };
     const settle = (...result) => {
       if (s.turn !== turn) return;
+      turn.cancelChatSend?.();
       turn.settling = finish(...result).catch((error) => queueFailure(s, error));
     };
     resultPromise.then((result) => settle("done", result || {}), (err) => settle("error", { message: requestError(err).message }));
@@ -412,6 +413,7 @@ function createSessionTurns({
     } else if (s.cancelling) {
       await s.cancelling;
     } else if (s.turn && !s.turn.settling) {
+      s.turn.cancelChatSend?.();
       if (s.steering) s.steering.cancelled = true;
       s.cancelling = Promise.resolve().then(() => s.adapter?.cancel());
       try {

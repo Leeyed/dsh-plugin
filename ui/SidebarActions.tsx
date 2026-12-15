@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ComponentProps, type MouseEventHandler } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type MouseEventHandler } from 'react'
 import {
-  Button, FishLogo, HoverCard, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular,
-  IconEditOutlineRegular, IconEllipsisOutlineRegular, IconNewChatOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
+  Button, HoverCard, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular,
+  IconEditOutlineRegular, IconEllipsisOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
   IconProjectAddOutlineRegular, IconRightUpOutlineRegular, IconTrashOutlineRegular, IconUnarchiveOutlineRegular,
   Menu, Modal, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -134,55 +134,6 @@ export function WorkspaceArchive({ name, count, hasLocalArchive, archive, close,
     run={archive} close={close} t={t} />
 }
 
-export function FolderActions({ path, name, css, archivableCount, canStartDirect, canStartNative, newDirect, newNative, register, archiveAll, copy, createGroup, t }: Actions & {
-  path: string; name: string; archivableCount: number; canStartDirect: boolean; canStartNative: boolean
-  newDirect(): void; newNative(): Promise<void>; register(): Promise<void>; archiveAll(): void; createGroup?(): void
-}) {
-  const [open, setOpen] = useState(false)
-  const [pending, setPending] = useState(false)
-  const items: Items = [
-    ...(path && (canStartDirect || canStartNative) ? [
-      ...(canStartDirect ? [{ id: 'newDirect', label: t('sidebar.newDirectSession'), icon: icon(IconNewChatOutlineRegular), disabled: pending }] : []),
-      ...(canStartNative ? [{ id: 'newNative', label: t('sidebar.newNativeSession'), icon: <FishLogo size={16} />, disabled: pending }] : []),
-      { type: 'separator' as const, id: 'new-session-separator' },
-    ] : []),
-    ...(path ? [
-      ...(createGroup ? [{ id: 'createGroup', label: t('sidebar.group.create'), icon: icon(IconProjectAddOutlineRegular) }] : []),
-      { id: 'register', label: t('sidebar.register'), icon: icon(IconProjectAddOutlineRegular), disabled: pending },
-      { id: 'path', label: t('sidebar.copyPath'), icon: icon(IconCopyOutlineRegular) },
-      { type: 'separator' as const, id: 'archive-separator' },
-    ] : []),
-    { id: 'archiveAll', label: t('sidebar.archiveFolder'), icon: icon(IconArchiveOutlineRegular), disabled: pending || archivableCount === 0 },
-  ]
-  return <>
-    <MoreMenu name={name} css={css} open={open} setOpen={setOpen} t={t}
-      items={items}
-      select={async id => {
-        if (id === 'newDirect') return newDirect?.()
-        if (id === 'newNative') {
-          if (pending) return
-          setPending(true)
-          try { await newNative?.() } finally { setPending(false) }
-          return
-        }
-        if (id === 'path') return copy(path)
-        if (id === 'createGroup') return createGroup?.()
-        if (id === 'archiveAll') {
-          if (!pending && archivableCount > 0) archiveAll()
-          return
-        }
-        if (pending) return
-        setPending(true)
-        try { await register() } finally { setPending(false) }
-      }} />
-    {path && (canStartDirect || canStartNative) && <QuickAction css={css} label={t('sidebar.newSession')} Icon={IconNewChatOutlineRegular}
-      disabled={pending} onClick={event => {
-        event.stopPropagation()
-        newDirect?.()
-      }} />}
-  </>
-}
-
 function QuickAction({ css, label, Icon, disabled, onClick, pinned = false }: {
   css: Css; label: string; Icon: typeof IconCopyOutlineRegular; disabled: boolean; onClick: MouseEventHandler<HTMLButtonElement>; pinned?: boolean
 }) {
@@ -194,11 +145,11 @@ function QuickAction({ css, label, Icon, disabled, onClick, pinned = false }: {
   </Tooltip>
 }
 
-export function ExternalSessionRow({ node, css, label, compactTime, formatTime, active, liveState, openDirect, updateSession, handoff, rename, confirmDelete, copy, report, moveGroup, t }: Actions & {
+export function ExternalSessionRow({ node, css, label, compactTime, formatTime, active, liveState, openDirect, updateSession, handoff, rename, confirmDelete, copy, report, moveGroup, register, t }: Actions & {
   node: DirectNode<SessionSummary>; label: string; compactTime: string; formatTime(at: number): string | undefined
   active: boolean; liveState?: DirectStatus['state']; openDirect(id: string): void; updateSession: SessionMutation
   handoff?(request: HandoffRequest): void; rename(row: SessionSummary): void; confirmDelete(row: SessionSummary): void
-  report(text: string, success: boolean): void; moveGroup?(): void
+  report(text: string, success: boolean): void; moveGroup?(): void; register?(): Promise<void>
 }) {
   const row = node.directChat
   const [open, setOpen] = useState(false)
@@ -206,6 +157,13 @@ export function ExternalSessionRow({ node, css, label, compactTime, formatTime, 
   const [pending, setPending] = useState(false)
   const rowRef = useRef<HTMLDivElement>(null)
   const titleRef = useRef<HTMLSpanElement>(null)
+  const mousePress = useRef(false)
+  const renameArmed = useRef(false)
+  const disarmRename = useCallback(() => { renameArmed.current = false }, [])
+  useEffect(() => {
+    disarmRename()
+    return () => window.removeEventListener('blur', disarmRename)
+  }, [active, row.id, disarmRename])
   const marquee = useTitleMarquee(titleRef)
   useEffect(() => {
     if (open || rowRef.current?.matches(':hover')) marquee.enter()
@@ -234,6 +192,7 @@ export function ExternalSessionRow({ node, css, label, compactTime, formatTime, 
     { id: 'fork', label: t('sidebar.fork'), icon: icon(IconBranchOutlineRegular), disabled: pending || !canFork },
     ...(!canFork ? [{ type: 'label' as const, id: 'fork-unavailable', text: forkReason }] : []),
     ...(moveGroup ? [{ id: 'moveGroup', label: t('sidebar.group.move'), icon: icon(IconProjectAddOutlineRegular), disabled: pending }] : []),
+    ...(register ? [{ id: 'register', label: t('sidebar.register'), icon: icon(IconProjectAddOutlineRegular), disabled: pending }] : []),
     ...(handoff && !node.archived && !row.isChild ? [
       { id: 'handoff', label: t('handoff.menuTitle'), icon: icon(IconRightUpOutlineRegular), disabled: pending },
     ] : []),
@@ -268,6 +227,10 @@ export function ExternalSessionRow({ node, css, label, compactTime, formatTime, 
     if (pending) return
     if (id === 'rename' && canRename) rename(row)
     else if (id === 'moveGroup') moveGroup?.()
+    else if (id === 'register' && register) {
+      setPending(true)
+      try { await register() } finally { setPending(false) }
+    }
     else if (id === 'handoff' && handoff && !node.archived) handoff({
       sourceEngine: row.engine,
       sourceSessionId: row.id,
@@ -299,8 +262,18 @@ export function ExternalSessionRow({ node, css, label, compactTime, formatTime, 
     <span className={`${css.slot} dchat-sidebar-slot`} aria-hidden="true">
       <EngineLogo engine={row.engine} label={label} size={14} />
     </span>
-    <span ref={titleRef} className={css.title} onDoubleClick={event => {
+    <span ref={titleRef} className={css.title} onPointerDown={event => {
+      mousePress.current = event.pointerType === 'mouse'
+      if (!mousePress.current) disarmRename()
+    }} onMouseDown={event => {
+      if (event.detail !== 1) return
+      // A tap to open the session or activate the window isn't a rename gesture.
+      renameArmed.current = active && event.button === 0 && mousePress.current
+      if (renameArmed.current) window.addEventListener('blur', disarmRename, { once: true })
+    }} onDoubleClick={event => {
       event.stopPropagation()
+      if (!renameArmed.current) return
+      disarmRename()
       if (!pending && canRename) rename(row)
     }}>{title}</span>
     <span className={css.rowResting}>

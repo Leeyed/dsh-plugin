@@ -1,7 +1,7 @@
 import { fixturePlugin } from './fixture-runtime.mts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -14,6 +14,7 @@ type RouteResponse = EventEmitter & { writeHead(status: number): void; end(body:
 type RouteHandler = (req: RouteRequest, res: RouteResponse) => Promise<void>
 type Login = {
   loginId: string; profileId: string; status: string; authUrl?: string; account?: string; error?: string; errorCode?: string
+  terminal?: boolean; terminalKey?: string; needsCode?: boolean
 }
 type Profile = {
   id: string; kind: string; name: string; account?: string; authenticated?: boolean; loginCommand?: string; isDefault?: boolean
@@ -21,7 +22,7 @@ type Profile = {
 type Profiles = { profiles: Profile[] }
 type Active = { login: Login | null }
 
-test('AGY OAuth resumes one isolated login and keeps only successful accounts', async t => {
+test('browser OAuth and private login terminals keep only successful isolated accounts', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'direct-chat-oauth-'))
   // This fixture exercises file credentials. Keep the user's Secret Service out of it.
   await writeFile(join(dir, 'busctl'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
@@ -45,7 +46,7 @@ test('AGY OAuth resumes one isolated login and keeps only successful accounts', 
   globalThis.fetch = async () => new Response(null, { status: 503 })
   let dispose: Dispose | undefined
   t.after(async () => {
-    dispose?.()
+    await dispose?.()
     globalThis.fetch = originalFetch
     process.env.PATH = oldPath
     if (oldDsh === undefined) delete process.env.DSH_HOME
@@ -115,7 +116,10 @@ case "$1 $2" in
     else echo '{"loggedIn":false}'; fi
     ;;
   'auth login')
-    [ -d "$CLAUDE_CONFIG_DIR" ] || exit 2
+    [ -t 0 ] && [ -t 1 ] && [ -d "$CLAUDE_CONFIG_DIR" ] || exit 2
+    [ "$CLAUDE_SECURESTORAGE_CONFIG_DIR" = "$CLAUDE_CONFIG_DIR" ] || exit 3
+    [ -z "$ANTHROPIC_API_KEY" ] || exit 4
+    stty -echo
     echo 'https://claude.ai/oauth/authorize?state=fixture'
     IFS= read -r code
     if [ "$code" = fixture-code ]; then touch "$CLAUDE_CONFIG_DIR/fixture-credentials"; fi
@@ -255,23 +259,79 @@ esac
   await rm(isolatedDir)
   await rename(movedDirectory, isolatedDir)
 
+  const attach = async (login: Login) => {
+    assert.equal(login.terminal,true)
+    assert.ok(login.terminalKey)
+    assert.ok(!login.needsCode && !login.authUrl)
+    const url = `/api/direct-chat/engines/claude/login/${login.loginId}/terminal`
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({terminalKey:login.terminalKey,cols:90,rows:24}))]), {
+      url, method:'POST', headers:{'content-type':'application/json'},
+    })
+    const ready = Promise.withResolvers<void>()
+    let output = ''
+    const res = Object.assign(new EventEmitter(), {
+      writableLength:0,
+      writeHead(code:number, headers:Record<string,string> = {}) {
+        assert.equal(code,200)
+        assert.match(headers['Cache-Control'],/no-store/)
+      },
+      flushHeaders() {},
+      write(chunk:string) { output += chunk; if (output.includes('state=fixture')) ready.resolve(); return true },
+      end() { res.emit('close') },
+    })
+    assert.ok(handler)
+    await handler(req,res)
+    await Promise.race([ready.promise,delay(3000,undefined,{ref:false}).then(()=>assert.fail('no terminal output'))])
+    return res
+  }
   for (const engine of ['codex', 'claude']) {
     const list = () => call<Profiles>('GET', `${engine}/profiles`).then(result => result.profiles.filter(profile => profile.kind === 'isolated'))
     await call('POST', `${engine}/login/start`, { profileId: 'missing' }, 409)
     const login = await call<Login>('POST', `${engine}/login/start`, { createProfile: true })
     assert.equal((await list()).length, 0)
     await waitFor(login.loginId, 'waiting_auth', engine)
-    if (engine === 'claude') await call('POST', `${engine}/login/${login.loginId}/code`, { code: 'fixture-code' })
+    if (engine === 'claude') {
+      const path=`claude/login/${login.loginId}`
+      assert.equal((await call<Active>('GET','all/login/active')).login,null)
+      await call('POST','claude/login/start',{createProfile:true},409)
+      await call('POST',path+'/code',{code:'fixture-code'},404)
+      await call('POST',path+'/terminal',{terminalKey:'wrong',cols:80,rows:24},403)
+      await attach(login)
+      const snapshot=await call<Login>('GET',path)
+      assert.ok(!snapshot.authUrl && !snapshot.terminalKey)
+      await call('POST',path+'/terminal',{terminalKey:login.terminalKey,cols:80,rows:24},409)
+      await call('POST',path+'/input',{action:'write',terminalKey:'wrong',data:'fixture-code\r'},403)
+      await call('POST',path+'/input',{action:'resize',terminalKey:login.terminalKey,cols:40,rows:18})
+      await call('POST',path+'/input',{action:'write',terminalKey:login.terminalKey,data:'fixture-code\r'})
+    }
     await waitFor(login.loginId, 'done', engine)
     assert.equal((await list())[0].id, login.profileId)
   }
 
   const failed = await call<Login>('POST', 'claude/login/start', { createProfile: true })
-  await waitFor(failed.loginId, 'waiting_auth', 'claude')
-  await call('POST', `claude/login/${failed.loginId}/code`, { code: 'wrong-code' })
+  await attach(failed)
+  await call('POST', `claude/login/${failed.loginId}/input`, {terminalKey:failed.terminalKey,action:'write',data:'wrong-code\r'})
   const failedClaude = await waitFor(failed.loginId, 'error', 'claude')
   assert(failedClaude.error)
   assert.match(failedClaude.error, /without storing OAuth credentials/)
+  for (const connected of [false,true]) {
+    const pending = await call<Login>('POST', 'claude/login/start', { createProfile: true })
+    if (connected) (await attach(pending)).emit('close')
+    else await call('POST',`claude/login/${pending.loginId}/cancel`,{})
+    await waitFor(pending.loginId,'cancelled','claude')
+    await call('POST',`claude/login/${pending.loginId}/input`,{terminalKey:pending.terminalKey,action:'write',data:'ignored'},409)
+  }
   const claude = await call<Profiles>('GET', 'claude/profiles')
   assert.equal(claude.profiles.filter(profile => profile.kind === 'isolated').length, 1)
+  const pending = await call<Login>('POST','claude/login/start',{createProfile:true})
+  const stream = await attach(pending)
+  const pendingDir = join(dir,'direct-chat','profiles','claude',pending.profileId)
+  assert.ok((await stat(pendingDir)).isDirectory())
+  let closed = false
+  stream.once('close',()=>{ closed=true })
+  assert.ok(dispose)
+  await dispose()
+  dispose = undefined
+  assert.ok(closed)
+  await assert.rejects(stat(pendingDir),{code:'ENOENT'})
 })

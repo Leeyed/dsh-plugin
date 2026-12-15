@@ -1,4 +1,4 @@
-import { changeSessionGroup, listSessionGroups, listSessions, type GroupChange, type SessionGroup, type SessionSummary } from './chat-api.mts'
+import { changeSessionGroup, listSessionGroups, listSessions, refreshSidebar, type GroupChange, type SessionGroup, type SessionSummary } from './chat-api.mts'
 import { normalizeCwdKey } from '../shared/workspace-path.mjs'
 
 export { normalizeCwdKey } from '../shared/workspace-path.mjs'
@@ -30,10 +30,9 @@ type GroupSection<Row> = GroupRows<Row> & {
   key: string; id: string; name: string; cwd: string; workspaceId?: string; count: number
   containsCurrent: boolean; latestSessionUpdate: number; foldedMembers: readonly Row[]; liveState?: LiveState
 }
-type FoldedDirectory = { cwd: string; native: readonly HostRow[] }
 type WorkspaceRows<Row> = GroupRows<Row> & {
-  key?: string; workspaceId?: string; cwd?: string | null; directCwd?: string; label?: string
-  foldedDirectories?: readonly FoldedDirectory[]
+  key?: string; workspaceId?: string; cwd?: string | null; label?: string
+  foldedCwds?: readonly string[]
   createdAt?: number; sessionCount?: number; containsCurrent?: boolean; latestSessionUpdate?: number
   sessionGroups?: readonly GroupSection<Row>[]; liveState?: LiveState
 }
@@ -112,21 +111,6 @@ export function preserveSessionGroupOrder(order: readonly string[], reordered: r
   return order.map(id => visible.has(id) ? moved[index++] : id)
 }
 
-function displayCwd(rows: readonly Pick<RowBase, 'cwd'>[], fallback = '') {
-  const candidates = rows.map(row => typeof row.cwd === 'string' ? row.cwd.trim() : '').filter(Boolean)
-  let raw = candidates.find(value => /^[A-Z]:\\/.test(value)) ?? candidates[0] ?? fallback
-  if (!raw) return ''
-  if (raw.startsWith('\\\\?\\UNC\\') || raw.startsWith('//?/UNC/')) raw = '\\\\' + raw.slice(8)
-  else if (raw.startsWith('\\\\?\\') || raw.startsWith('//?/')) raw = raw.slice(4)
-  if (/^[A-Za-z]:(?:[\\/]|$)/.test(raw)) {
-    raw = raw[0].toUpperCase() + raw.slice(1).replace(/\//g, '\\').replace(/\\+/g, '\\')
-    if (raw.length > 3 && raw.endsWith('\\')) raw = raw.replace(/\\+$/, '')
-    if (/^[A-Z]:$/.test(raw)) raw += '\\'
-    return raw
-  }
-  return raw
-}
-
 export function groupSidebarSessions<Row extends PlacedRow>(rows: readonly Row[]): Map<string, Row[]> {
   const byCwd = new Map<string, Row[]>()
   const rootRows = rows.filter(row => !row.isChild && !row.parentId)
@@ -139,16 +123,7 @@ export function groupSidebarSessions<Row extends PlacedRow>(rows: readonly Row[]
   return byCwd
 }
 
-const virtualPrefix = 'direct-chat:cwd:'
 const directSessionPrefix = 'direct-chat:session:'
-
-export function virtualGroupKey(cwd: string) {
-  return virtualPrefix + cwd
-}
-
-export function isVirtualGroup(key: string) {
-  return key.startsWith(virtualPrefix)
-}
 
 export function sidebarRowVisible(row: Pick<RowBase, 'archived'>, filter: ArchiveFilter) {
   if (filter === 'show') return true
@@ -260,13 +235,10 @@ export function paintSidebarGroup<Row extends SidebarRow>(group: WorkspaceRows<R
     })
     return { ...group, sessions: paintNativeRows(group.sessions, failures, failureLabel), ...(sessionGroups ? { sessionGroups } : {}) }
   }
-  const cwd = group.directCwd ?? group.cwd
+  const cwd = group.cwd
   let liveState = cwd === undefined ? undefined : directStates.get(normalizeCwdKey(cwd))
   for (const row of group.foldedMembers ?? []) liveState = higherState(liveState, nativeState(row, failures))
-  for (const directory of group.foldedDirectories ?? []) {
-    liveState = higherState(liveState, directStates.get(directory.cwd))
-    for (const row of directory.native) liveState = higherState(liveState, nativeState(row, failures))
-  }
+  for (const path of group.foldedCwds ?? []) liveState = higherState(liveState, directStates.get(path))
   return liveState ? { ...group, liveState } : group
 }
 
@@ -281,12 +253,14 @@ function partitionWorkspaceSessions(group: ProjectedWorkspace, definitions: read
   options: ProjectionOptions & { orderBy: OrderBy }): ProjectedWorkspace {
   if (!group.expanded || !definitions.length) return group
   const members = new Map<string, SidebarRow[]>(definitions.map(({ id }) => [id, []]))
+  const paths = new Map(definitions.map(item=>[item.id,normalizeCwdKey(item.cwd)]))
   const nativeIds = new Map(definitions.flatMap(definition => definition.nativeIds.map<[string, string]>(id => [id, definition.id])))
   const sessions = group.sessions.filter(row => {
     const pendingNative = row.id === options.nativeGroupDraft?.sessionId ? options.nativeGroupDraft?.groupId : undefined
     const groupId = row.directChat ? row.directChat.sessionGroup?.id : pendingNative ?? (row.blank ? undefined : nativeIds.get(row.id))
     const selected = groupId === undefined ? undefined : members.get(groupId)
-    if (!selected) return true
+    if (!selected || (group.workspaceId === undefined && groupId !== undefined &&
+      paths.get(groupId) !== normalizeCwdKey(row.directChat ? row.directChat.cwd : row.cwd))) return true
     selected.push(row)
     return false
   })
@@ -309,11 +283,12 @@ function partitionWorkspaceSessions(group: ProjectedWorkspace, definitions: read
 }
 
 function redistributeLooseSessions(nativeGroups: readonly HostWorkspace[], definitionsByCwd: ReadonlyMap<string, readonly SessionGroup[]>,
-  currentId?: string | null) {
+  registered: ReadonlySet<string>, currentId?: string | null) {
   const transfers = new Map<string, HostRow[]>()
   if (!definitionsByCwd.size) return { nativeGroups, transfers }
   const nativePaths = new Map<string, string>()
   for (const [cwd, definitions] of definitionsByCwd) {
+    if (!registered.has(cwd)) continue
     for (const definition of definitions) for (const id of definition.nativeIds) nativePaths.set(id, cwd)
   }
   nativeGroups = nativeGroups.flatMap(group => {
@@ -344,7 +319,7 @@ function redistributeLooseSessions(nativeGroups: readonly HostWorkspace[], defin
 const noSessionGroups: ReadonlyMap<string, readonly SessionGroup[]> = new Map()
 
 export function projectSidebarGroups(nativeGroups: readonly HostWorkspace[], workspaces: readonly Workspace[], expandedGroups: readonly string[],
-  extraExpansion: ReadonlySet<string>, byCwd: ReadonlyMap<string, readonly DirectRow[]>, filter: ArchiveFilter, defaultName: string,
+  byCwd: ReadonlyMap<string, readonly DirectRow[]>, filter: ArchiveFilter,
   directPanelActive = false, orderBy: OrderBy = 'manual', directDraft: Draft | null = null, options: ProjectionOptions = {},
 ): readonly ProjectedWorkspace[] {
   const definitionsByCwd = options.definitionsByCwd ?? noSessionGroups
@@ -367,11 +342,11 @@ export function projectSidebarGroups(nativeGroups: readonly HostWorkspace[], wor
   // Moving the last loose member into a session group can remove the host bucket.
   const loose = nativeGroups.find(group => group.workspaceId === undefined)
   const ungroupedKey = loose?.key ?? options.ungroupedKey ?? ''
-  const redistributed = redistributeLooseSessions(nativeGroups, definitionsByCwd, options.currentId)
+  const registered = new Set(workspaces.map(workspace => normalizeCwdKey(workspace.path)))
+  const redistributed = redistributeLooseSessions(nativeGroups, definitionsByCwd, registered, options.currentId)
   nativeGroups = redistributed.nativeGroups
   const nativeById = new Map(nativeGroups.map(group => [group.workspaceId, group]))
   const expanded = new Set(expandedGroups)
-  const registered = new Set(workspaces.map(workspace => normalizeCwdKey(workspace.path)))
   const groups: ProjectedWorkspace[] = []
   for (const workspace of workspaces) {
     const wsCwdKey = normalizeCwdKey(workspace.path)
@@ -411,48 +386,27 @@ export function projectSidebarGroups(nativeGroups: readonly HostWorkspace[], wor
   }
   const bucket = nativeById.get(undefined)
   const bucketExpanded = loose?.expanded ?? expanded.has(ungroupedKey)
-  const folders: ProjectedWorkspace[] = []
-  const foldedDirectories: FoldedDirectory[] = []
+  const ungroupedRows: DirectRow[] = []
+  const foldedCwds: string[] = []
   const activeDirect = options.currentId?.startsWith(directSessionPrefix) ? options.currentId.slice(directSessionPrefix.length) : undefined
-  const virtualCwds = new Map(byCwd)
-  for (const cwd of definitionsByCwd.keys()) if (!virtualCwds.has(cwd)) virtualCwds.set(cwd, [])
-  if (activeDraft && draftCwdKey && !registered.has(draftCwdKey) && !virtualCwds.has(draftCwdKey)) {
-    virtualCwds.set(draftCwdKey, [])
+  const looseDraft = activeDraft && !registered.has(draftCwdKey) ? activeDraft : undefined
+  if (looseDraft) ungroupedRows.push(looseDraft)
+  for (const [cwd, items] of byCwd) {
+    if (registered.has(cwd)) continue
+    const before = ungroupedRows.length
+    for (const item of items) if (sidebarRowVisible(item, filter)) ungroupedRows.push(item)
+    if (!bucketExpanded && before !== ungroupedRows.length) foldedCwds.push(cwd)
   }
-  for (const [cwdKey, items] of virtualCwds) {
-    if (registered.has(cwdKey)) continue
-    const definitions = definitionsByCwd.get(cwdKey) ?? []
-    const incoming = redistributed.transfers.get(cwdKey) ?? []
-    const rows = items.filter(row => sidebarRowVisible(row, filter))
-    const hasDraft = activeDraft !== null && draftCwdKey === cwdKey
-    const effectiveRows = hasDraft ? [activeDraft, ...rows] : rows
-    if (!effectiveRows.length && !incoming.length && !(showEmpty && definitions.length)) continue
-    const cwd = displayCwd(effectiveRows, definitions[0]?.cwd ?? cwdKey)
-    const key = virtualGroupKey(cwdKey)
-    const isExpanded = extraExpansion.has(key) || hasDraft || incoming.some(row => row.id === options.revealSessionId)
-    const created = rows.map(row => sidebarTime(row.createdAt)).filter(Boolean)
-    if (!bucketExpanded) foldedDirectories.push({ cwd: cwdKey, native: incoming })
-    const containsCurrent = hasDraft || incoming.some(row => row.id === options.currentId)
-      || (activeDirect !== undefined && rows.some(row => row.id === activeDirect))
-    folders.push(partitionWorkspaceSessions({
-      key, directCwd: cwd, cwd: cwd || undefined,
-      label: cwd.split(/[/\\]/).filter(Boolean).at(-1) || cwd || defaultName,
-      createdAt: created.length ? Math.min(...created) : undefined,
-      latestSessionUpdate: Math.max(latestSessionTime(rows), latestSessionTime(incoming)),
-      containsCurrent,
-      expanded: isExpanded, sessions: isExpanded ? mergeSidebarRows(incoming, effectiveRows) : [],
-      foldedMembers: isExpanded ? undefined : incoming,
-    }, definitions, sections))
-  }
-  if (bucket || folders.length) {
+  const looseDefinitions = [...definitionsByCwd].flatMap(([cwd,items])=>registered.has(cwd) ? [] : items)
+  if (bucket || ungroupedRows.length || (showEmpty && looseDefinitions.length)) {
     const latest = bucket?.latestSessionUpdate ?? latestSessionTime(bucket?.foldedMembers ?? bucket?.sessions ?? [])
-    groups.push({
-      key: ungroupedKey, label: '', sessions: [], expanded: bucketExpanded, ...bucket,
-      containsCurrent: bucket?.containsCurrent || folders.some(folder => folder.containsCurrent),
-      latestSessionUpdate: folders.reduce((max, folder) => Math.max(max, folder.latestSessionUpdate ?? 0), latest),
-      foldedDirectories,
-    })
-    for (const folder of folders) groups.push(folder)
+    groups.push(partitionWorkspaceSessions({
+      label: '', ...bucket, key:ungroupedKey, expanded:bucketExpanded, foldedCwds,
+      sessions:bucketExpanded ? mergeSidebarRows(bucket?.sessions ?? [],ungroupedRows) : [],
+      sessionCount:(bucket?.sessionCount ?? bucket?.sessions.length ?? 0)+ungroupedRows.length,
+      containsCurrent: Boolean(bucket?.containsCurrent || looseDraft || ungroupedRows.some(row=>row.id===activeDirect)),
+      latestSessionUpdate: Math.max(latest,latestSessionTime(ungroupedRows)),
+    },looseDefinitions,sections))
   }
   if (orderBy === 'updated') groups.sort((a, b) => (b.latestSessionUpdate || 0) - (a.latestSessionUpdate || 0))
   return groups
@@ -486,10 +440,11 @@ function applyGroupChange(byCwd: ReadonlyMap<string, readonly SessionSummary[]>,
 
 const sessionGroupApi: GroupApi = { listSessionGroups, changeSessionGroup }
 
-export function createSidebarHistory(load: HistoryLoad = listSessions,
+export function createSidebarHistory(load: HistoryLoad = refreshSidebar,
   focus: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null | undefined = globalThis.window,
-  groupApi: GroupApi | null = load === listSessions ? sessionGroupApi : null) {
+  groupApi: GroupApi | null = load === refreshSidebar ? sessionGroupApi : null, read: HistoryLoad = listSessions) {
   const listeners = new Set<() => void>()
+  let sidebarSubscribers = 0
   let snapshot: HistorySnapshot = { byCwd: new Map(), pending: false, error: false, sessionGroups: [], groupsReady: false, groupsPending: false, groupsError: false }
   let activeRequest: AbortController | undefined
   let groupRequest: AbortController | undefined
@@ -516,14 +471,14 @@ export function createSidebarHistory(load: HistoryLoad = listSessions,
     }
   }
 
-  async function refreshRows() {
+  async function refreshRows(fetchRows = sidebarSubscribers ? load : read) {
     if (!listeners.size) return
     activeRequest?.abort()
     const request = new AbortController()
     activeRequest = request
     publish({ ...snapshot, pending: true, error: false })
     try {
-      const rows = await load(request.signal)
+      const rows = await fetchRows(request.signal)
       if (!request.signal.aborted) publish({ ...snapshot, byCwd: groupSidebarSessions(rows), pending: false, error: false })
     } catch {
       if (!request.signal.aborted) publish({ ...snapshot, pending: false, error: true })
@@ -538,32 +493,35 @@ export function createSidebarHistory(load: HistoryLoad = listSessions,
     return groupApi?.listSessionGroups ? Promise.all([rows, refreshGroups()]) : rows
   }
 
+  function subscribe(listener: () => void, sidebar: boolean) {
+    listeners.add(listener)
+    if (sidebar) sidebarSubscribers++
+    if (listeners.size === 1) focus?.addEventListener('focus', refresh)
+    if (listeners.size === 1 || (sidebar && sidebarSubscribers === 1)) void refresh()
+    return () => {
+      if (!listeners.delete(listener)) return
+      if (sidebar) sidebarSubscribers--
+      if (!listeners.size) {
+        focus?.removeEventListener('focus', refresh)
+        activeRequest?.abort()
+        groupRequest?.abort()
+      }
+    }
+  }
+  function remove(ids: ReadonlySet<string>) {
+    activeRequest?.abort()
+    const byCwd = new Map<string, SessionSummary[]>()
+    for (const [cwd, rows] of snapshot.byCwd) {
+      const remaining = rows.filter(row => !ids.has(row.id))
+      if (remaining.length) byCwd.set(cwd, remaining)
+    }
+    publish({ ...snapshot, byCwd, pending: false })
+  }
+  const getSnapshot = () => snapshot
   return {
-    getSnapshot: () => snapshot,
-    subscribe(listener: () => void) {
-      listeners.add(listener)
-      if (listeners.size === 1) {
-        focus?.addEventListener('focus', refresh)
-        void refresh()
-      }
-      return () => {
-        listeners.delete(listener)
-        if (!listeners.size) {
-          focus?.removeEventListener('focus', refresh)
-          activeRequest?.abort()
-          groupRequest?.abort()
-        }
-      }
-    },
-    remove(ids: ReadonlySet<string>) {
-      activeRequest?.abort()
-      const byCwd = new Map<string, SessionSummary[]>()
-      for (const [cwd, rows] of snapshot.byCwd) {
-        const remaining = rows.filter(row => !ids.has(row.id))
-        if (remaining.length) byCwd.set(cwd, remaining)
-      }
-      publish({ ...snapshot, byCwd, pending: false })
-    },
+    getSnapshot, remove,
+    subscribe: (listener: () => void) => subscribe(listener,true),
+    archive: {getSnapshot, remove, subscribe: (listener: () => void) => subscribe(listener,false), refresh: () => refreshRows(read)},
     async changeGroup(input: GroupChange) {
       if (changing || !groupApi?.changeSessionGroup) throw new Error('Session group actions unavailable')
       changing = true

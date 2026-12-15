@@ -141,6 +141,7 @@ function createEngineHttp({
           canUpdate: Boolean(updateCli),
           canLogout: Boolean(logoutCli),
           canLogin: Boolean(loginSpec),
+          loginMode: loginSpec ? loginSpec.mode ?? "browser" : void 0,
           canMultiOAuth: Boolean(loginSpec?.multiOAuth),
           ...loginCommand ? { loginCommand } : {},
           defaultProfileId,

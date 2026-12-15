@@ -8,7 +8,10 @@ export function claudeInput(raw: unknown): number | undefined {
 }
 
 export function claudeContextUsed(usage: unknown) {
-  const used = totalInput(claudeInput(usage), fields(usage)?.output_tokens)
+  // A completed request with no input (even cached) has no usable prompt reading.
+  const input = claudeInput(usage)
+  if (input === 0) return
+  const used = totalInput(input, fields(usage)?.output_tokens)
   return metricCount(used) ? used : undefined
 }
 

@@ -126,6 +126,8 @@ export interface EngineSession {
   readonly modelProvider?: string
   readonly capabilities?: { image?: boolean; audio?: boolean; imageMimeTypes?: readonly string[]; fork?: boolean }
   prompt(text: string, attachments: readonly EngineMedia[]): Result<void | { stopReason: string }>
+  /** Independent, temporary answer. Never enqueue or interrupt the parent turn. */
+  sideQuestion?(question: string, signal: AbortSignal): Promise<string>
   configure(id: string, value: string): Result<readonly EngineOption[]>
   cancel(): Result<void>
   close(): Result<void>
@@ -138,6 +140,8 @@ export interface EngineSession {
 export interface EngineHistoryEntry {
   remoteId: string
   cwd: string
+  /** Opt out when the resume directory is not an unambiguous project root. */
+  workspaceDiscovery?: false
   title?: string
   createdAt?: number
   updatedAt?: number
@@ -153,6 +157,8 @@ type NativeSessionContext = LaunchContext & { readonly remoteId: string }
 interface Definition<Entry extends EngineHistoryEntry, Names extends keyof EngineEvents, Session extends EngineSession> {
   readonly id: string
   readonly label: string
+  /** Advertise only if start() supplies the corresponding independent operation. */
+  readonly capabilities?: { readonly sideQuestion?: boolean; readonly [key: string]: unknown }
   /** Requires a matching administrator grant on this module. */
   readonly dshProtocol?: DshProtocol
   start(context: EngineStartContext<Names>): Result<Session>

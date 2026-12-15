@@ -27,10 +27,11 @@ export type EngineAdminStatus = {
 }
 export type CatalogEngine = {
   dshProtocol?: DshProtocol
-  capabilities?: { commandDialogs?: readonly string[]; structuredUserReply?: boolean; cacheWriteOptional?: boolean }
+  capabilities?: { commandDialogs?: readonly string[]; structuredUserReply?: boolean; cacheWriteOptional?: boolean; sideQuestion?: boolean }
   id: string; label: string; defaultProfileId?: string; profiles?: readonly EngineProfile[]
   meta?: { icon?: string; accentColor?: string }; status?: EngineAdminStatus
   canCheckUpdate?: boolean; canUpdate?: boolean; canLogin?: boolean; canLogout?: boolean; canMultiOAuth?: boolean
+  loginMode?: 'terminal' | 'browser'
 }
 type ProfileCatalog = Partial<Pick<CatalogEngine, 'id' | 'defaultProfileId' | 'profiles'>>
 type AccountChoice = { id: string; label?: string; account?: string; kind?: string; isDefault?: boolean; routeMode?: string }

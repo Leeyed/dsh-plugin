@@ -24,8 +24,9 @@ test('a custom CLI can verify deletion on confirmation even when the host CLI la
   await mkdir(store,{recursive:true})
   const log=join(temp,'calls')
   await writeFile(join(temp,'codex'),`#!${process.execPath}
+    import { appendFileSync } from 'node:fs'
     const help=process.argv.includes('--help')
-    require('node:fs').appendFileSync(${JSON.stringify(log)},help?'probe ':'delete ')
+    appendFileSync(${JSON.stringify(log)},help?'probe ':'delete ')
     if(help) console.log('delete --force')
   `,{mode:0o700})
   await writeFile(join(temp,'registry.mjs'),`

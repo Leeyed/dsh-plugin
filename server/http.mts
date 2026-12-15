@@ -17,13 +17,13 @@ export const textField = (value: unknown, label: string) => {
 }
 
 export const bodyLimit = 12 * 1024 * 1024
-export async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+export async function body(req: IncomingMessage, limit = bodyLimit): Promise<Record<string, unknown>> {
   if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw reject(415, 'Expected JSON')
   let length = 0
   const chunks: Buffer[] = []
   for await (const chunk of req) {
     length += chunk.length
-    if (length > bodyLimit) throw reject(413, 'Request exceeds 12 MiB')
+    if (length > limit) throw reject(413, limit === bodyLimit ? 'Request exceeds 12 MiB' : 'Request too large')
     chunks.push(chunk)
   }
   try {

@@ -135,6 +135,10 @@ test('all write paths store identical ordered tools once and restore only explic
   try {
     const restored: SessionRecord[] = []
     await reopened.restore(new AbortController().signal, record => { restored.push(record); return true })
+    const tail = await reopened.recent(restored[0], 1, new AbortController().signal)
+    assert.equal(tail.total, row.messages.length)
+    assert.deepEqual(tail.messages, row.messages.slice(-1))
+    assert.throws(() => restored[0].messages, /Load conversation/)
     await reopened.load(restored[0])
     assert.deepEqual(restored[0], row)
     const restoredStep = restored[0].messages[1].steps?.[1]

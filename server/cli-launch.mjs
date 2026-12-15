@@ -3,6 +3,15 @@ import { randomUUID } from "node:crypto";
 const codexArgs = ["app-server", "--stdio"];
 const codexDshProvider = "dsh-direct-chat";
 const codexDshTokenKey = "DSH_CODEX_API_KEY";
+const chatToolServerName = "dsh_direct_chat";
+const chatToolTokenKey = "DSH_DIRECT_CHAT_MCP_TOKEN";
+function chatToolUrl({ url, token }) {
+  const endpoint = URL.parse(url);
+  if (!endpoint || !["http:", "https:"].includes(endpoint.protocol) || !["127.0.0.1", "[::1]"].includes(endpoint.hostname) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || typeof token !== "string" || !/^[a-z0-9._~+/-]+=*$/i.test(token) || endpoint.href.includes(token)) {
+    throw new Error("Invalid Direct Chat MCP configuration");
+  }
+  return endpoint.href;
+}
 function claudeEnvironment(env) {
   const effective = { ...process.env, ...env, CLAUDE_CODE_ENTRYPOINT: "sdk-ts" };
   delete effective.CLAUDECODE;
@@ -20,19 +29,34 @@ function codexDshArgs(env) {
     `model_providers.${codexDshProvider}={name="DSH",base_url=${JSON.stringify(url.href)},wire_api="responses",env_key="${codexDshTokenKey}",requires_openai_auth=false}`
   ];
 }
-function prepareCodexLaunch({ customEnv, extraArgs, codexDsh, resumeId, forkFrom, signal }) {
+function prepareCodexLaunch({ customEnv, extraArgs, codexDsh, resumeId, forkFrom, signal, chatTool }) {
   if (forkFrom !== void 0 && (resumeId || typeof forkFrom !== "string" || !forkFrom)) {
     throw new Error("Invalid Codex fork request");
   }
   signal?.throwIfAborted();
   const prefix = Array.isArray(extraArgs) ? extraArgs : [];
-  const args = [...prefix, ...codexDsh ? codexDshArgs(customEnv) : [], ...codexArgs];
-  return { args, env: customEnv ? { ...process.env, ...customEnv } : process.env };
+  const mcpArgs = chatTool ? [
+    "-c",
+    "features.shell_snapshot=false",
+    "-c",
+    "features.shell_snapshot_v2=false",
+    "-c",
+    `mcp_servers.${chatToolServerName}={url=${JSON.stringify(chatToolUrl(chatTool))},bearer_token_env_var="${chatToolTokenKey}"}`
+  ] : [];
+  const args = [...prefix, ...codexDsh ? codexDshArgs(customEnv) : [], ...mcpArgs, ...codexArgs];
+  const env = customEnv || chatTool ? { ...process.env, ...customEnv } : process.env;
+  if (chatTool) env[chatToolTokenKey] = chatTool.token;
+  return { args, env };
 }
-function prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, signal }) {
+function prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, signal, chatTool }) {
   if (claudeFork && resumeId) throw new Error("Invalid Claude fork request");
   signal?.throwIfAborted();
   const claudeId = claudeFork?.sessionId ?? resumeId ?? randomUUID();
+  const mcpArgs = chatTool ? ["--mcp-config", JSON.stringify({ mcpServers: { [chatToolServerName]: {
+    type: "http",
+    url: chatToolUrl(chatTool),
+    headers: { Authorization: `Bearer \${${chatToolTokenKey}}` }
+  } } })] : [];
   const args = [
     "--print",
     "--verbose",
@@ -45,12 +69,18 @@ function prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, sig
     "host",
     "--permission-prompt-tool",
     "stdio",
+    ...mcpArgs,
     ...claudeModel ? [`--model=${claudeModel}`] : [],
     ...claudeFork ? [`--resume=${claudeFork.sourceId}`, "--fork-session", `--session-id=${claudeId}`, `--resume-session-at=${claudeFork.messageId}`] : [resumeId ? `--resume=${claudeId}` : `--session-id=${claudeId}`]
   ];
-  return { args, claudeId, env: claudeEnvironment(customEnv) };
+  const env = claudeEnvironment(customEnv);
+  if (chatTool) env[chatToolTokenKey] = chatTool.token;
+  return { args, claudeId, env };
 }
 export {
+  chatToolServerName,
+  chatToolTokenKey,
+  chatToolUrl,
   claudeEnvironment,
   codexArgs,
   codexDshProvider,

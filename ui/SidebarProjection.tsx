@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { IconRefreshOutlineRegular, IconUsersOutlineRegular, Toast, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
-import { ExternalSessionRow, FolderActions, SessionDelete, SessionRename, WorkspaceArchive } from './SidebarActions.tsx'
+import { ExternalSessionRow, SessionDelete, SessionRename, WorkspaceArchive } from './SidebarActions.tsx'
 import { archiveWorkspace, deleteSession, sessionAction } from './chat-api.mts'
 import { engineLabel } from './engine-catalog.mts'
 import { EngineLogo } from './EngineHero.tsx'
-import { hideNativeDraft, isVirtualGroup, mergeSidebarRows, normalizeCwdKey, preserveSessionGroupOrder, projectSidebarGroups, sidebarAgentRows, sidebarRowsForCwd, paintSidebarGroup, paintNativeRows, directWorkspaceStates, sessionGroupCandidates, sessionGroupsByCwd, sidebarRowVisible, virtualGroupKey, type createSidebarHistory, type DirectNode } from './sidebar-history.mts'
+import { hideNativeDraft, mergeSidebarRows, normalizeCwdKey, preserveSessionGroupOrder, projectSidebarGroups, sidebarAgentRows, sidebarRowsForCwd, paintSidebarGroup, paintNativeRows, directWorkspaceStates, sessionGroupCandidates, sessionGroupsByCwd, sidebarRowVisible, type createSidebarHistory, type DirectNode } from './sidebar-history.mts'
 import { CreateSessionGroupAction, SessionGroupDialog, SessionGroupMembers, SessionGroupSection } from './SidebarSessionGroups.tsx'
 import type { SessionMutation, Translate } from './SidebarActions.tsx'
 import type { SessionSummary } from './chat-api.mts'
@@ -18,7 +18,7 @@ import type { ArchiveFilter, HostRow, HostWorkspace, OrderBy, ProjectionOptions,
 type History = ReturnType<typeof createSidebarHistory>
 type SectionProps = ComponentProps<typeof SessionGroupSection>
 type Section = SectionProps['group'] & { key: string }
-type Folder = { key: string; label: string; cwd?: string | null; directCwd?: string }
+type Folder = { key: string; label: string; cwd?: string | null }
 type Expand = (key: string, expanded: boolean) => void
 type DialogTarget = ComponentProps<typeof SessionGroupDialog>['target']
 type Move = Omit<Extract<DialogTarget, {action:'move'}>, 'action'>
@@ -30,14 +30,14 @@ type Notice = { id: number; text: string; success: boolean }
 export type SidebarServices = {
   history: History; engineSource: ReturnType<typeof createEngineCatalog>; navigation: ReturnType<typeof createNavigation>
   statusStore: ReturnType<typeof createDirectStatusStore>; nativeFailures: ReturnType<typeof createNativeFailures>
-  panelId: string; openDirect(id: string): void; startDirect(engine: string, cwd: string): void
+  panelId: string; openDirect(id: string): void
   startNative(workspaceId: string | undefined, cwd: string | undefined): Promise<boolean>; startGroupSession(engine: string, group: Section): Promise<boolean>
   requestHandoff(request: HandoffRequest): void; registerWorkspace(cwd: string): Promise<{workspaceId: string}>
   archiveRequest: { getSnapshot(): ArchiveTarget | null; subscribe(listener: () => void): () => void; set(next: ArchiveTarget | null): void }
 }
 type ProjectionProps = SidebarServices & {
   t: Translate; nativeSessions: Readonly<Record<string, HostRow>>; nativeWorkspaces: ReadonlyMap<string, Pick<Workspace, 'path'>>
-  archivedNativeIds: ReadonlySet<string>; nativeGroupDraft: ProjectionOptions['nativeGroupDraft']; useWorkspaceAccess: SectionProps['useWorkspaceAccess']
+  registeredCwds: ReadonlySet<string>; archivedNativeIds: ReadonlySet<string>; nativeGroupDraft: ProjectionOptions['nativeGroupDraft']; useWorkspaceAccess: SectionProps['useWorkspaceAccess']
   usePanelInfo(select: (info: {activePanelId?: string | null}) => boolean): boolean
 }
 
@@ -52,7 +52,7 @@ export function SidebarRefresh({ history, t }: { history: History; t: Translate 
   </button>
 }
 
-export function useSidebarProjection({ history, statusStore, nativeFailures, nativeSessions, nativeWorkspaces, archivedNativeIds, nativeGroupDraft, navigation, openDirect, startDirect, startNative, startGroupSession, requestHandoff, usePanelInfo, useWorkspaceAccess, panelId, engineSource, registerWorkspace, archiveRequest, t }: ProjectionProps) {
+export function useSidebarProjection({ history, statusStore, nativeFailures, nativeSessions, nativeWorkspaces, registeredCwds, archivedNativeIds, nativeGroupDraft, navigation, openDirect, startGroupSession, requestHandoff, usePanelInfo, useWorkspaceAccess, panelId, engineSource, registerWorkspace, archiveRequest, t }: ProjectionProps) {
   const { byCwd, sessionGroups, groupsReady } = useSyncExternalStore(history.subscribe, history.getSnapshot)
   const definitionsByCwd = useMemo(() => sessionGroupsByCwd(sessionGroups), [sessionGroups])
   const { engines } = useSyncExternalStore(engineSource.subscribe, engineSource.getSnapshot)
@@ -68,7 +68,6 @@ export function useSidebarProjection({ history, statusStore, nativeFailures, nat
   const statusSnapshot = useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot)
   const target = useSyncExternalStore(navigation.subscribe, navigation.getSnapshot)
   const active = usePanelInfo(info => info.activePanelId === panelId)
-  const [expanded, setExpanded] = useState(() => new Set<string>())
   const [sessionGroupExpansion, setSessionGroupExpansion] = useState(() => new Map<string, boolean>())
   const [sessionGroupTarget, setSessionGroupTarget] = useState<GroupTarget | null>(null)
   const newlyCreatedGroup = useRef<string | null>(null)
@@ -102,7 +101,7 @@ export function useSidebarProjection({ history, statusStore, nativeFailures, nat
     current.get(id) === open ? current : new Map(current).set(id, open)
   ))
   const createGroup = (group: Folder, setWorkspaceExpanded: Expand) => {
-    const cwd = group.cwd || group.directCwd
+    const cwd = group.cwd
     if (cwd) setSessionGroupTarget({ action: 'create', cwd, workspaceName: group.label, onSaved: () => setWorkspaceExpanded(group.key, true) })
   }
   const editingMembers = sessionGroupTarget?.action === 'members' ? sessionGroupTarget.group : null
@@ -114,7 +113,7 @@ export function useSidebarProjection({ history, statusStore, nativeFailures, nat
     if (directOnly) return agent.slice(7)
     const installed = engines.filter(item => item.status?.installed !== false)
     return navigation.preferredEngine(engines) ?? rows.find(row => installed.some(item => item.id === row.engine))?.engine
-      ?? installed[0]?.id ?? rows[0]?.engine
+      ?? installed[0]?.id
   }
   const moveGroup = (target: Move) => setSessionGroupTarget({ ...target, action: 'move' })
   const activeId = active ? (target.id ? `direct-chat:session:${target.id}` : (directDraft ? `direct-chat:draft:${directDraft.key}` : undefined)) : undefined
@@ -143,8 +142,8 @@ export function useSidebarProjection({ history, statusStore, nativeFailures, nat
         ? groups.filter(group => group.workspaceId !== undefined).map(group => ({ ...group, sessions: [], foldedMembers: [], sessionCount: 0, latestSessionUpdate: 0, containsCurrent: false }))
         : groups
       const activeDirectId = active ? target.id : undefined
-      const projected = projectSidebarGroups(nativeGroups, workspaces, expandedGroups, expanded, filteredCwds, filter, t('cwd.default'), active, orderBy, directDraft, {
-        definitionsByCwd, groupExpansion: sessionGroupExpansion, nativeGroupDraft, showEmpty: agent === 'all', currentId: current ?? activeId, revealSessionId, ungroupedKey,
+      const projected = projectSidebarGroups(nativeGroups, workspaces, expandedGroups, filteredCwds, filter, active, orderBy, directDraft, {
+        definitionsByCwd, groupExpansion: sessionGroupExpansion, nativeGroupDraft, showEmpty: agent === 'all', currentId: activeId ?? current, revealSessionId, ungroupedKey,
       })
       const directStates = directWorkspaceStates(statusSnapshot.list, byCwd, agent, filter, activeDirectId)
       return projected.map(group => paintSidebarGroup(group, failures, directStates, t('sidebar.status.error'), statusSnapshot.byId, activeDirectId))
@@ -155,17 +154,6 @@ export function useSidebarProjection({ history, statusStore, nativeFailures, nat
         ...[...filteredCwds.values()].flat().filter(row => sidebarRowVisible(row, filter) &&
           (!query || [row.title, row.cwd, row.id, row.sessionGroup?.name].some(value => value?.toLowerCase().includes(query.toLowerCase())))),
       ]),
-    expandGroup(key: string, open: boolean) {
-      if (!isVirtualGroup(key)) return false
-      setExpanded(current => {
-        if (current.has(key) === open) return current
-        const next = new Set(current)
-        if (open) next.add(key)
-        else next.delete(key)
-        return next
-      })
-      return true
-    },
     renderRegisteredGroupAction: (group: Folder, css: SectionProps['css'], setWorkspaceExpanded: Expand) => groupsReady && group.cwd
       ? <CreateSessionGroupAction className={css.iconButton} t={t} onClick={() => createGroup(group, setWorkspaceExpanded)} /> : null,
     renderSessionGroup: (group: Section, css: SectionProps['css'], children: ReactNode, onCollapse: () => void) => <SessionGroupSection key={group.key} group={group}
@@ -210,45 +198,11 @@ export function useSidebarProjection({ history, statusStore, nativeFailures, nat
         node={node} css={css} label={engineLabel(engines, node.directChat.engine)} compactTime={compactTime} formatTime={formatTime}
         active={isRowActive} liveState={liveState} openDirect={openDirect} updateSession={updateSession}
         handoff={requestHandoff} rename={setRenameTarget} confirmDelete={setDeleteTarget} copy={copy} report={report} t={t}
+        register={row.cwd && !registeredCwds.has(normalizeCwdKey(row.cwd)) ? async () => {
+          try { await registerWorkspace(row.cwd); report(t('sidebar.registered'),true) }
+          catch (error) { report(error instanceof Error && error.message || t('sidebar.registerFailed'),false) }
+        } : undefined}
         moveGroup={rowGroups.length ? () => moveGroup({ kind: 'direct', sessionId: row.id, cwd: row.cwd, currentId }) : undefined} />
-    },
-    renderFolderActions: (group: Folder, css: RowProps['css'], setGroupExpanded: Expand) => {
-      const cwd = group.directCwd
-      if (cwd === undefined) return null
-      const rows = sidebarRowsForCwd(byCwd, cwd)
-      const archivableCount = rows.filter(row => !row.archived && row.archiveMode !== 'unsupported').length
-      const folderEngine = folderEngineFor(rows)
-      const startNativeInFolder = async () => {
-        try {
-          await startNative(undefined, cwd)
-          navigation.selectNative()
-        } catch (error) {
-          report(error instanceof Error && error.message || t('sidebar.newSessionFailed'), false)
-        }
-      }
-      const startDirectInFolder = () => {
-        const chosen = folderEngine
-        if (chosen) {
-          startDirect(chosen, cwd)
-          return
-        }
-        void startNativeInFolder()
-      }
-      return <FolderActions path={cwd} name={group.label} css={css} archivableCount={archivableCount}
-        canStartDirect={Boolean(folderEngine)} canStartNative
-        newDirect={startDirectInFolder}
-        newNative={startNativeInFolder}
-        copy={copy} archiveAll={() => archiveRequest.set({ cwd, name: group.label, count: archivableCount })}
-        createGroup={groupsReady && group.directCwd ? () => createGroup(group, setGroupExpanded) : undefined}
-        register={async () => {
-          try {
-            const workspace = await registerWorkspace(cwd)
-            setGroupExpanded(workspace.workspaceId, true)
-            report(t('sidebar.registered'), true)
-          } catch (error) {
-            report(error instanceof Error && error.message || t('sidebar.registerFailed'), false)
-          }
-        }} t={t} />
     },
   }
   const dialogs = <>
@@ -266,7 +220,6 @@ export function useSidebarProjection({ history, statusStore, nativeFailures, nat
         }
         if (input.action === 'move' && input.groupId) {
           setSessionGroupExpanded(input.groupId, true)
-          if (input.kind === 'native') extension.expandGroup(virtualGroupKey(normalizeCwdKey(input.cwd)), true)
         }
       }} />}
     {renameTarget && <SessionRename key={renameTarget.id} row={renameTarget}

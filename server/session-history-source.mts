@@ -75,9 +75,12 @@ export function nativeRevision(entry: RevisionSource) {
   })
   // The SQLite clock can lag a CLI append. Include file identity for replacement
   // and ctime for in-place rewrites that preserve both size and mtime.
-  const key = JSON.stringify([entry.engine, entry.remoteId, entry.updatedAt, sources,
-    stats.map(stat => stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String))])
   const [stat] = stats
   const hasFile = stat !== undefined && stat.isFile()
-  return { key, hasFile, reusableForPrompt: entry.engine === 'codex' && hasFile && stat.ino !== 0n }
+  const reusableForPrompt = entry.engine === 'codex' && hasFile && stat.ino !== 0n
+  // Codex messages come exclusively from the rollout. A later SQLite update
+  // (including a rename) does not invalidate an already checked file.
+  const key = JSON.stringify([entry.engine, entry.remoteId, reusableForPrompt ? null : entry.updatedAt, sources,
+    stats.map(stat => stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String))])
+  return { key, hasFile, reusableForPrompt }
 }

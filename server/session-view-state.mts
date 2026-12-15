@@ -23,7 +23,7 @@ function isReservation(value: unknown): value is Reservation {
   return result === undefined || (object(result) && result.engine === 'native' && result.sessionId === value.targetId && typeof result.deliveryId === 'string')
 }
 
-function persistedMap<T>(directory: string, name: string, accepts: (value: unknown) => value is T) {
+export function persistedMap<T>(directory: string, name: string, accepts: (value: unknown) => value is T) {
   const path = join(directory, name)
   let data: unknown
   try { data = JSON.parse(readFileSync(path, 'utf8')) }

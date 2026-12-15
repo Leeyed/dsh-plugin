@@ -95,7 +95,9 @@ function sessionDatabase(store) {
     return db.prepare(`SELECT id,metadata,count,last_role,revision,source,
       EXISTS(SELECT 1 FROM messages m WHERE m.id=s.id AND pending=1) AS repair FROM sessions s`).all();
   }
-  async function read(id, revision, count, signal, verify) {
+  async function read(id, revision, count, signal, options) {
+    const verify = options && "verify" in options ? options.verify : void 0;
+    const start = options && "tail" in options ? Math.max(0, count - options.tail) : 0;
     const reader = new DatabaseSync(path, { readOnly: true });
     const messages = [];
     try {
@@ -106,9 +108,9 @@ function sessionDatabase(store) {
         const { messages: _, ...metadata } = verify;
         if (session.metadata !== JSON.stringify(metadata)) throw Error("Session metadata verification failed");
       }
-      for (const row of reader.prepare("SELECT pos,body FROM messages WHERE id=? ORDER BY pos").iterate(id)) {
+      for (const row of reader.prepare("SELECT pos,body FROM messages WHERE id=? AND pos>=? ORDER BY pos").iterate(id, start)) {
         signal.throwIfAborted();
-        const pos = messages.length;
+        const pos = start + messages.length;
         const message = readRow(pos, row);
         if (verify && !isDeepStrictEqual(message, verify.messages[pos])) {
           throw Error("Session message verification failed");
@@ -117,7 +119,7 @@ function sessionDatabase(store) {
         if (messages.length % 32 === 0) await setImmediate();
       }
       signal.throwIfAborted();
-      if (messages.length !== count || state(id)?.revision !== revision) throw Error("Incomplete or stale conversation");
+      if (start + messages.length !== count || state(id)?.revision !== revision) throw Error("Incomplete or stale conversation");
       return messages;
     } finally {
       reader.close();

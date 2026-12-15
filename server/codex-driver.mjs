@@ -8,6 +8,7 @@ import { initializeCodex } from "./cli-control.mjs";
 import { cliDefaultMode, effortChoice, MODELS, MODE } from "./cli-options.mjs";
 import { codexAgentEvents } from "./cli-agent-events.mjs";
 import { codexStream } from "./codex-stream.mjs";
+import { codexSideQuestion } from "./codex-side-question.mjs";
 import { codexResult } from "./codex-result.mjs";
 import { codexSubagentItems } from "./codex-subagent-items.mjs";
 import { codexControlRequests } from "./codex-control-requests.mjs";
@@ -15,24 +16,36 @@ import { codexLiveUsage } from "./codex-live-usage.mjs";
 import { codexRateLimits } from "./codex-usage.mjs";
 import { parseCodexCommand } from "./codex-commands.mjs";
 import { codexGoalStatus, listCodexMcp } from "./codex-status.mjs";
-import { codexCommandList, codexOptions, codexPermissionMode, defaultCodexModel, codexImageTypes, codexModes, codexCapabilities, readCodexGoals, readCodexModels, readCodexSkills } from "./codex-catalog.mjs";
-async function startCodex({ cwd, env: customEnv, extraArgs, modelProvider, codexDsh, resumeId, forkFrom, switchingAccount, emit, signal }) {
-  const { args, env } = prepareCodexLaunch({ customEnv, extraArgs, codexDsh: Boolean(codexDsh), resumeId, forkFrom, signal });
+import { codexCommandList, codexOptions, codexPermissionMode, defaultCodexModel, codexImageTypes, codexModes, codexCapabilities, readCodexGoals, readCodexModels, readCodexSkills, refreshCodexModels } from "./codex-catalog.mjs";
+async function startCodex({ cwd, env: customEnv, extraArgs, modelProvider, codexDsh, resumeId, forkFrom, switchingAccount, emit, signal, chatTool }) {
+  const { args, env } = prepareCodexLaunch({ customEnv, extraArgs, codexDsh: Boolean(codexDsh), resumeId, forkFrom, signal, chatTool });
   return startDriverSession(
     emit,
     signal,
     (message, failure) => connect("codex", args, { cwd, env, onAuthWarning: () => emit("codexLoginWarning", {}) }, message, failure),
-    (wire, events) => codexAdapter(wire, { ...events, emit, cwd, resumeId, forkFrom, switchingAccount, codexDsh, modelProvider: codexDsh ? codexDshProvider : modelProvider }),
+    (wire, events) => codexAdapter(wire, {
+      ...events,
+      emit,
+      cwd,
+      resumeId,
+      forkFrom,
+      switchingAccount,
+      codexDsh,
+      chatToolEnabled: Boolean(chatTool),
+      modelProvider: codexDsh ? codexDshProvider : modelProvider
+    }),
     (driver) => ({
       context: () => driver.context(),
       mcpStatus: driver.mcpStatus,
       accountUsage: driver.accountUsage,
+      refreshModels: driver.refreshModels,
+      sideQuestion: driver.sideQuestion,
       rename: driver.rename,
       ...driver.modelProvider ? { modelProvider: driver.modelProvider } : {}
     })
   );
 }
-function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, codexDsh, switchingAccount, update, publish, approvals, elicitations, getTurn, emit }) {
+function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, codexDsh, switchingAccount, chatToolEnabled, update, publish, approvals, elicitations, getTurn, emit }) {
   let catalog = /* @__PURE__ */ new Map();
   const subagents = codexSubagentItems(() => threadId, (id) => wire.request("thread/read", { threadId: id, includeTurns: false }));
   const stream = codexStream({ publish, update });
@@ -46,6 +59,7 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, codexDsh, 
   let model;
   let activeProvider;
   let effort;
+  const side = codexSideQuestion(wire, () => ({ threadId, cwd, model, modelProvider: activeProvider, effort, chatTool: chatToolEnabled }));
   let mode = cliDefaultMode;
   let defaultMode = mode;
   let previousTurnId;
@@ -124,6 +138,7 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, codexDsh, 
       return;
     }
     if (params.threadId !== threadId) {
+      if (side.observe(method, params)) return;
       if (params.turn && subagents.get(params.threadId)) agents.onChildTurn(params.threadId, method, params.turn);
       subagents.observe(params.threadId, method, params.item);
       return;
@@ -227,8 +242,22 @@ function codexAdapter(wire, { cwd, resumeId, forkFrom, modelProvider, codexDsh, 
   }
   return {
     onMessage,
-    close: stream.close,
+    close() {
+      side.close();
+      stream.close();
+    },
+    sideQuestion: side.ask,
     options,
+    refreshModels: codexDsh ? void 0 : async (signal) => {
+      const next = await refreshCodexModels(wire, activeProvider, signal);
+      signal?.throwIfAborted();
+      const selected = next.get(model);
+      if (!selected) next.set(model, catalog.get(model) ?? { choice: { value: model, name: model } });
+      else if (effort && !selected.efforts?.some((choice) => choice.value === effort)) {
+        selected.efforts = [...selected.efforts ?? [], effortChoice(effort)];
+      }
+      catalog = next;
+    },
     refreshCommands: publishCommands,
     get capabilities() {
       if (codexDsh) {

@@ -22,7 +22,9 @@ This file tracks intentional compromises and known limitations in `dsh-direct-ch
 
 - **What**: DirectChat keeps a controlled `<textarea>` composer (styled with native `InputBar.module.css` classes and a JS auto-grow fallback) instead of mounting `@deepseek-ai/dsh-client-ui-conversation`'s `InputBar`.
 - **Why**: Native `InputBar` is tightly coupled to Lexical (`DraftEditor`) and 20+ private host hooks/projections (`useInput`, `useSession`, `useProjection`, etc.). Faking that entire facade for DirectChat's own SSE state, queue/steer, and engine-specific slash/`@` commands would be brittle across DSH releases.
-- **Trade-off**: Visual parity is ~95% with minimal coupling, at the cost of no inline Lexical decorator chips in DirectChat.
+- **Boundary**: Use the native composer stack, input bar layout classes, queue dock and todo panel. Keep the dock and bar as siblings; the native dock already reserves the card's side clearance. DirectChat owns the textarea, draft, engine controls and submission lifecycle, so it does not display inline Lexical decorator chips. Mount the full editor if DSH exposes a session-independent input API.
+
+- **Draft attachments**: `ui/native-draft-bridge.ts` checks for the host's internal `createDrafts`, `resolveDraftAttachments` and `releaseDraftAttachment` methods because the public input exposes only IDs. If unavailable, leave the whole draft at its source. Prefer a public file transfer API when available. Recheck `--session-groups` on DSH upgrades. Direct Chat retains unsent files only in memory; DSH may upload files as soon as they enter its composer. Releasing a native preview does not delete already uploaded host objects.
 
 ## 4. Claude Code archiving is DSH-local only
 

@@ -1,16 +1,19 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import {
-  Button, IconEllipsisOutlineRegular, IconRefreshOutlineRegular, Input, Menu, SegmentedControl,
+  Button, IconChevronDownOutlineRegular, IconEllipsisOutlineRegular, IconRefreshOutlineRegular, Input, Menu, SegmentedControl,
   StateDot, Tag, Tooltip, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { cancelEngineLogin, checkEngineUpdate, listEngineProfiles, logoutEngineCli, mutateEngineProfile, pollEngineLogin, readActiveEngineLogin, startEngineLogin, submitEngineLoginCode, updateEngineCli } from './chat-api.mts'
 import { EngineLogo } from './EngineHero.tsx'
 import { connectionGroup } from './connection-menu.mts'
-import type { createEngineCatalog, EngineManagementProfile, EngineProfileChange } from './engine-catalog.mts'
+import type { CatalogEngine, createEngineCatalog, EngineManagementProfile, EngineProfileChange } from './engine-catalog.mts'
+import { LoginTerminal } from './LoginTerminal.tsx'
 import { createLoginPopupController } from './login-popup.mts'
+import { createLoginTerminalAttempt, type LoginTerminalModel } from './login-terminal.mts'
 
 type EngineSource = Pick<ReturnType<typeof createEngineCatalog>, 'subscribe' | 'getSnapshot' | 'refreshAfterChange' | 'runOperation' | 'invalidate'>
 type Login = Awaited<ReturnType<typeof pollEngineLogin>>
+type TerminalAttempt = ReturnType<typeof createLoginTerminalAttempt>
 type Translate = (key: string, params?: Record<string, string | number | undefined>) => string
 type Props = { embedded?: boolean; engineSource: EngineSource; focusedEngine?: string | null; t: Translate }
 type ProfileRequests = { latestRead?: symbol; pendingWrite?: Promise<void> }
@@ -30,7 +33,7 @@ function parseEnvLines(text: string, allowEmptyValues = false) {
 }
 
 const isOAuthProfile = (profile: EngineManagementProfile | undefined) => profile?.kind === 'default' || profile?.kind === 'isolated'
-const awaitsCode = (login: Login | null) => login?.needsCode &&
+const awaitsCode = (login: Login | null) => !login?.terminal && login?.needsCode &&
   (login.status === 'waiting_auth' || (login.engineId !== 'agy' && login.status === 'waiting_url'))
 
 function logoutLabel(engineId: string, profile: EngineManagementProfile) {
@@ -76,6 +79,10 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
   const [deletingProfileKey, setDeletingProfileKey] = useState<string | null>(null)
   const [loginJob, setLoginJob] = useState<Login | null>(null)
   const [startingLoginId, setStartingLoginId] = useState<string | null>(null)
+  const [terminalView, setTerminalView] = useState<{ owner: TerminalAttempt; model?: LoginTerminalModel } | null>(null)
+  const terminalOwner = useRef<TerminalAttempt | null>(null)
+  const terminalScope = useRef<symbol | null>(null)
+  const focus = focusedEngine ?? null
   const loginRequested = useRef(false)
   const popupController = useRef<ReturnType<typeof createLoginPopupController> | null>(null)
   popupController.current ??= createLoginPopupController()
@@ -90,6 +97,41 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
   const [cancellingLogin, setCancellingLogin] = useState(false)
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null)
   const loginBusy = Boolean(startingLoginId || loginJob)
+
+  const dismissTerminal = (owner: TerminalAttempt, reportCancellation = false) => {
+    if (terminalOwner.current !== owner) return
+    const scope = terminalScope.current
+    terminalOwner.current = null
+    setTerminalView(null)
+    setLoginJob(prev => prev?.terminal ? null : prev)
+    void owner.close()?.then(ok => {
+      if (!ok && reportCancellation && scope && terminalScope.current === scope && !terminalOwner.current) {
+        setNotice({ text: t('engineSettings.terminalCancelFailed'), error: true })
+      }
+    })
+  }
+
+  useEffect(() => {
+    const scope = terminalScope.current = Symbol()
+    const owner = terminalOwner.current
+    if (owner && owner.focus !== focus) dismissTerminal(owner)
+    const leavePage = () => {
+      const current = terminalOwner.current
+      if (current) dismissTerminal(current)
+    }
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', leavePage)
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('pagehide', leavePage)
+      // StrictMode reinstalls this effect before the microtask runs. Only a real departure closes the owner.
+      queueMicrotask(() => {
+        if (terminalScope.current !== scope) return
+        terminalScope.current = null
+        const current = terminalOwner.current
+        terminalOwner.current = null
+        void current?.close()
+      })
+    }
+  }, [focus])
 
   const getProfileRequests = (engineId: string) => {
     const current = profileRequests.current.get(engineId)
@@ -134,7 +176,7 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
   useEffect(() => {
     const controller = new AbortController()
     void readActiveEngineLogin(controller.signal).then(({ login }) => {
-      if (login && !controller.signal.aborted && !loginRequested.current) setLoginJob(login)
+      if (login && !login.terminal && !controller.signal.aborted && !loginRequested.current && !terminalOwner.current) setLoginJob(login)
     }).catch(() => {})
     return () => controller.abort()
   }, [])
@@ -147,15 +189,25 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
 
   const loginEngineId = loginJob?.engineId
   const loginId = loginJob?.loginId
+  const isTerminalLogin = loginJob?.terminal === true
   useEffect(() => {
     if (!loginId || loginEngineId === undefined) return
+    const owner = isTerminalLogin ? terminalOwner.current : null
+    if (isTerminalLogin && !owner) return
+    const controller = owner ? new AbortController() : undefined
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    const isCurrent = () => !stopped && (!owner || terminalOwner.current === owner)
     const poll = async () => {
       try {
-        const res = await pollEngineLogin(loginEngineId, loginId)
-        if (stopped) return
+        const res = await pollEngineLogin(loginEngineId, loginId, controller?.signal)
+        if (!isCurrent()) return
         if (res.status === 'done' || res.status === 'error' || res.status === 'cancelled') {
+          if (owner) {
+            terminalOwner.current = null
+            owner.finish()
+            setTerminalView(null)
+          }
           closePendingPopup()
           setLoginJob(prev => prev?.loginId === loginId ? null : prev)
           setLoginCode('')
@@ -163,26 +215,28 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
             setNotice(null)
             void Promise.allSettled([engineSource.refreshAfterChange(), refreshProfiles(loginEngineId)])
           } else if (res.status === 'error') {
-            setNotice({ text: res.errorCode ? t(res.errorCode) : (res.error || t('request.failed')), error: true })
+            setNotice({ text: owner ? t('engineSettings.terminalFailed') : res.errorCode ? t(res.errorCode) : (res.error || t('request.failed')), error: true })
           }
           return
         }
-        setLoginJob(prev => prev?.loginId === loginId ? res : prev)
+        // The terminal owner keeps the one-time key; polling only decides the final login result.
+        if (!owner) setLoginJob(prev => prev?.loginId === loginId ? res : prev)
       } catch (error) {
-        if (stopped) return
+        if (!isCurrent()) return
         if (typeof error === 'object' && error !== null && 'status' in error && error.status === 404) {
+          if (owner) dismissTerminal(owner)
           closePendingPopup()
           setLoginJob(prev => prev?.loginId === loginId ? null : prev)
           setLoginCode('')
-          setNotice({ text: requestMessage(error, t), error: true })
+          setNotice({ text: owner ? t('engineSettings.terminalFailed') : requestMessage(error, t), error: true })
           return
         }
       }
       timer = setTimeout(poll, 750)
     }
     void poll()
-    return () => { stopped = true; clearTimeout(timer) }
-  }, [loginEngineId, loginId, engineSource, t])
+    return () => { stopped = true; controller?.abort(); clearTimeout(timer) }
+  }, [loginEngineId, loginId, isTerminalLogin, engineSource, t])
 
   const toggleProfiles = async (engineId: string) => {
     if (expandedId === engineId) {
@@ -214,10 +268,15 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
     }
   }
 
-  const handleStartLogin = async (engineId: string, { profileId, createProfile }: { profileId?: string; createProfile?: boolean } = {}) => {
-    if (loginRequested.current || startingLoginId || loginJob) return
+  const handleStartLogin = async ({ id: engineId, loginMode }: CatalogEngine, { profileId, createProfile }: { profileId?: string; createProfile?: boolean } = {}) => {
+    if (loginRequested.current || startingLoginId || loginJob || terminalOwner.current) return
     loginRequested.current = true
-    if (engineId === 'agy') {
+    const owner = loginMode === 'terminal' ? createLoginTerminalAttempt(engineId, focus) : null
+    if (owner) {
+      terminalOwner.current = owner
+      setTerminalView({ owner })
+    }
+    if (!owner && engineId === 'agy') {
       popupController.current?.openPlaceholder(t('engineSettings.startingLogin'))
     }
     setStartingLoginId(engineId)
@@ -225,10 +284,32 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
     setLoginCode('')
     try {
       const res = await startEngineLogin(engineId, { profileId, createProfile })
-      setLoginJob(Object.assign({ engineId }, res))
+      if (owner) {
+        const session = owner.accept(res, () => {
+          if (terminalOwner.current !== owner) return
+          dismissTerminal(owner)
+          setNotice({ text: t('engineSettings.terminalDisconnected'), error: true })
+        })
+        if (session && terminalOwner.current === owner) {
+          setTerminalView({ owner, model: session.model })
+          setLoginJob(session.login)
+        }
+      } else if (res.terminal || res.terminalKey !== undefined) {
+        // Reject a mismatched catalog/start response without putting the one-time key in UI state.
+        closePendingPopup()
+        void cancelEngineLogin(engineId, res.loginId, true).catch(() => {})
+        setNotice({ text: t('engineSettings.terminalFailed'), error: true })
+      } else {
+        setLoginJob(Object.assign({ engineId }, res))
+      }
     } catch (err) {
-      closePendingPopup()
-      setNotice({ text: requestMessage(err, t), error: true })
+      if (!owner) {
+        closePendingPopup()
+        setNotice({ text: requestMessage(err, t), error: true })
+      } else if (terminalOwner.current === owner) {
+        dismissTerminal(owner)
+        setNotice({ text: t('engineSettings.terminalFailed'), error: true })
+      }
     } finally {
       loginRequested.current = false
       setStartingLoginId(null)
@@ -359,9 +440,18 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
         {operations?.has('all') ? t('engine.checking') : t('engineSettings.checkAll')}
       </Button>
     </div>}
-    {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'dchat-archive-error' : undefined}>
+    {notice && <p role={notice.error ? 'alert' : 'status'}
+      className={notice.error ? 'dchat-settings-notice dchat-archive-error' : 'dchat-settings-notice'}
+      data-tone={notice.error ? 'error' : 'info'}>
       {notice.text}
     </p>}
+    {terminalView && terminalView.owner.focus === focus && <LoginTerminal model={terminalView.model} t={t}
+      onClose={() => dismissTerminal(terminalView.owner, true)}
+      onRendererError={() => {
+        if (terminalOwner.current !== terminalView.owner) return
+        dismissTerminal(terminalView.owner)
+        setNotice({ text: t('engineSettings.terminalRendererFailed'), error: true })
+      }} />}
     {visibleEngines.length > 0 ? <ul className={focusedEngine ? 'dchat-archive-rows dchat-account-focused' : 'dchat-archive-rows'}>
       {visibleEngines.map(eng => {
         const s = eng.status || {}
@@ -381,11 +471,11 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
           isOAuthProfile(item) && item.authenticated && item.account?.includes('@') ? [item.account.toLowerCase()] : []) : []
         const repeatedGoogleAccount = new Set(googleEmails).size < googleEmails.length
         const accountText = s.account || s.authLabel
-        const activeLoginHere = loginJob?.engineId === eng.id
-        const startingLoginHere = startingLoginId === eng.id || (activeLoginHere && loginJob.status === 'waiting_url')
+        const activeLoginHere = loginJob?.engineId === eng.id && !loginJob.terminal
+        const startingLoginHere = (eng.loginMode !== 'terminal' && startingLoginId === eng.id) || (activeLoginHere && loginJob.status === 'waiting_url')
         const addButtons = <>
           {eng.canMultiOAuth && <Button variant={focusedEngine && isAgy ? 'primary' : 'outline'} size="sm" disabled={loginBusy || s.installed === false}
-            onClick={() => void handleStartLogin(eng.id, { createProfile: true })}>
+            onClick={() => void handleStartLogin(eng, { createProfile: true })}>
             + {t('engineSettings.addOAuth')}
           </Button>}
           {!isAgy && <Button variant={focusedEngine ? 'primary' : 'outline'} size="sm"
@@ -434,15 +524,16 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
             </div>
             {focusedEngine ? (addingFor !== eng.id && <div className="dchat-engine-actions">{addButtons}</div>) : <div className="dchat-engine-actions">
               {s.authenticated === false && eng.canLogin && isOAuthProfile(activeProfile) && <Button variant="primary" size="sm" disabled={loginBusy || isLoggingOut || s.installed === false}
-                onClick={() => void handleStartLogin(eng.id, { profileId: activeProfileId })}>
+                onClick={() => void handleStartLogin(eng, { profileId: activeProfileId })}>
                 {t('engineSettings.login')}
               </Button>}
               {eng.canUpdate && s.updateAvailable && <Button variant="primary" size="sm"
                 disabled={isChecking || isUpdating} onClick={() => void handleUpdate(eng.id)}>
                 {isUpdating ? t('engine.updating') : t('engine.updateNow')}
               </Button>}
-              <Button variant="outline" size="sm" aria-expanded={isExpanded} onClick={() => void toggleProfiles(eng.id)}>
-                {t('engineSettings.profiles', { count: profiles.length || 1 })}
+              <Button variant="outline" size="sm" className="dchat-engine-profiles-btn" aria-expanded={isExpanded} onClick={() => void toggleProfiles(eng.id)}>
+                <span>{t('engineSettings.profiles', { count: profiles.length || 1 })}</span>
+                <IconChevronDownOutlineRegular size={12} className="dchat-engine-chevron" data-open={isExpanded || undefined} aria-hidden="true" />
               </Button>
               {eng.canCheckUpdate && <Tooltip label={isChecking ? t('engine.checking') : t('engine.checkUpdate')} side="bottom">
                 <Button variant="outline" size="sm" className="dchat-engine-icon-btn" disabled={isChecking || isUpdating}
@@ -487,8 +578,11 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
           {isExpanded && <div className={focusedEngine ? 'dchat-profile-panel dchat-profile-panel--flat' : 'dchat-profile-panel'}>
             {focusedEngine && addForm}
             {repeatedGoogleAccount && <div className="dchat-archive-meta" style={{ padding: '6px 0' }}>{t('engineSettings.agySameAccount')}</div>}
-            {groupedProfiles.map(({ group, items }) => <div key={group} className="dchat-profile-group">
-              {groupedProfiles.length > 1 && <div className="dchat-profile-group-label">{t('engine.sources.' + group)}</div>}
+            {groupedProfiles.map(({ group, items }) => {
+              const Group = group === 'dsh' ? 'details' : 'div'
+              return <Group key={group} className="dchat-profile-group">
+              {group === 'dsh' ? <summary className="dchat-profile-group-label">{t('engine.sources.dsh')}</summary>
+                : groupedProfiles.length > 1 && <div className="dchat-profile-group-label">{t('engine.sources.' + group)}</div>}
               {items.map(prof => {
               const pKey = `${eng.id}:${prof.id}`
               const isDefault = prof.id === activeProfileId
@@ -526,7 +620,7 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
                   <div className="dchat-profile-actions">
                     {isOAuthProfile(prof) && eng.canLogin && prof.authenticated !== true ? (
                       <Button variant="primary" size="sm" disabled={loginBusy || loggingOutKey === pKey || s.installed === false}
-                        onClick={() => void handleStartLogin(eng.id, { profileId: prof.id })}>
+                        onClick={() => void handleStartLogin(eng, { profileId: prof.id })}>
                         {t('engineSettings.login')}
                       </Button>
                     ) : (!isDefault && !prof.disabled && (!isAgy || isDsh || isOAuthProfile(prof))) ? (
@@ -589,15 +683,15 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
                     })()}
                   </div>
                 </div>
-                {confirmDeleteKey === pKey && <div className="dchat-profile-form" role="alertdialog" aria-label={t('engineSettings.confirmDeleteTitle', { name: displayName })}>
+                {confirmDeleteKey === pKey && <div className="dchat-profile-form dchat-profile-form--danger" role="alertdialog" aria-label={t('engineSettings.confirmDeleteTitle', { name: displayName })}>
                   <div className="dchat-profile-field">
                     <span className="dchat-profile-field-label">{t('engineSettings.confirmDeleteTitle', { name: displayName })}</span>
                     <p className="dchat-profile-field-hint">
                       {t('engineSettings.confirmDeleteHint')}
                     </p>
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <Button variant="ghost" size="sm" disabled={deletingProfileKey === pKey}
+                  <div className="dchat-profile-form-actions">
+                    <Button variant="outline" size="sm" className="dchat-profile-danger" disabled={deletingProfileKey === pKey}
                       onClick={async () => {
                         setDeletingProfileKey(pKey)
                         try {
@@ -609,7 +703,7 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
                       }}>
                       {t('engineSettings.confirmDeleteBtn')}
                     </Button>
-                    <Button variant="outline" size="sm" disabled={deletingProfileKey === pKey}
+                    <Button variant="ghost" size="sm" disabled={deletingProfileKey === pKey}
                       onClick={() => setConfirmDeleteKey(null)}>
                       {t('cancel')}
                     </Button>
@@ -658,8 +752,13 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
                   </>
                   : prof.kind === 'isolated' ? <Input type="text" className="dchat-profile-input-wrap" aria-label={t('engineSettings.profileName')} value={editName}
                     onChange={e => setEditName(e.target.value)} />
-                  : prof.kind === 'env' ? <textarea rows={3} className="dchat-profile-input" placeholder={t('engineSettings.envVarHint')} value={editEnvText}
-                    onChange={e => setEditEnvText(e.target.value)} style={{ fontFamily: 'monospace' }} />
+                  : prof.kind === 'env' ? <>
+                    {prof.envKeys && prof.envKeys.length > 0 && <div className="dchat-env-key-list">
+                      {prof.envKeys.map(key => <code key={key} className="dchat-env-key-chip">{key}</code>)}
+                    </div>}
+                    <textarea rows={3} className="dchat-profile-input" placeholder={t('engineSettings.envVarHint')} value={editEnvText}
+                      onChange={e => setEditEnvText(e.target.value)} style={{ fontFamily: 'monospace' }} />
+                  </>
                   : <>
                     {prof.envKey && <Input type="password" className="dchat-profile-input-wrap" value={editKeyVal} onChange={e => setEditKeyVal(e.target.value)}
                       placeholder={prof.hasEnvKeyOverride ? t('engineSettings.apiKeySaved') : t('engineSettings.apiKey', { key: prof.envKey })} />}
@@ -673,7 +772,8 @@ export function EngineSettings({ embedded = false, engineSource, focusedEngine, 
                 </div>}
               </div>
               })}
-            </div>)}
+              </Group>
+            })}
             {!focusedEngine && (addForm || <div className="dchat-profile-footer">
               {addButtons}
               {eng.canUpdate && !s.updateAvailable && <Button variant="outline" size="sm"

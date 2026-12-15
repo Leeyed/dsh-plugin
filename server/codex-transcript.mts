@@ -1,7 +1,8 @@
 import type { EngineEvents } from '../engines/types.mjs'
 import { codexUsageSnapshot, recordCodexTurnUsage, zeroCodexUsage, turnUsage, type CodexTurnCounter } from '../engines/turn-usage.mjs'
 import { messageClock, messageText, transcriptLines } from './native-history.mjs'
-import { codexCommandActivity, codexCommandResult, codexExecution, codexFileActivity, codexPatchActivity } from './codex-tool-activity.mjs'
+import { codexCommandActivity, codexCommandResult, codexExecution, codexFileActivity, codexPatchActivity,
+  codexWebSearchLabel, codexWebSearchTitle } from './codex-tool-activity.mjs'
 import { appendExecutionText, completeExecution } from './command-execution.mjs'
 import { titlePrefix } from './preview-text.mjs'
 
@@ -96,7 +97,11 @@ function nativeToolActivity(item: Row): ToolMetadata | undefined {
   }
   if (item.type === 'McpToolCall') return { title: item.tool || 'MCP tool', kind: 'other' }
   if (item.type === 'ImageView') return { title: 'View image', kind: 'read', locations: [{ path: item.path }] }
-  if (isOneOf(item.type, 'WebSearch', 'web_search_end')) return { title: 'Web search', kind: 'search' }
+}
+
+function isNativeWebSearch(item: Row) {
+  return isOneOf(item.type, 'WebSearch', 'webSearch', 'web_search_begin', 'web_search_end') ||
+    (item.type === 'Extension' && item.kind === 'web.search')
 }
 
 export async function messages({ file }: { file: string }): Promise<Message[]> {
@@ -176,6 +181,15 @@ export async function messages({ file }: { file: string }): Promise<Message[]> {
     steps.push({ kind: 'tool', tool })
     lastMessage = lastThought = undefined
   }
+  const addWebSearch = (id: unknown, item: Row, status: ToolDetails['status'], preferred: boolean) => {
+    const existing = toolsById.get(id)
+    const title = (existing?.kind === 'search' ? existing.title : undefined) ?? codexWebSearchLabel
+    addTool(id, {
+      kind: 'search',
+      title: ((preferred || title === codexWebSearchLabel) && codexWebSearchTitle(item)) || title,
+      status: existing && (status === 'in_progress' || (!preferred && existing.status !== 'in_progress')) ? existing.status : status,
+    }, true)
+  }
 
   for await (const entry of transcriptLines(file)) {
     const item = record(entry.payload)
@@ -190,17 +204,22 @@ export async function messages({ file }: { file: string }): Promise<Message[]> {
     if (!item || typeof item.type !== 'string') continue
     if (entry.type === 'event_msg') {
       const nativeItem = isOneOf(item.type, 'item_started', 'item_completed') ? record(item.item) : item
-      const metadata = nativeItem && nativeToolActivity(nativeItem)
       const id = nativeItem?.call_id ?? nativeItem?.id
-      if (nativeItem && metadata && id) {
+      if (nativeItem && id) {
         const status = item.type === 'item_started' || item.type.endsWith('_begin') ? 'in_progress'
           : isOneOf(nativeItem.status, 'failed', 'declined', 'interrupted') || nativeItem.success === false ? 'failed' : 'completed'
-        // The bundled exec wrapper has a different ID from its nested shell notifications.
-        if (nativeItem.type === 'CommandExecution' && nativeItem.source === 'unified_exec_startup' && pendingExec.size === 1) {
-          const wrapper = pendingExec.values().next().value
-          if (wrapper !== id) wrappedCalls.add(wrapper)
+        if (isNativeWebSearch(nativeItem)) addWebSearch(id, nativeItem, status, true)
+        else {
+          const metadata = nativeToolActivity(nativeItem)
+          if (metadata) {
+            // The bundled exec wrapper has a different ID from its nested shell notifications.
+            if (nativeItem.type === 'CommandExecution' && nativeItem.source === 'unified_exec_startup' && pendingExec.size === 1) {
+              const wrapper = pendingExec.values().next().value
+              if (wrapper !== id) wrappedCalls.add(wrapper)
+            }
+            addTool(id, { status, ...metadata }, true)
+          }
         }
-        addTool(id, { status, ...metadata }, true)
       }
       if (item.type === 'terminal_interaction' && id) {
         const tool = toolsById.get(id)
@@ -270,6 +289,10 @@ export async function messages({ file }: { file: string }): Promise<Message[]> {
     } else if (entry.type === 'response_item') {
       if (item.type === 'reasoning' && isList(item.summary)) {
         addThought(item.summary.map(s => record(s)?.text).filter(Boolean).join('\n'), 'response')
+      } else if (item.type === 'web_search_call') {
+        const status = isOneOf(item.status, 'failed', 'declined', 'interrupted') ? 'failed'
+          : isOneOf(item.status, 'in_progress', 'searching') ? 'in_progress' : 'completed'
+        addWebSearch(item.call_id || item.id || undefined, item, status, false)
       } else if (isOneOf(item.type, 'function_call', 'custom_tool_call', 'local_shell_call')) {
         const rawInput = item.arguments ?? item.input ?? item.action
         const args = parseToolArgs(rawInput)

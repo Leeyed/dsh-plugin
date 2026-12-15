@@ -71,6 +71,8 @@ engineModules:
 
 引擎可用 `capabilities.imageMimeTypes` 指定当前模型支持的图片格式。通过 `available_commands_update` 发布 `availableCommands: [{ name, description, input?: { hint } }]`，网页在加号和斜杠选择器中显示这些命令。选择原生命令会填入草稿，发送时由适配器映射到该 CLI 的执行方式。
 
+`/btw` 是保留的旁问入口，不通过普通命令列表接入。仅当引擎支持独立旁问时，在引擎定义上声明 `capabilities.sideQuestion: true`，并在 `start()` 返回的会话上实现 `sideQuestion(question, signal): Promise<string>`。允许与主轮并行，只返回答案，不发主轮事件、不改变主历史，不创建持久会话。中止信号只取消这次旁问；无法保证隔离时应拒绝请求。
+
 | 事件 | 数据 |
 | --- | --- |
 | `update` | `{ update }`，其中 `update.sessionUpdate` 使用 ACP 更新格式 |
@@ -89,6 +91,10 @@ engineModules:
 删除失败时请给错误附上 `status`。仅原生会话明确不存在时用 `404`，不能确认索引可读或有活跃写入者时用 `409`。其他 HTTP 错误和带 `code` 的系统错误保留网页记录。对 `404` 或无状态、无错误码的旧适配器错误，插件仍需重新查询原生历史，确认记录缺失后才清理本地副本；索引不可用时 `history.list` 应抛错，不要返回空列表。
 
 引擎可实现 `rename({ remoteId, cwd, title, signal })` 写入自身会话标题。成功后网页清除该会话以前的显示名覆盖。账户额度通过 `accountUsage({ cwd, signal })` 提供，返回 `{ status, limits: [{ label, poolId?, poolLabel?, windowLabel?, usedPercent?, resetsAt? }] }`。同一额度池的窗口使用相同的 `poolId` 和 `poolLabel`，各自通过 `windowLabel` 标明周期。重置时间使用 Unix 毫秒。适配器可实现只读 `context()` 返回当前窗口的 `{ used?, size?, categories: [{ name, tokens }] }`，用于上下文详情。
+
+## 一次性登录终端（可选）
+
+引擎可声明 `loginSpec: { mode: 'terminal', bin: 'example', args: ['auth', 'login'] }`，并实现 `authStatus({ signal, env })` 验证登录。命令和参数来自引擎，网页不能指定程序。登录终端不走浏览器授权链接或 `needsCode` 表单，不支持重连。默认登录方式仍为 `browser`。支持登录不自动授予隔离账号能力，后者还需要引擎的凭据目录支持。
 
 ## 在终端继续同一会话（可选）
 

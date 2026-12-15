@@ -1,10 +1,91 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { BrowserContext } from 'playwright'
+import type { BrowserContext, Page } from 'playwright'
 import { jsonObject, jsonRows, jsonString } from './browser-types.mts'
+import { checkAgentSwitch, checkAgentThemes } from './agent-switch-browser.mts'
 
-export async function checkTurnFooter({ context, address, home }: { context: BrowserContext; address: string; home: string }) {
+async function checkQueueLayout(page: Page, id: string) {
+  const input = page.locator('.dchat-composer textarea')
+  const dock = page.locator('[data-queue-dock]')
+  const send = page.locator('.dchat-send[type=submit]')
+  const failures: string[] = []
+  const snapshot = async (queue: object[] = [], retry?: {detail:string}) => {
+    await page.evaluate(detail=>window.dispatchEvent(new CustomEvent('queue-fixture',{detail})),{queue,retry})
+  }
+  for (const width of [390,1280]) {
+    await page.setViewportSize({width,height:800})
+    await snapshot()
+    await page.locator('.dchat-send[type=button]').waitFor({timeout:4000})
+    const initial = await page.locator('.dchat-composer').boundingBox()
+    assert.ok(initial)
+    const check = async (stage:string) => {
+      await dock.waitFor({timeout:4000})
+      const layout = await dock.evaluate(node=>{
+        const card = document.querySelector('.dchat-composer')!.getBoundingClientRect()
+        const region = document.querySelector('.dchat-scroll-body')!
+        const queue = node.getBoundingClientRect()
+        return {x:card.x,width:card.width,inset:queue.x-card.x,overlap:queue.bottom-card.top,
+          overflow:region.scrollWidth-region.clientWidth,outer:region.scrollHeight-region.clientHeight}
+      })
+      if (process.env.THEME_SCREENSHOT_DIR) await page.screenshot({animations:'disabled',path:join(process.env.THEME_SCREENSHOT_DIR,`queue-${width}-${stage}.png`)})
+      if (Math.abs(layout.width-initial.width)>1 || Math.abs(layout.x-initial.x)>1 || layout.inset!==8 || layout.overlap!==3 || layout.overflow || layout.outer) {
+        failures.push(`${width} ${stage}: ${JSON.stringify(layout)}`)
+      }
+    }
+    const text = 'long-queued-message-'.repeat(50)
+    const gate = Promise.withResolvers<void>()
+    const request = page.waitForRequest(`**/sessions/${id}/prompt`,{timeout:5000})
+    await page.route(`**/sessions/${id}/prompt`,async route=>{
+      await gate.promise
+      await route.fulfill({json:{}})
+    },{times:1})
+    await input.fill(text)
+    await send.click()
+    const data = jsonObject((await request).postDataJSON())
+    const item = {id:'queue-one',clientRequestId:data.clientRequestId,text}
+    try {
+      assert.equal(data.delivery,'queue')
+      await dock.locator('[data-submission-echo]').waitFor({timeout:4000})
+      await check('pending')
+      await snapshot([item])
+    } finally { gate.resolve() }
+    await dock.locator('[data-submission-echo]').waitFor({state:'detached'})
+    await page.locator('.dchat-send[type=button]').waitFor({timeout:4000})
+    await check('admitted')
+    await snapshot([item,{id:'queue-two',text:'Second'}])
+    await dock.locator('button[aria-expanded=false]').click()
+    await check('expanded')
+    if (width === 390) {
+      await snapshot(Array.from({length:8},(_,i)=>({id:`queued-${i}`,text:`Queued message ${i}`})))
+      await input.fill(text)
+      await page.setViewportSize({width,height:380})
+      await check('keyboard')
+      const list = dock.locator('ul')
+      assert.ok(await list.evaluate(node=>node.scrollHeight>node.clientHeight))
+      await list.getByText('Queued message 7').scrollIntoViewIfNeeded()
+      await list.getByText('Queued message 7').click({trial:true,timeout:3000})
+      await send.click({trial:true,timeout:3000})
+      const button = await send.boundingBox()
+      if (!button || button.y+button.height>380 || await page.locator('.dchat-transcript-area').evaluate(el=>el.clientHeight===0)) {
+        failures.push('Expanded queue displaced the transcript or send button')
+      }
+      await input.fill('')
+    }
+    await snapshot()
+    await dock.waitFor({state:'detached'})
+    await snapshot([],{detail:'Retry fixture'})
+    const notice = page.locator('.dchat-retry')
+    await notice.waitFor({timeout:4000})
+    const overlap = await notice.evaluate(el=>document.querySelector('.dchat-transcript')!.getBoundingClientRect().bottom-el.getBoundingClientRect().top)
+    if (overlap>0) failures.push(`Transcript overlaps retry text by ${overlap}px`)
+    await snapshot()
+    await notice.waitFor({state:'detached'})
+  }
+  assert.deepEqual(failures,[])
+}
+
+export async function checkTurnFooter({ context, address, home, agentTheme }: { context: BrowserContext; address: string; home: string; agentTheme?: string }) {
   const bootstrap = await context.newPage()
   await bootstrap.goto(address)
   await bootstrap.close()
@@ -37,15 +118,51 @@ export async function checkTurnFooter({ context, address, home }: { context: Bro
   await page.addInitScript(sessionId => {
     localStorage.setItem('dsh-direct-chat.active-session', sessionId)
     localStorage.setItem('dsh-direct-chat.active-panel', '1')
+    const Source = window.EventSource
+    window.EventSource = class extends Source {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url,init)
+        if (!this.url.includes(`/sessions/${sessionId}/events`)) return
+        this.addEventListener('message',event=>{
+          const frame = JSON.parse(event.data)
+          window.addEventListener('queue-fixture', e=>{
+            const data = {...frame.data,busy:true,capabilities:{steer:false},...(e as CustomEvent).detail}
+            this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'snapshot',data})}))
+          })
+        },{once:true})
+      }
+    }
   }, id)
   const intro = page.getByRole('dialog').getByRole('button', { name: '继续', exact: true })
   await page.addLocatorHandler(intro, () => intro.click())
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(address)
+  if (agentTheme) {
+    await page.locator('article.dchat-message[data-message-index="3"]').waitFor()
+    await checkAgentThemes(page,agentTheme)
+    await page.close()
+    return
+  }
   const row = (i: number) => page.locator(`article.dchat-message[data-message-index="${i}"]`)
   const priorBranch = row(1).getByRole('button', { name: '在新对话中分支' })
   const tipBranch = row(3).getByRole('button', { name: '在新对话中分支' })
   await priorBranch.waitFor()
+  const meter = page.locator('[data-dchat-stat="context"] button')
+  const details = page.locator('[data-stat-panel="context"]')
+  let contextRequests = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith(`${path}/context`)) contextRequests++
+  })
+  await meter.hover({timeout:5000})
+  await delay(500)
+  assert.equal(await details.isVisible(), false)
+  assert.equal(contextRequests, 0)
+  await page.getByRole('tooltip').filter({hasText:await meter.getAttribute('aria-label') ?? ''}).waitFor({timeout:3000})
+  if (process.env.THEME_SCREENSHOT_DIR) await page.screenshot({animations:'disabled',path:join(process.env.THEME_SCREENSHOT_DIR,'context-hover.png')})
+  await meter.click()
+  await details.waitFor({timeout:3000})
+  await page.keyboard.press('Escape')
+  await details.waitFor({state:'hidden'})
   assert.equal(await priorBranch.isDisabled(), true)
   assert.equal(await priorBranch.evaluate(button => document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent),
     '这是较早的回复，仅能从最新的已完成回复分支。')
@@ -77,6 +194,51 @@ export async function checkTurnFooter({ context, address, home }: { context: Bro
   if (eva) await page.locator('html[data-eva-magi] .eva-corner-stack').waitFor({state:'attached',timeout:6000})
   const input = page.locator('.dchat-composer textarea[data-composer-input]')
   const send = page.locator('button.dchat-send[type="submit"]')
+  const side = page.getByRole('dialog',{name:'旁问'})
+  await input.fill('/btw')
+  await page.getByRole('option').filter({hasText:'旁问'}).filter({hasText:'btw'}).click({timeout:5000})
+  await input.fill('Side question fixture')
+  await input.press('Enter')
+  await side.getByText('fixture-reply-browser',{exact:true}).waitFor({timeout:10000})
+  for (const width of [1280,390]) {
+    await page.setViewportSize({width,height:800})
+    if (process.env.THEME_SCREENSHOT_DIR) await page.screenshot({animations:'disabled',path:join(process.env.THEME_SCREENSHOT_DIR,`btw-${width}.png`)})
+    assert.ok(await side.evaluate(node=>node.scrollWidth<=node.clientWidth))
+  }
+  await page.keyboard.press('Escape')
+  await side.waitFor({state:'hidden'})
+  assert.equal(await input.inputValue(),'')
+  await page.setViewportSize({width:1280,height:800})
+  const privateDraft = '/btw unfinished question'
+  for (const delivery of [undefined,'queue']) {
+    const response = await context.request.post(new URL(`/api/direct-chat${path}/prompt`,address).href,
+      {data:{text:privateDraft,delivery}})
+    assert.equal(response.status(),400)
+  }
+  const sidePath = `**/sessions/${id}/side-question`
+  await page.route(sidePath,route=>route.fulfill({status:409,json:{message:'Unavailable'}}),{times:1})
+  await input.fill(privateDraft)
+  await input.press('Enter')
+  await side.getByRole('alert').waitFor({timeout:5000})
+  await page.keyboard.press('Escape')
+  await side.waitFor({state:'hidden'})
+  assert.equal(await input.inputValue(),privateDraft)
+  const hold = Promise.withResolvers<void>()
+  await page.route(sidePath,async route=>{
+    await hold.promise
+    await route.fulfill({json:{text:'late reply'}}).catch(()=>{})
+  },{times:1})
+  try {
+    const pending = page.waitForRequest(sidePath,{timeout:5000})
+    await input.press('Enter')
+    await pending
+    await side.getByRole('status').waitFor({timeout:5000})
+    await page.keyboard.press('Escape')
+    await side.waitFor({state:'hidden'})
+  } finally { hold.resolve() }
+  assert.equal(await input.inputValue(),privateDraft)
+  assert.deepEqual((await api(path)).messages,messages)
+  assert.deepEqual((await api(path)).queue,[])
   await input.fill('Unsent theme check')
   const touch = await context.newCDPSession(page)
   for (const width of [1280, 390]) {
@@ -88,6 +250,7 @@ export async function checkTurnFooter({ context, address, home }: { context: Bro
       await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
       if (process.env.THEME_SCREENSHOT_DIR) await page.screenshot({animations:'disabled',
         path:join(process.env.THEME_SCREENSHOT_DIR,`${eva?'eva':'native'}-${width}-${colorScheme}.png`)})
+      await checkAgentSwitch(page,`${eva?'eva':'native'}-${width}-${colorScheme}`)
       assert.equal(await input.inputValue(),'Unsent theme check')
       for (const control of [input,send]) {
         const rect = await control.boundingBox()
@@ -112,6 +275,7 @@ export async function checkTurnFooter({ context, address, home }: { context: Bro
   await input.fill('')
   await tipBranch.click()
   assert.deepEqual(forks, [{ tail: { index: 3, text: messages[3].text } }])
+  await checkQueueLayout(page,id)
   await page.close()
-  console.log('CLI footer: live usage, dated clock, safe historical branch and responsive layout passed.')
+  console.log('CLI footer: live usage, dated clock, safe historical branch, responsive layout and queue dock passed.')
 }

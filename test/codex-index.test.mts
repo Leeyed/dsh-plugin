@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -95,4 +95,37 @@ test('lists transcript fallbacks and prefers SQLite metadata when present', asyn
   assert.equal(child.title, 'SQLite worker')
   assert.equal(child.createdAt, undefined)
   assert.equal(child.updatedAt, Date.parse(ended))
+  assert.deepEqual(await list({ directory, remoteId: childId }), [child])
+})
+
+test('Codex single-thread lookup uses the indexed file only in its own transcript tree', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'codex-lookup-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const sessions = join(directory, 'sessions'), archive = join(directory, 'archived_sessions')
+  const name = `rollout-${rootId}.jsonl`, file = join(sessions, name)
+  await mkdir(sessions)
+  await writeFile(file, '')
+  const db = new DatabaseSync(join(directory, 'state_5.sqlite'))
+  t.after(() => db.close())
+  db.exec('CREATE TABLE threads(id TEXT PRIMARY KEY, rollout_path TEXT, source TEXT, updated_at_ms INTEGER)')
+  db.prepare('INSERT INTO threads VALUES(?,?,?,?)').run(rootId, file, 'cli', 42)
+  const lookup = async () => (await list({ directory, remoteId: rootId }))[0]
+  // A point lookup should not need to enumerate the unrelated archive.
+  await writeFile(archive, '')
+  assert.equal((await lookup()).file, file)
+  await rm(archive)
+  await mkdir(archive)
+  await rename(file, join(archive, name))
+  assert.equal((await lookup()).archived, true)
+  const other = join(directory, 'other')
+  await mkdir(other)
+  await writeFile(join(other, name), '')
+  const update = db.prepare('UPDATE threads SET rollout_path=?')
+  update.run(join(other, name))
+  assert.equal((await lookup()).file, join(archive, name))
+  if (process.platform !== 'win32') {
+    await symlink(other, join(sessions, 'link'))
+    update.run(join(sessions, 'link', name))
+    assert.equal((await lookup()).file, join(archive, name))
+  }
 })

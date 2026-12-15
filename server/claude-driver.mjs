@@ -22,14 +22,19 @@ const claudeModes = [
   { value: "dontAsk", name: "Don\u2019t ask", description: "Deny operations that would require approval." },
   { value: "auto", name: "Auto", description: "Let Claude review tool permissions automatically." }
 ];
-async function startClaude({ cwd, env: customEnv, claudeModel, claudeDsh, resumeId, claudeFork, emit, signal }) {
-  const { args, env, claudeId } = prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, signal });
+async function startClaude({ cwd, env: customEnv, claudeModel, claudeDsh, resumeId, claudeFork, emit, signal, chatTool }) {
+  const { args, env, claudeId } = prepareClaudeLaunch({ customEnv, claudeModel, resumeId, claudeFork, signal, chatTool });
   return startDriverSession(
     emit,
     signal,
     (message, failure) => connect("claude", args, { cwd, env }, message, failure),
     (wire, events) => claudeAdapter(wire, { ...events, emit, id: claudeId, cwd, env, claudeModel, claudeDsh }),
-    (driver) => ({ context: () => driver.context(), mcpStatus: driver.mcpStatus, accountUsage: driver.accountUsage })
+    (driver) => ({
+      context: () => driver.context(),
+      mcpStatus: driver.mcpStatus,
+      accountUsage: driver.accountUsage,
+      sideQuestion: driver.sideQuestion
+    })
   );
 }
 function claudeAdapter(wire, { id, cwd, env, claudeModel, claudeDsh, update, publish, approvals, elicitations, getTurn, beginContinuation, emit }) {
@@ -167,6 +172,13 @@ function claudeAdapter(wire, { id, cwd, env, claudeModel, claudeDsh, update, pub
   return {
     onMessage,
     context: usage.context,
+    async sideQuestion(question, signal) {
+      signal.throwIfAborted();
+      const result = await wire.request("side_question", { question }, 125e3, signal);
+      signal.throwIfAborted();
+      if (typeof result?.response !== "string" || !result.response.trim()) throw new Error("Claude returned no side answer");
+      return result.response;
+    },
     options,
     accountUsage: async () => claudeAccountUsage(await wire.request("get_usage", { skip_behaviors: true }, 8e3)),
     mcpStatus() {

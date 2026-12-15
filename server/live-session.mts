@@ -17,6 +17,7 @@ export type Adapter = EngineSession & BoundAdapter & {
   elicit?(id: string, response: { action: string; content?: unknown }): Promise<void> | void
   rename?(title: string): Promise<void> | void
   refreshCommands?(): void
+  refreshModels?(signal: AbortSignal): Promise<void>
   mcpStatus?(): Promise<string | undefined> | string | undefined
   forkRecipe?: unknown
 }
@@ -24,7 +25,7 @@ export type SessionView = Pick<EngineSession, 'capabilities'> & {
   commands?: Extract<EngineUpdate, { sessionUpdate: 'available_commands_update' }>['availableCommands']
   options?: SessionRecord['options']
 }
-export type Turn = { settling?: Promise<void>; userMessage?: SessionMessage; footerUsage?: EngineEvents['turn_usage']; steerError?: string }
+export type Turn = { settling?: Promise<void>; userMessage?: SessionMessage; footerUsage?: EngineEvents['turn_usage']; steerError?: string; cancelChatSend?: () => void }
 export type Steering = {
   items: Set<QueueItem>; dispatched: Promise<void>; promise: Promise<void>; cancelled?: boolean
   echo?: { ids: string[] } | { text: string; start: number } | null
@@ -41,6 +42,7 @@ export type LiveSession = SessionTerminals & {
   record: SessionRecord; draft: boolean; draftGroupId?: string; clients: Set<ServerResponse>
   adapter: Adapter | null; adapterLaunch?: AccountLaunch; opening: Promise<Adapter> | null; closing: Promise<unknown> | null
   openError?: string; openErrorCode?: string; busy: boolean; bindingChange: BindingChange | null; configuring?: 'cli' | 'dsh'
+  askingSideQuestion?: boolean
   unconfirmedOptions?: Adapter
   cancelling?: Promise<void> | null; forking?: boolean; queuePaused: boolean; steering?: Steering | null
   starting?: { item?: QueueItem; cancelled: boolean } | null; turn?: Turn | null; turnStartedAt?: number | null

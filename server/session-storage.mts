@@ -154,6 +154,16 @@ export function createSessionStorage(store: string, warn: (message: string) => v
       baselines.set(id, rows)
     },
   })
+  // Read-only projections must not hydrate a cold transcript or become a write baseline.
+  async function recent(record: SessionRecord, tail: number, request: AbortSignal) {
+    requireReadable(record.id)
+    const entry = cold.get(record)
+    const total = messageCount(record)
+    const messages = entry ? await db().read(record.id, entry.revision, total, AbortSignal.any([signal,request]), {tail})
+      : record.messages.slice(-tail)
+    if (entry && cold.get(record) !== entry) throw reject(409,'Conversation changed while reading')
+    return {messages,total}
+  }
   function load(record: SessionRecord) {
     const { id } = record
     requireReadable(id)
@@ -277,6 +287,6 @@ export function createSessionStorage(store: string, warn: (message: string) => v
     await Promise.allSettled([...loading.values(), checkpoints.drain()])
     try { database?.close() } finally { database = undefined; owner?.close(); owner = undefined }
   }
-  return { ...checkpoints, restore, load, shareSettledHistory, release, residentIds:() => baselines.keys(),
+  return { ...checkpoints, restore, load, recent, shareSettledHistory, release, residentIds:() => baselines.keys(),
     committed:(id: string) => revisions.has(id), write, remove, requireReadable, close }
 }

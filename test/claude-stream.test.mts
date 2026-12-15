@@ -95,6 +95,23 @@ test('Claude keeps the latest real context request and records assistant errors 
   assert.deepEqual(chunks, [['agent_message_chunk', 'visible']])
 })
 
+test('Claude merges final cumulative usage only within the same streamed request', () => {
+  const { send, stream, turn } = fixture()
+  const message = { id:'first', model:'model', usage:{input_tokens:0, output_tokens:0} }
+  stream({type:'message_start', message})
+  send({type:'assistant', message})
+  stream({type:'message_delta', usage:{input_tokens:150, cache_read_input_tokens:30, output_tokens:2}})
+  stream({type:'message_delta', usage:{output_tokens:6}})
+  send({type:'assistant', message})
+  assert.deepEqual(turn.contextRequest?.usage, {input_tokens:150, cache_read_input_tokens:30, output_tokens:6})
+  stream({type:'message_start', message:{id:'second', model:'model', usage:{input_tokens:21}}})
+  stream({type:'message_delta', usage:{output_tokens:3}})
+  assert.deepEqual(turn.contextRequest?.usage, {input_tokens:21, output_tokens:3})
+  send({type:'assistant', message:{id:'third', usage:{input_tokens:8, output_tokens:4}}})
+  stream({type:'message_delta', usage:{output_tokens:99}})
+  assert.deepEqual(turn.contextRequest?.usage, {input_tokens:8, output_tokens:4})
+})
+
 test('Claude streams interleaved tool input and deduplicates starts while retaining or replacing parsed input', () => {
   const { stream, assistant, start, partial, stop, turn, updates, order } = fixture()
   stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Checking.' } })

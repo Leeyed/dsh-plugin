@@ -17,6 +17,7 @@ import type { createWorkspaceDiffController } from './workspace-diff-view.mts'
 import type { Session } from './chat-api.mts'
 import type { AgentSummary } from './session-subagents.tsx'
 import type { Tool } from './session-events.mts'
+import type { RecipientContext } from './recipient-candidates.mts'
 
 export type DirectChatRightbarInput = Omit<WorkspacePaneProps, 'controller' | 'workspaceSidebar' | 'contextMenus' | 'panelSource' | 'panelId' | 'terminalHost' | 't' | 'forgeT'>
 export type Navigation = ReturnType<typeof createNavigation>
@@ -26,9 +27,9 @@ type ApplicableHostProps = Pick<PropsRuntime<'main'>, 'useSessions' | 'useSessio
 export type DirectChatProps = ApplicableHostProps & Pick<ComponentProps<typeof SessionPet>, 'nativeSessions' | 'openDirect' | 'openNative'> & {
   bloomSwitcher: HostObservable<BloomSwitcher | null>
   navigation: Navigation
-  startNative(workspaceId?: string, cwd?: string, draft?: string, source?: NavigationTarget): Promise<boolean>
+  startNative(workspaceId?: string, cwd?: string, draft?: ReturnType<Navigation['draftFor']>, source?: NavigationTarget): Promise<boolean>
   instantHandoff: ReturnType<typeof createInstantHandoffController>
-  workspaceSource: HostObservable<WorkspaceSnapshot>
+  workspaceSource: HostObservable<WorkspaceSnapshot> & RecipientContext['workspaceSource']
   engineSource: ReturnType<typeof createEngineCatalog>
   diffController: ReturnType<typeof createWorkspaceDiffController>
   renderRightbar(props: DirectChatRightbarInput): React.JSX.Element

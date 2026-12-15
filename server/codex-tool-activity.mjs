@@ -2,8 +2,61 @@
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandExecution } from "./command-execution.mjs";
+import { textPrefix } from "./preview-text.mjs";
 import { activity } from "./tool-preview.mjs";
 import { resultText } from "./tool-result-text.mjs";
+const codexWebSearchLabel = "Web search";
+const webDetailLimit = 512;
+function webDetail(value) {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+}
+function webPageUrl(value) {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+    url.username = url.password = url.search = url.hash = "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+function webActionDetail(action) {
+  if (!action || typeof action !== "object") return;
+  const fields = action;
+  switch (fields.type) {
+    case "search": {
+      const queries = /* @__PURE__ */ new Set();
+      const query = webDetail(fields.query);
+      if (query) queries.add(query);
+      let length = query.length;
+      for (const raw of Array.isArray(fields.queries) ? fields.queries : []) {
+        if (length >= webDetailLimit) break;
+        const entry = webDetail(raw);
+        if (!entry || queries.has(entry)) continue;
+        length += entry.length + (queries.size ? 2 : 0);
+        queries.add(entry);
+      }
+      return [...queries].join("; ") || void 0;
+    }
+    case "openPage":
+    case "open_page":
+      return webPageUrl(fields.url);
+    case "findInPage":
+    case "find_in_page": {
+      const pattern = webDetail(fields.pattern), url = webPageUrl(fields.url);
+      return pattern ? `'${pattern}'${url ? ` in ${url}` : ""}` : url;
+    }
+  }
+}
+function codexWebSearchTitle(item, original) {
+  const current = webActionDetail(item.action);
+  const previous = current ? void 0 : webActionDetail(original?.action);
+  const detail = current || previous || (current === void 0 && previous === void 0 ? webDetail(item.query) || webDetail(original?.query) : "");
+  if (!detail) return;
+  const preview = detail.length > webDetailLimit ? `${textPrefix(detail, webDetailLimit - 3)}...` : detail;
+  return `${codexWebSearchLabel}: ${preview}`;
+}
 function codexExecution(item) {
   const raw = item?.command ?? item?.cmd;
   const command = Array.isArray(raw) && raw.every((part) => typeof part === "string") ? raw.map((part) => /^[\w@%+=:,./-]+$/.test(part) ? part : "'" + part.replaceAll("'", "'\\''") + "'").join(" ") : raw;
@@ -84,5 +137,7 @@ export {
   codexCommandResult,
   codexExecution,
   codexFileActivity,
-  codexPatchActivity
+  codexPatchActivity,
+  codexWebSearchLabel,
+  codexWebSearchTitle
 };

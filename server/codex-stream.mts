@@ -1,6 +1,6 @@
 import type { EngineUpdate } from '../engines/types.mjs'
 import { appendExecutionText, completeExecution } from './command-execution.mjs'
-import { codexCommandActivity, codexExecution, codexFileActivity } from './codex-tool-activity.mjs'
+import { codexCommandActivity, codexExecution, codexFileActivity, codexWebSearchLabel, codexWebSearchTitle } from './codex-tool-activity.mjs'
 
 type Phase = 'commentary' | 'final_answer'
 interface Item extends Record<string, unknown> {
@@ -140,7 +140,7 @@ export function codexStream({ publish, update }: { publish: Publish; update: Upd
       title = 'View image'
     } else if (item.type === 'webSearch') {
       metadata = { kind: 'search' }
-      title = 'Web search'
+      title = codexWebSearchTitle(item, original) ?? codexWebSearchLabel
     }
     publish({ sessionUpdate: started ? 'tool_call' : 'tool_call_update', toolCallId: item.id, title,
       status: toolStatus(started, item.status), ...metadata })

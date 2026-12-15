@@ -51,11 +51,7 @@ async function launch() {
   const sources = probe
     ? ['test/smoke/agy-directory-scope.mts', 'test/smoke/agy-config-scope.mts', 'test/smoke/fixtures/config-mcp.mts', 'test/fixtures/agy-config-recovery-host.mts', 'server/agy-config-directory.mjs',
       'server/agy-config-recovery.mjs', 'server/agy-skill-install.mjs', 'server/agy-config-auth.mjs', 'server/agy-default-mcp.mjs', 'server/session-mcp-definitions.mjs']
-    : ['engines/agy.mjs', 'engines/agy-history.mjs', 'engines/agy-archive.mjs', 'engines/agy-delete.mjs', 'engines/cli-delete.mjs', 'engines/agy-cli-admin.mjs', 'engines/cli-admin-common.mjs', 'engines/cli-process.mjs', 'engines/turn-usage.mjs',
-      'server/agy.mjs', 'server/agy-acp-options.mjs', 'server/agy-acp-replay.mjs', 'server/agy-artifacts.mjs', 'server/agy-config-auth.mjs', 'server/agy-config-directory.mjs',
-      'server/agy-config-recovery.mjs', 'server/agy-skill-install.mjs', 'server/agy-session-history.mjs', 'server/agy-usage.mjs', 'server/native-history.mjs', 'server/persisted-metrics.mjs',
-      'server/profile-files.mjs', 'server/profile-sqlite.mjs', 'server/history-write.mjs', 'server/workspace-contained.mjs', 'server/terminal-resume.mjs', 'server/agy-tool-activity.mjs',
-      'server/command-execution.mjs', 'server/tool-preview.mjs', 'server/tool-result-text.mjs']
+    : ['package.json', 'engines', 'server', 'shared']
   const child = spawn('/usr/bin/unshare', ['-Urn', '/usr/bin/bash', '-c',
     '/usr/bin/ip link set lo up && exec /usr/bin/bwrap "$@"', 'agy-smoke',
     '--unshare-user', '--disable-userns', '--unshare-pid', '--unshare-ipc', '--unshare-uts',

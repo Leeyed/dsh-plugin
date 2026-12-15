@@ -449,8 +449,8 @@ button.dchat-stat-pill:focus-visible {
   }
 }
 
-/* CLI accounts share the EVA composer controls' palette and warning stripe. */
-html[data-eva-magi] .dchat-composer-options .dchat-session-account {
+/* EVA targets only DSH's model and permission slots. Match them without claiming either slot. */
+html[data-eva-magi] :is(.dchat-composer-options .dchat-session-account, .dchat-agent-switch) {
   background: var(--eva-control) repeating-linear-gradient(45deg, var(--eva-secondary) 0 3px, transparent 3px 6px) left center / 5px 100% no-repeat;
   color: var(--eva-accent);
   font-weight: 700;
@@ -459,16 +459,20 @@ html[data-eva-magi] .dchat-composer-options .dchat-session-account {
   text-shadow: 0 0 8px color-mix(in srgb, var(--eva-accent) 45%, transparent);
 }
 
-html[data-eva-magi] .dchat-composer-options .dchat-session-account:is(:hover, [aria-expanded="true"]):enabled {
+html[data-eva-magi] .dchat-agent-switch svg {
+  color: inherit;
+}
+
+html[data-eva-magi] :is(.dchat-composer-options .dchat-session-account, .dchat-agent-switch):is(:hover, [aria-expanded="true"]):enabled {
   background-color: var(--eva-control-hover);
   box-shadow: inset 0 0 0 1px var(--eva-accent), 0 0 12px color-mix(in srgb, var(--eva-accent) 32%, transparent);
 }
 
-html[data-eva-magi] .dchat-composer-options .dchat-session-account:active:enabled {
+html[data-eva-magi] :is(.dchat-composer-options .dchat-session-account, .dchat-agent-switch):active:enabled {
   background-color: var(--eva-control-active);
 }
 
-html[data-eva-magi] .dchat-composer-options .dchat-session-account:focus-visible {
+html[data-eva-magi] :is(.dchat-composer-options .dchat-session-account, .dchat-agent-switch):focus-visible {
   outline: 1px solid var(--eva-accent);
   outline-offset: 2px;
 }

@@ -20,6 +20,7 @@ export async function fixturePlugin<Handler>(entry = new URL('../index.mjs', imp
 
 /** Stage deployed modules first. Each fixture then installs its fake registry and native services. */
 export async function copyFixtureRuntime(target: string): Promise<void> {
+  await copyFile(new URL('../package.json', import.meta.url), join(target, 'package.json'))
   await copyFile(new URL('../index.mjs', import.meta.url), join(target, 'index.mjs'))
   for (const directory of ['engines', 'server', 'shared']) {
     const source = new URL(`../${directory}/`, import.meta.url)

@@ -1,3 +1,5 @@
+import { sideQuestionText } from '../shared/side-question.mts'
+
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null | undefined
 type Target = { id?: string; groupId?: string; cwd?: string }
 export function draftConfigKey(engine?: string, cwd?: string, groupId?: string) {
@@ -11,6 +13,7 @@ type Draft = {
   error: string | undefined
 }
 type Change<T> = T | ((current: T) => T)
+export type DraftContents = Pick<Draft, 'text' | 'command' | 'attachments'>
 
 const prefix = 'dsh-direct-chat.composer-draft.'
 const empty: Draft = { text: '', command: null, attachments: [], sending: false, error: '' }
@@ -54,7 +57,7 @@ function createDraft(storage: DraftStorage, key: string) {
     if (next.text !== snapshot.text || next.command !== snapshot.command) {
       try {
         const { text, command } = next
-        if (text || command) storage?.setItem(key, JSON.stringify({ text, command }))
+        if ((text || command) && command !== 'btw' && sideQuestionText(text) === undefined) storage?.setItem(key, JSON.stringify({ text, command }))
         else storage?.removeItem(key)
       } catch {}
     }
@@ -75,6 +78,15 @@ function createDraft(storage: DraftStorage, key: string) {
     setText: (value: Change<Draft['text']>) => set('text', value),
     setCommand: (value: Change<Draft['command']>) => set('command', value),
     setAttachments: (value: Change<Draft['attachments']>) => set('attachments', value),
+    acceptDraft({ text, command, attachments }: DraftContents) {
+      if (forgotten || snapshot.sending || snapshot.text || snapshot.command || snapshot.attachments.length) return false
+      if (!text && !command && !attachments.length) return false
+      update({ ...empty, text, command, attachments })
+      return true
+    },
+    clearTransferred(expected: Draft) {
+      if (!forgotten && !snapshot.sending && snapshot === expected) update(empty)
+    },
     beginSend() {
       if (forgotten || snapshot.sending) return
       update({ ...snapshot, sending: true, error: '' })

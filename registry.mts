@@ -13,7 +13,7 @@ import type { AccountLaunch } from './server/session-profiles.mjs'
 import type { SessionRecord } from './server/session-storage.mjs'
 import type { NativeSessionEntry } from './server/session-identity.mjs'
 import type { listAgyReviewArtifacts, lastAgyUserInputAt } from './server/agy-artifacts.mjs'
-import type { EngineDefinition, EngineEmit } from './engines/types.mjs'
+import type { EngineDefinition, EngineEmit, EngineOption } from './engines/types.mjs'
 import { builtInDshClient, protocolWire, type DshClient } from './server/dsh-native-protocols.mjs'
 
 // Internal CLI launches can explicitly unset inherited variables. Do not remove
@@ -29,6 +29,7 @@ type RuntimeOperations = {
 // These optional capabilities are consumed inside the plugin. The published registry
 // only promises the engine-types contract to third-party adapters.
 export type RuntimeEngine = RegisteredEngine & RuntimeOperations & ProfileStatusProvider & LoginProvider & LaunchCapabilities & {
+  chatTool?: boolean
   meta?: object; capabilities?: object; composerVersion?: number; localRename?: boolean
   checksDeleteOnLaunch?: boolean
   logoutCli?(options: { signal: AbortSignal; env?: NodeJS.ProcessEnv }): Promise<unknown>
@@ -37,6 +38,7 @@ export type RuntimeEngine = RegisteredEngine & RuntimeOperations & ProfileStatus
   prepareTerminalResume?(): Promise<Pick<RegisteredEngine, 'terminalResumeArgs'> | undefined>
   resolvePrompt?(input: PromptInput): unknown
   inspect?(options: AccountLaunch & { cwd: string; signal: AbortSignal; remoteId: string; savedOptions?: SessionRecord['options'] }): Promise<SessionView | undefined>
+  inspectModels?(options: AccountLaunch & { cwd: string; signal: AbortSignal; remoteId: string }): Promise<EngineOption['options']>
   reviewArtifacts?: typeof listAgyReviewArtifacts
   lastUserInputAt?: typeof lastAgyUserInputAt
   history?: { terminalMessages?(entry: NativeSessionEntry, since: number): Promise<SessionRecord['messages']> }
@@ -63,7 +65,7 @@ function validate(input: unknown): RuntimeEngine {
   }
   const entry: Record<string, unknown> = { ...definition, id, label: label.trim() }
   for (const key of ['start', 'fork', 'setArchived', 'supportsDelete', 'deleteSession', 'rename', 'accountUsage',
-    'excludesSubscriptionQuota', 'readableRoots', 'resolvePrompt', 'terminalResumeArgs', 'dshLaunchOptions', 'cliInfo',
+    'excludesSubscriptionQuota', 'readableRoots', 'resolvePrompt', 'inspectModels', 'terminalResumeArgs', 'dshLaunchOptions', 'cliInfo',
     'checkUpdate', 'updateCli', 'authStatus', 'logoutCli', 'configProfiles']) {
     const method = key === 'start' ? start : definition[key]
     if (method !== undefined && typeof method !== 'function') {

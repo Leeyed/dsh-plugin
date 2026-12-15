@@ -140,7 +140,6 @@ export function WorkspaceDiffPane({
   const dirReq = controller.getDirectoryRequest?.()
   const requestedDirectory = view === 'files' && !requestedFile && dirReq && dirReq.id === target?.id && dirReq.cwd === target?.cwd ? dirReq : null
   const surface = bySession[sessionKey]
-  const dockLayout = surface?.layout
   const actions = dock.actions
   const readSurface = useCallback(() => dock.getSnapshot().bySession[sessionKey], [dock, sessionKey])
 
@@ -330,55 +329,48 @@ export function WorkspaceDiffPane({
   }, [shown, contextMenus, controller, sessionKey, readSurface, closeTab, t])
 
   const panelRef = useRef<HTMLElement>(null)
-  const [openingKey, setOpeningKey] = useState<string | null>(null)
-  const opening = openingKey === sessionKey
+  // Closing the last tab immediately empties the store, including after an
+  // async terminal close. Slide the last rendered dock out, inert, without
+  // delaying the close or restoring any tab to the store.
+  const live = surface?.layout
+  const [frame, setFrame] = useState<{ sessionKey: string; layout: typeof live; details: typeof tabDetails } | null>(null)
+  if (shown && live?.expanded && (frame?.sessionKey !== sessionKey || frame.layout !== live || frame.details !== tabDetails)) {
+    setFrame({sessionKey, layout:live, details:tabDetails})
+  }
+  const exit = activeSeat && !shown && !live?.expanded && frame?.sessionKey === sessionKey ? frame : null
+  const dockLayout = exit ? { ...exit.layout, expanded:false } : live
   const canRender = activeSeat && Boolean(dockLayout)
-  const wasRenderedRef = useRef(false)
-  useLayoutEffect(() => {
-    const justMountedOpen = canRender && shown && !wasRenderedRef.current
-    wasRenderedRef.current = canRender
-    if (justMountedOpen) setOpeningKey(sessionKey)
-    else if (!canRender || !shown) setOpeningKey(null)
-  }, [canRender, shown, sessionKey])
+  // Like SidebarPanel, mark each opening so a freshly seeded tab gets the
+  // host's @starting-style even when the panel itself stayed mounted.
+  const [wasShown, setWasShown] = useState(false)
+  const [opening, setOpening] = useState(false)
+  if (wasShown !== shown) {
+    setWasShown(shown)
+    setOpening(shown)
+  }
 
   useEffect(() => {
-    if (!opening) return
-    const node = panelRef.current
-    const settle = () => setOpeningKey(null)
-    const onEnd = (event: TransitionEvent) => {
-      if (event.propertyName === 'transform') settle()
+    if (frame && !exit && (!shown || frame.sessionKey !== sessionKey)) setFrame(null)
+    if (!opening && !exit && !(expanded && !shown)) return
+    const slides = panelRef.current?.getAnimations({ subtree: true }).filter(animation =>
+      'transitionProperty' in animation && animation.transitionProperty === 'transform') ?? []
+    let cancelled = false
+    const settle = () => {
+      if (cancelled) return
+      setOpening(false)
+      if (!shown) {
+        setFrame(null)
+        setExpanded(false)
+      }
     }
-    node?.addEventListener('transitionend', onEnd)
-    const timer = setTimeout(settle, 450)
-    return () => {
-      node?.removeEventListener('transitionend', onEnd)
-      clearTimeout(timer)
-    }
-  }, [opening])
-
-  useEffect(() => {
-    if (!expanded) return
-    if (!activeSeat || !dockLayout) {
-      setExpanded(false)
-      return
-    }
-    if (shown) return
-    const node = panelRef.current
-    const settle = () => setExpanded(false)
-    const onEnd = (event: TransitionEvent) => {
-      if (event.propertyName === 'transform') settle()
-    }
-    node?.addEventListener('transitionend', onEnd)
-    const timer = setTimeout(settle, 450)
-    return () => {
-      node?.removeEventListener('transitionend', onEnd)
-      clearTimeout(timer)
-    }
-  }, [expanded, activeSeat, Boolean(dockLayout), shown])
+    if (slides.length) void Promise.allSettled(slides.map(slide => slide.finished)).then(settle)
+    else settle()
+    return () => { cancelled = true }
+  }, [shown, opening, expanded, frame, exit, sessionKey, canRender])
 
   if (!canRender || !dockLayout || !target) return null
   const close = controller.close
-  const detailsFor = (tabId: TabId) => tabDetails[tabId] ?? {}
+  const detailsFor = (tabId: TabId) => (exit?.details ?? tabDetails)[tabId] ?? {}
   const duplicateTab = (tabId: TabId) => {
     const tab = dockLayout.tabs[tabId]
     if (!tab) return

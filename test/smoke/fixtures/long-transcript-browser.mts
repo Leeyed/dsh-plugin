@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import type { BrowserContext, Page } from 'playwright'
 import { outputMarker, type seedLongTranscripts } from './long-transcripts.mts'
 
@@ -28,6 +29,7 @@ async function checkHistoryJump(page: Page, tailIndex: number) {
     assert.ok(await transcript.locator('article.dchat-message').count() <= 88)
   }
   const toBottom = page.locator('.dchat-to-bottom')
+  if (process.env.THEME_SCREENSHOT_DIR) await page.screenshot({path:join(process.env.THEME_SCREENSHOT_DIR,'scroll-desktop.png')})
   await toBottom.click()
   await transcript.locator(`article[data-message-index="${tailIndex}"]`).waitFor()
   await page.waitForFunction(() => {
@@ -39,6 +41,149 @@ async function checkHistoryJump(page: Page, tailIndex: number) {
 }
 
 type Fixtures = Awaited<ReturnType<typeof seedLongTranscripts>>
+
+async function checkComposerEdge(page: Page, report: (message: string) => void) {
+  const transcript = page.locator('.dchat-transcript')
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.waitForSelector('body[data-ds-dark-theme]')
+  const edge = await transcript.evaluate(node => {
+    const seat = document.querySelector('.dchat-input-region')!
+    const card = seat.querySelector('.dchat-composer')!.getBoundingClientRect()
+    const last = node.querySelector('article:last-of-type')!.getBoundingClientRect()
+    // Stop halfway through a line, where an early scrollport cutoff is visible.
+    const replies = node.querySelectorAll('.dchat-response')
+    const line = replies[Math.floor(replies.length / 2)].getBoundingClientRect()
+    node.scrollTop += line.top + line.height / 2 - card.top
+    return {overlap:node.getBoundingClientRect().bottom-card.top, tailGap:card.top-last.bottom,
+      fade:getComputedStyle(seat).backgroundImage.includes('linear-gradient')}
+  })
+  await page.locator('.dchat-to-bottom').waitFor({timeout:5000})
+  if (process.env.THEME_SCREENSHOT_DIR) await page.screenshot({path:join(process.env.THEME_SCREENSHOT_DIR,`edge-${page.viewportSize()!.width}.png`)})
+  if (edge.overlap!==36 || edge.tailGap<0 || !edge.fade) report(`Composer edge ${JSON.stringify(edge)}`)
+  await page.locator('.dchat-to-bottom').click()
+  await page.locator('.dchat-to-bottom').waitFor({state:'hidden'})
+  await page.emulateMedia({colorScheme:'light'})
+  await page.waitForSelector('body:not([data-ds-dark-theme])')
+}
+
+async function checkMobileScroll(page: Page, report: (message: string) => void) {
+  const transcript = page.locator('.dchat-transcript')
+  const input = page.locator('textarea[data-composer-input]')
+  const bottom = page.locator('.dchat-to-bottom')
+  const settle = () => page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+  const measure = () => transcript.evaluate(node=>({
+    gap:node.scrollHeight-node.clientHeight-node.scrollTop, height:node.parentElement!.clientHeight,
+    overscroll:getComputedStyle(node).overscrollBehaviorY,
+    first:node.querySelector<HTMLElement>('[data-message-index]')!.dataset.messageIndex,
+  }))
+  await settle()
+  const initial = await measure()
+  if (initial.overscroll !== 'none') report(`Vertical overscroll: ${initial.overscroll}`)
+  await transcript.evaluate(node=>new Promise<void>(resolve=>{
+    node.addEventListener('scrollend',()=>resolve(),{once:true})
+    node.scrollTop-=12
+  }))
+  await settle()
+  const near = await measure()
+  if (Math.abs(near.gap-12)>1 || await bottom.isVisible()) report(`Small scroll snapped to ${near.gap}px`)
+  await transcript.evaluate(node=>{node.scrollTop-=400})
+  await bottom.waitFor({timeout:5000})
+  const offsets = await bottom.evaluate(button=>{
+    const rect = button.getBoundingClientRect()
+    const viewport = document.querySelector('.dchat-transcript')!.getBoundingClientRect()
+    const composer = document.querySelector('.dchat-input-region')!
+    return {bottom:composer.querySelector('.dchat-composer')!.getBoundingClientRect().top-rect.bottom,right:viewport.right-rect.right,
+      clearance:parseFloat(getComputedStyle(composer).getPropertyValue('--dsh-composer-side-clearance'))}
+  })
+  if (offsets.bottom!==16 || offsets.right!==offsets.clearance+16) report(`Button offsets ${JSON.stringify(offsets)}`)
+  if (process.env.THEME_SCREENSHOT_DIR) await page.screenshot({path:join(process.env.THEME_SCREENSHOT_DIR,'scroll-mobile.png')})
+
+  const screen = await page.context().newCDPSession(page)
+  const tapInput = async () => {
+    const rect = await input.boundingBox()
+    assert.ok(rect)
+    await screen.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:rect.x+20,y:rect.y+12}]})
+    await screen.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    await page.waitForFunction(()=>document.activeElement?.matches('textarea[data-composer-input]'),undefined,{timeout:3000})
+  }
+  const touchPoints = [{x:180,y:200}]
+  await screen.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints})
+  await transcript.evaluate(node=>{node.scrollTop=120})
+  await settle()
+  await transcript.evaluate(node=>{node.scrollTop=400})
+  await screen.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]})
+  await page.waitForTimeout(200)
+  if ((await measure()).first!==initial.first) report('Reversing away from the edge paged history')
+  await screen.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints})
+  for (let y=240;y<=640;y+=40) {
+    await screen.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:180,y}]})
+  }
+  await page.waitForFunction(()=>document.querySelector('.dchat-transcript')!.scrollTop===0,undefined,{timeout:3000})
+  const anchor = await transcript.evaluate(node=>{
+    const {top,bottom} = node.getBoundingClientRect()
+    const row = [...node.querySelectorAll<HTMLElement>('[data-message-index]')].find(row=>{
+      const rect = row.getBoundingClientRect()
+      return rect.top>=top && rect.bottom<=bottom
+    })!
+    return {index:row.dataset.messageIndex,top:row.getBoundingClientRect().top}
+  })
+  const tracking = await transcript.evaluateHandle((node,anchor)=>{
+    const state = {drift:0,frame:0}
+    const sample = () => {
+      const row = node.querySelector(`[data-message-index="${anchor.index}"]`)
+      state.drift = row ? Math.max(state.drift,Math.abs(row.getBoundingClientRect().top-anchor.top)) : Infinity
+      state.frame = requestAnimationFrame(sample)
+    }
+    sample()
+    return state
+  },anchor)
+  await settle()
+  const held = await measure()
+  if (held.first!==initial.first) report(`History changed while touching: ${initial.first} -> ${held.first}`)
+  await screen.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  await page.waitForFunction(first=>document.querySelector<HTMLElement>('.dchat-message[data-message-index]')?.dataset.messageIndex!==first,
+    initial.first,{timeout:5000})
+  await settle()
+  const drift = await tracking.evaluate(state=>{cancelAnimationFrame(state.frame);return state.drift})
+  await tracking.dispose()
+  if (drift>1) report(`Touch prepend drift: ${drift}px`)
+  await tapInput()
+  for (const height of [380,800]) {
+    await page.setViewportSize({width:390,height})
+    await settle()
+    const after = await transcript.locator(`[data-message-index="${anchor.index}"]`).evaluate(row=>row.getBoundingClientRect().top)
+    if (Math.abs(after-anchor.top)>1 || !await bottom.isVisible()) report(`Keyboard moved history ${after-anchor.top}px`)
+  }
+  await bottom.click()
+  await bottom.waitFor({state:'hidden'})
+  await tapInput()
+  await screen.detach()
+  for (const lines of [1,18]) {
+    await input.fill([...Array(lines-1).fill('draft'),'last line'].join('\n'))
+    await input.press('End')
+    await page.keyboard.type('.')
+    for (const height of [540,380,540,800]) {
+      await page.setViewportSize({width:390,height})
+      await settle()
+      const {gap,height:visible} = await measure()
+      if (Math.abs(gap)>1 || !visible || await bottom.isVisible()) report(`Keyboard resize ${lines}/${height}: gap=${gap} visible=${visible}`)
+      const send = await page.locator('.dchat-send').boundingBox()
+      if (!send || send.y+send.height>height) report(`Send button offscreen at ${lines}/${height}`)
+      const clipped = await input.evaluate(node=>node.getBoundingClientRect().bottom-node.closest('.dchat-composer-scroll')!.getBoundingClientRect().bottom)
+      if (clipped>1) report(`Draft end clipped by ${clipped}px at ${lines}/${height}`)
+      await checkScrollOwners(page,report)
+      if (height===380 && process.env.THEME_SCREENSHOT_DIR) await page.screenshot({path:join(process.env.THEME_SCREENSHOT_DIR,`keyboard-${lines}.png`)})
+    }
+  }
+  const draftPort = page.locator('.dchat-composer-scroll')
+  await draftPort.evaluate(node=>{node.scrollTop=0})
+  await page.setViewportSize({width:390,height:380})
+  await settle()
+  assert.equal(await draftPort.evaluate(node=>node.scrollTop),0,'Reading a draft should not follow its end')
+  await page.setViewportSize({width:390,height:800})
+  await input.fill('fixture draft')
+  console.log('Mobile scrolling',{near:near.gap,offsets,held:held.first,drift})
+}
 
 // Inspect the first commit that shows the control, not the text after a later timer.
 async function checkFlush(page: Page, index: number, selector: string, marker: string, event: object) {
@@ -314,7 +459,11 @@ async function checkViewport(page: Page, address: string, width: number,
     await page.locator(`button.dchat-turn-process:has(+ ${replySelector})`).click()
     await reply.locator('[data-disclosure-row]').filter({ hasText: 'fixture-command-0' }).click()
     await terminal.getByText(outputMarker(engine, turn, 0), { exact: true }).waitFor()
-    if (engine === 'codex') await reply.getByText('网页搜索', { exact:true }).waitFor({timeout:5000})
+    if (engine === 'codex') {
+      await reply.getByText('网页搜索', { exact:true }).waitFor({timeout:5000})
+      await reply.getByText('fixture web query', { exact:true }).waitFor({timeout:5000})
+      await reply.getByText(`Answer ${turn}`, { exact:true }).waitFor({timeout:5000})
+    }
     if (engine === 'claude' && width === 1280) await page.getByText('<1%', {exact:true}).first().waitFor({timeout:5000})
     await checkScrollOwners(page, reportFailure)
     if (engine === 'codex') await checkSendFeedback(page, id, width)
@@ -327,6 +476,7 @@ async function checkViewport(page: Page, address: string, width: number,
     assert.equal(preparations,2)
   }
   if (!large) {
+    await checkComposerEdge(page,reportFailure)
     const oldUser = rows.nth(-4)
     const oldAssistant = rows.nth(-3)
     const opacity = () => Promise.all([oldUser, oldAssistant].map(row =>
@@ -334,6 +484,7 @@ async function checkViewport(page: Page, address: string, width: number,
     if (width === 390) {
       assert.equal(await page.evaluate(() => matchMedia('(hover: hover)').matches), false)
       assert.deepEqual(await opacity(), ['1','1'])
+      await checkMobileScroll(page,reportFailure)
       await checkStreaming(page,tail)
       return
     }

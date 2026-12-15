@@ -21,7 +21,8 @@ const usageFields = {
 function workspace(row) {
   try {
     const uris = JSON.parse(row.workspace_uris);
-    return fileURLToPath(uris[0]);
+    if (!Array.isArray(uris) || typeof uris[0] !== "string") return;
+    return { cwd: fileURLToPath(uris[0]), ...uris.length > 1 ? { workspaceDiscovery: false } : {} };
   } catch {
     return void 0;
   }
@@ -106,7 +107,7 @@ function listDirectory(directory) {
       return [{
         remoteId,
         nativeParent,
-        cwd: workspaces.get(remoteId) || workspaces.get(nativeParent),
+        ...workspaces.get(remoteId) ?? workspaces.get(nativeParent),
         title: title || row.title || row.agent_name,
         createdAt: row.created_at,
         updatedAt: row.last_modified_time,

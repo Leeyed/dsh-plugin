@@ -21,7 +21,7 @@ type Services = Pick<ReturnType<typeof createSessionEvents>, 'emit' | 'finishAct
   resolvePrompt(engine: string, input: PromptInput): unknown
   reviewArtifacts(record: SessionRecord): LiveSession['reviewArtifacts']
   refreshEngine(engine: string): Promise<void>
-  refreshAgents(session: LiveSession): void
+  refreshAfterTurn(session: LiveSession): void
   scheduleRelease(session: LiveSession): void
   prepareHistory: ReturnType<typeof createSessionCheckpoints>['prepareHistory']
   shareSettledHistory(record: SessionRecord): void
@@ -33,7 +33,7 @@ type Services = Pick<ReturnType<typeof createSessionEvents>, 'emit' | 'finishAct
 }
 
 export function createSessionTurns({ attachments: { stageAttachments, stageQueueItem, discardQueueFiles, queuedAttachments },
-  open, release, releaseUnconfirmed, requireWritable, canDrain, resolvePrompt, reviewArtifacts, refreshEngine, refreshAgents, scheduleRelease,
+  open, release, releaseUnconfirmed, requireWritable, canDrain, resolvePrompt, reviewArtifacts, refreshEngine, refreshAfterTurn, scheduleRelease,
   prepareHistory, shareSettledHistory, save, taskState, broadcast, broadcastGlobalStatus, snapshot, emit: publish, finishActivity, settlePendingQuestions }: Services) {
   type Continuation = { result: Promise<{stopReason:string}>; events: SessionEvent[] }
   // A native wake can arrive while the previous turn is committing its last rows.
@@ -204,13 +204,14 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
         ? { id: s.record.id, at: s.record.updatedAt } : undefined
       broadcast(s,'snapshot',snapshot(s))
       broadcast(s,type,result)
-      refreshAgents(s)
+      refreshAfterTurn(s)
       broadcastGlobalStatus(completed ? { completed } : undefined)
       scheduleRelease(s)
       drainQueue(s)
     }
     const settle = (...result: TurnResult) => {
       if (s.turn !== turn) return
+      turn.cancelChatSend?.()
       // Cover the entire settlement, including steering and native handoff renaming.
       turn.settling = finish(...result).catch(error => queueFailure(s,error))
     }
@@ -413,6 +414,7 @@ export function createSessionTurns({ attachments: { stageAttachments, stageQueue
     } else if (s.cancelling) {
       await s.cancelling
     } else if (s.turn && !s.turn.settling) {
+      s.turn.cancelChatSend?.()
       if (s.steering) s.steering.cancelled = true
       s.cancelling = Promise.resolve().then(()=>s.adapter?.cancel())
       try { await s.cancelling }

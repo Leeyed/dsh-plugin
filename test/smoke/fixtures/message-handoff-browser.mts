@@ -11,6 +11,7 @@ const plan='Implement the selected browser fixture plan.'
 const commentary='INTERMEDIATE_BROWSER_STEP_NOT_FOR_HANDOFF'
 const reply='fixture-reply-browser'
 const busyPrompt='Hold a Codex turn open for the browser retry check.'
+const requestSend='Please send the plan to Claude. CHAT_SEND_BROWSER'
 type Options = { context: BrowserContext; address: string; home: string; requests: readonly ClaudeFixtureRequest<'browser'>[] }
 type ProviderTurn = { codexInputs: string[]; held: Promise<void>; release: () => void }
 type Api = (path: string, body?: object) => Promise<Record<string, unknown>>
@@ -20,12 +21,28 @@ type GroupMembers = { cwd: string; group: Group; memberId: string; looseId: stri
 export async function checkMessageHandoff(options: Options) {
   const codexInputs: string[]=[]
   const held=Promise.withResolvers<void>(), release=Promise.withResolvers<void>()
-  let holdNextBusyTurn=true, firstResponse=true
+  let holdNextBusyTurn=true, firstResponse=true, invoked=false
   const server=createServer(async(req,res)=>{
     if (!req.url?.endsWith('/responses')) return res.writeHead(404).end()
     let body='';for await(const part of req) body+=part
     const input=JSON.stringify(jsonObject(JSON.parse(body)).input)
     codexInputs.push(body)
+    if (!invoked && input.includes(requestSend)) {
+      invoked=true
+      const name='send_to_session',namespace='mcp__dsh_direct_chat'
+      const item={type:'function_call',id:'fc_send',call_id:'call_send',status:'completed',
+        ...(body.includes(`${namespace}__${name}`) ? {name:`${namespace}__${name}`} : {namespace,name}),
+        arguments:JSON.stringify({engine:'claude',text:'Draft plan for Claude.'})}
+      const id='resp_send'
+      res.writeHead(200,{'content-type':'text/event-stream'})
+      for (const event of [
+        {type:'response.created',response:{id,status:'in_progress'}},
+        {type:'response.output_item.added',output_index:0,item:{...item,status:'in_progress',arguments:''}},
+        {type:'response.output_item.done',output_index:0,item},
+        {type:'response.completed',response:{id,status:'completed',output:[item]}},
+      ]) res.write(`data: ${JSON.stringify(event)}\n\n`)
+      return res.end()
+    }
     if (holdNextBusyTurn && input.includes(busyPrompt)) {
       holdNextBusyTurn=false
       held.resolve()
@@ -34,7 +51,7 @@ export async function checkMessageHandoff(options: Options) {
     const steps=firstResponse ? {commentary,usage:{input_tokens:31000,output_tokens:1000,total_tokens:32000,
       input_tokens_details:{cached_tokens:20000},output_tokens_details:{reasoning_tokens:100}}} : undefined
     firstResponse=false
-    sendFixtureResponse(res,input.includes(reply) ? 'Review received.' : plan,steps)
+    sendFixtureResponse(res,input.includes('DRAFT_GOAL') ? 'Draft for review.' : input.includes(reply) ? 'Review received.' : plan,steps)
   })
   await new Promise<void>((ok,fail)=>server.once('error',fail).listen(0,'127.0.0.1',ok))
   try {
@@ -58,7 +75,7 @@ async function createFixtureGroup(api: Api,cwd: string,name: string,sessionId: s
 async function checkSidebarSessionGroup(page: Page,api: Api,{cwd,group,memberId,looseId}: GroupMembers) {
   const button=(scope: Page | Locator,name: string)=>scope.getByRole('button',{name,exact:true})
   const rowKey=(key: string)=>page.locator(`[data-row-key=${JSON.stringify(key)}]`)
-  const workspace=page.getByRole('treeitem').and(rowKey('direct-chat:cwd:'+cwd))
+  const workspace=page.getByRole('treeitem').and(rowKey('workspace:'))
   const section=(name: string)=>page.getByRole('treeitem',{name,exact:true})
   const row=(scope: Page | Locator,id: string)=>scope.getByRole('treeitem').and(rowKey('session:direct-chat:session:'+id))
   const menuItem=(name: string)=>page.getByRole('menuitem',{name,exact:true})
@@ -77,8 +94,6 @@ async function checkSidebarSessionGroup(page: Page,api: Api,{cwd,group,memberId,
     await groupRow.and(page.locator('[aria-expanded="true"]')).waitFor()
   }
 
-  const ungrouped = rowKey('workspace:')
-  if (await ungrouped.getAttribute('aria-expanded') === 'false') await ungrouped.click()
   await workspace.waitFor()
   if (await workspace.getAttribute('aria-expanded')==='false') await workspace.click()
   await expandSection(group.name)
@@ -160,6 +175,8 @@ async function run({context,address,home,requests}: Options,{codexInputs,held,re
   }
   const cwdA=join(home,'planner'),cwdB=join(home,'executor')
   await Promise.all([cwdA,cwdB].map(dir=>mkdir(dir)))
+  await mkdir(join(cwdA,'briefs'))
+  await writeFile(join(cwdA,'briefs','plan.md'),'fixture')
   const [a,b]=await Promise.all([createSession({engine:'codex',cwd:cwdA}),createSession({engine:'claude',cwd:cwdB,profileId:'api'})])
   const waitIdle=async(id: string,count: number)=>{
     const end=Date.now()+30000
@@ -233,7 +250,7 @@ async function run({context,address,home,requests}: Options,{codexInputs,held,re
     const matches=jsonRows(data.messages).filter(m=>m.role==='user' && m.text===text)
     assert.equal(matches.length,1)
     assert.deepEqual(matches[0].manualHandoff,{deliveryId})
-    const [entry,...rest]=jsonRows(data.manualHandoffs ?? [])
+    const [entry,...rest]=jsonRows(data.manualHandoffs ?? []).filter(row=>row.deliveryId===deliveryId)
     assert.equal(rest.length,0)
     assert.equal(entry?.deliveryId,deliveryId)
     const source=jsonObject(entry.source)
@@ -366,14 +383,15 @@ async function run({context,address,home,requests}: Options,{codexInputs,held,re
   const plannerBranch=branch(branch(dialog,'planner'),plannerGroup.name)
   await plannerBranch.getByRole('radio').waitFor()
   assert.equal(await destination(unrelated.id).count(),0)
-  assert.equal(await button(dialog,'发送消息').isDisabled(),true)
+  assert.equal(await button(dialog,'下一步').isDisabled(),true)
   assert.equal(posts,1)
   await destination(a.id).check()
   await workspace('planner').click()
   assert.equal(await destination(a.id).count(),0)
-  assert.equal(await button(dialog,'发送消息').isDisabled(),true)
+  assert.equal(await button(dialog,'下一步').isDisabled(),true)
   await workspace('planner').click()
   await destination(a.id).check()
+  await button(dialog,'下一步').click()
   assert.equal(await dialog.locator('pre').innerText(),reply)
 
   const browser=context.browser()
@@ -426,7 +444,6 @@ async function run({context,address,home,requests}: Options,{codexInputs,held,re
   assert.equal(rejected.status(),409)
   assert.equal(jsonObject(await rejected.json()).code,'handoff_target_busy')
   await dialog.getByRole('alert').filter({hasText:/未发送/}).waitFor()
-  assert.equal(await destination(a.id).isChecked(),true)
   assert.equal(await dialog.locator('pre').innerText(),reply)
   await inspect('busy-retry-mobile')
   const after=await api('/sessions/'+a.id)
@@ -458,23 +475,173 @@ async function run({context,address,home,requests}: Options,{codexInputs,held,re
   // Reopen the original multi-part turn; public commentary is sent only by explicit choice.
   const original=page.locator('article.dchat-message[data-role="assistant"]').filter({hasText:plan}).first()
   await sendAction(original).click()
+  assert.equal(await button(dialog,'下一步').isDisabled(),true)
+  await search.fill('release review')
+  await destination(b.id).check()
+  await button(dialog,'下一步').click()
   const scope=dialog.getByRole('combobox',{name:'发送范围'})
   assert.equal(await scope.inputValue(),'final')
   assert.equal(await dialog.locator('pre').textContent(),plan)
+  const editor=dialog.getByRole('textbox',{name:'发送正文',exact:true})
+  await scope.selectOption('custom')
+  assert.equal(await editor.inputValue(),plan)
+  await editor.fill('Custom draft')
+  await scope.selectOption('agent')
+  const requirements=dialog.getByPlaceholder('希望如何整理？（可选）')
+  assert.equal(await editor.count(),0)
+  assert.equal(await dialog.locator('pre').textContent(),plan)
+  for (const width of [1280,390]) {
+    await page.setViewportSize({width,height:800})
+    await inspect(`draft-instructions-${width}`)
+  }
+  await requirements.fill('DRAFT_GOAL')
+  const generated=page.waitForResponse(response=>response.url().endsWith('/handoff/message/draft'))
+  await button(dialog,'预览整理结果').click()
+  const draftResponse=await generated
+  assert.equal(draftResponse.status(),200)
+  await page.waitForFunction(()=>document.querySelector<HTMLTextAreaElement>('.dchat-manual-preview textarea')?.value==='Draft for review.')
+  const draftCalls=codexInputs.filter(input=>input.includes('DRAFT_GOAL'))
+  assert.equal(draftCalls.length,1)
+  assert.ok(draftCalls[0].includes(plan) && draftCalls[0].includes(privateA))
+  expectPrivate(draftCalls[0],busyPrompt,reply,draftText,privateB)
+  assert.equal(posts,3)
+  await editor.fill('Edited draft')
+  await inspect('draft-mobile')
+  await scope.selectOption('custom')
+  assert.equal(await editor.inputValue(),'Custom draft')
+  await scope.selectOption('agent')
+  assert.equal(await editor.inputValue(),'Edited draft')
+  const interceptDelivery=()=>page.route('**/api/direct-chat/handoff/message',route=>route.fulfill({
+    status:409,json:{error:'Fixture intercepted draft'},
+  }),{times:1})
+  await interceptDelivery()
+  const previewSend=await submit('发送消息')
+  assert.equal(jsonObject(previewSend.request().postDataJSON()).text,'Edited draft')
+  assert.equal(codexInputs.filter(input=>input.includes('DRAFT_GOAL')).length,1)
+  await editor.fill('')
+  assert.equal(await button(dialog,'发送消息').isDisabled(),true)
+  await requirements.fill('')
+  assert.equal(await editor.count(),0)
+  const draftUrl='**/api/direct-chat/handoff/message/draft'
+  const late=Promise.withResolvers<void>()
+  await page.route(draftUrl,async route=>{
+    await late.promise
+    await route.fulfill({json:{text:'Too late'}})
+  },{times:1})
+  const pending=page.waitForRequest(draftUrl)
+  await button(dialog,'整理并发送').click()
+  const pendingBody=jsonObject((await pending).postDataJSON())
+  assert.equal(pendingBody.instructions,'')
+  assert.equal('targetSessionId' in pendingBody,false)
+  assert.equal(await scope.isDisabled(),true)
+  assert.equal(await button(dialog,'上一步').isDisabled(),true)
+  await button(dialog,'停止整理').click()
+  late.resolve()
+  await button(dialog,'整理并发送').waitFor()
+  await page.route(draftUrl,route=>route.fulfill({json:{text:'/clear'}}),{times:1})
+  await button(dialog,'整理并发送').click()
+  await editor.waitFor()
+  assert.equal(await editor.inputValue(),'/clear')
+  assert.equal(await button(dialog,'发送消息').isDisabled(),true)
+  assert.equal(posts,4)
+  await requirements.fill('DRAFT_GOAL_REVISED')
+  await interceptDelivery()
+  const direct=jsonObject((await submit('整理并发送')).request().postDataJSON())
+  assert.equal(direct.text,'Draft for review.')
+  assert.equal(direct.sourceText,plan)
+  assert.equal(direct.targetSessionId,b.id)
+  assert.equal(await editor.inputValue(),direct.text)
+  await interceptDelivery()
+  const retry=jsonObject((await submit('重试发送')).request().postDataJSON())
+  assert.deepEqual(retry,direct)
+  assert.equal(codexInputs.filter(input=>input.includes('DRAFT_GOAL_REVISED')).length,1)
   await scope.selectOption('turn')
   const fullText=commentary+'\n\n'+plan
   assert.equal(await dialog.locator('pre').textContent(),fullText)
+  const probeUrl='**/api/direct-chat/handoff/message/options'
+  const probes: unknown[]=[]
+  await page.route(probeUrl,async route=>{
+    const body=jsonObject(route.request().postDataJSON())
+    probes.push(body.cwd)
+    if (probes.length===1) await route.fulfill({status:409,json:{error:'Fixture option probe failed'}})
+    else if (body.cwd===cwdA) await route.fulfill({json:{options:[{
+      type:'select',category:'model',options:[{value:'planner-model',name:'Planner model'}],
+    }]}})
+    else await route.continue()
+  })
+  await button(dialog,'上一步').click()
   await dialog.getByRole('tab',{name:'新会话',exact:true}).click()
   assert.equal(await dialog.getByRole('combobox',{name:'选择引擎',exact:true}).count(),1,await dialog.ariaSnapshot())
   await dialog.getByLabel('选择引擎',{exact:true}).selectOption('claude')
   await dialog.getByLabel('连接源',{exact:true}).selectOption('api')
-  await dialog.getByLabel('工作区',{exact:true}).selectOption(cwdB)
-  await button(dialog,'模型与权限').click()
-  const modelSelect=dialog.getByRole('combobox',{name:'模型',exact:true})
-  const selectedModel=jsonString(await modelSelect.locator('option:not([value=""])').first().getAttribute('value'))
-  await modelSelect.selectOption(selectedModel)
-  await dialog.getByRole('combobox',{name:'权限',exact:true}).selectOption('manual')
+  const workspaceSelect=dialog.getByLabel('工作区',{exact:true})
+  await workspaceSelect.selectOption(cwdB)
+  const workspacePath=dialog.locator('.dchat-manual-path')
+  assert.equal(await workspacePath.textContent(),cwdB)
+  assert.ok(!(await workspaceSelect.locator('option:checked').innerText()).includes(cwdB))
+  assert.ok(await workspacePath.evaluate(el=>{
+    const select=el.previousElementSibling?.querySelector('select')
+    return select && el.getBoundingClientRect().top>=select.getBoundingClientRect().bottom
+  }))
+  assert.equal(await button(dialog,'模型与权限').count(),0)
+  const model=button(dialog,'模型'),permission=button(dialog,'权限')
+  assert.equal(await model.innerText(),'CLI 默认值')
+  assert.equal(await permission.innerText(),'CLI 默认值')
+  // Observe the default request without creating another fixture session.
+  await page.route('**/api/direct-chat/handoff/message',route=>route.fulfill({
+    status:409,json:{error:'Fixture intercepted default send'},
+  }),{times:1})
+  await button(dialog,'下一步').click()
+  const defaultResponse=await submit('发送消息')
+  assert.equal(defaultResponse.status(),409)
+  const defaultSession=jsonObject(jsonObject(defaultResponse.request().postDataJSON()).newSession)
+  assert.equal(Object.hasOwn(defaultSession,'model') || Object.hasOwn(defaultSession,'permission'),false)
+  await dialog.getByRole('alert').filter({hasText:'Fixture intercepted default send'}).waitFor()
+  assert.deepEqual(probes,[])
+  await button(dialog,'上一步').click()
+  const menu=page.getByRole('menu')
+  await model.press('Enter')
+  await dialog.getByRole('alert').filter({hasText:'Fixture option probe failed'}).waitFor()
+  assert.equal(await button(dialog,'下一步').isEnabled(),true)
+  const probeResponse=page.waitForResponse(response=>response.url().endsWith('/handoff/message/options') && response.ok())
+  await menu.getByRole('menuitem',{name:'重试加载模型与权限'}).click()
+  const {configGroups}=await import('../../../ui/composer-state.mts')
+  const options=jsonRows(jsonObject(await (await probeResponse).json()).options)
+  const modelChoice=configGroups(options.find(option=>(option.category ?? option.id)==='model'))
+    .flatMap(group=>group.choices).find(choice=>choice.value!=='')
+  assert.ok(modelChoice)
+  const selectedModel=modelChoice.value
+  const permissionChoice=configGroups(options.find(option=>(option.category ?? option.id)==='mode'))
+    .flatMap(group=>group.choices).find(choice=>choice.value==='manual')
+  assert.ok(permissionChoice)
+  const modelItem=menu.getByRole('menuitem',{name:modelChoice.name,exact:true})
+  const permissionItem=menu.getByRole('menuitem',{name:permissionChoice.name,exact:true})
+  await modelItem.first().click()
+  await permission.click()
+  await permissionItem.click()
+  assert.deepEqual(probes,[cwdB,cwdB])
+
+  await workspaceSelect.selectOption(cwdA)
+  assert.equal(await model.innerText(),'CLI 默认值')
+  assert.equal(await permission.innerText(),'CLI 默认值')
+  assert.equal(await button(dialog,'下一步').isDisabled(),true)
+  await model.click()
+  await menu.getByRole('menuitem',{name:'Planner model'}).waitFor()
+  assert.equal(await modelItem.count(),0)
+  await page.keyboard.press('Escape')
+  await menu.waitFor({state:'hidden'})
+  await workspaceSelect.selectOption(cwdB)
+  assert.equal(await button(dialog,'下一步').isDisabled(),true)
+  await model.click()
+  await modelItem.first().click()
+  await permission.click()
+  await permissionItem.click()
+  assert.deepEqual(probes,[cwdB,cwdB,cwdA])
+  await page.unroute(probeUrl)
   await inspect('new-session-mobile')
+  const modelRect=await model.boundingBox(),permissionRect=await permission.boundingBox()
+  assert.ok(modelRect && permissionRect && modelRect.x+modelRect.width < permissionRect.x)
+  await button(dialog,'下一步').click()
   const freshResponse=await submit('发送消息')
   assert.equal(freshResponse.status(),202)
   const posted=jsonObject(freshResponse.request().postDataJSON())
@@ -493,6 +660,111 @@ async function run({context,address,home,requests}: Options,{codexInputs,held,re
   assert.ok(fullRequests.length)
   for (const r of fullRequests) expectPrivate(JSON.stringify(r.messages),privateA,privateB,draftText)
   assert.equal(created.handoffContext,undefined)
+  await dialog.getByText('关闭',{exact:true}).click()
+  await dialog.waitFor({state:'hidden'})
+  await sendAction(original).click()
+  await search.fill('release review')
+  await destination(b.id).check()
+  await button(dialog,'下一步').click()
+  await scope.selectOption('custom')
+  await editor.fill('/clear')
+  assert.equal(await button(dialog,'发送消息').isDisabled(),true)
+  await editor.fill('Final reviewed message')
+  const edited=await accepted(await submit('发送消息'),b)
+  const reviewed=await waitIdle(b.id,3)
+  assert.equal(jsonRows(reviewed.manualHandoffs).length,2)
+  marked(reviewed,'Final reviewed message',edited,source)
+  assert.deepEqual(userTexts(reviewed),[privateB,plan,'Final reviewed message'])
+  await dialog.getByText('关闭',{exact:true}).click()
+  await dialog.waitFor({state:'hidden'})
+  const recipient=page.getByRole('option').filter({hasText:`Claude Code · ${executorGroup.name} ·`})
+  await draft.fill('转发给 @')
+  await recipient.waitFor({timeout:5000})
+  assert.match(await recipient.innerText(),/\/executor · (刚刚|\d+(?:分钟|小时|天))/)
+  const folder = page.getByRole('option').filter({hasText:'briefs'})
+  await folder.hover()
+  assert.equal(await page.getByRole('option').first().evaluate(node=>node.textContent?.includes('briefs')),true)
+  await draft.press('Tab')
+  await page.getByRole('option').filter({hasText:'plan.md'}).waitFor({timeout:5000})
+  assert.equal(await recipient.count(),0)
+  await draft.fill('转发给 @')
+  await recipient.waitFor({timeout:5000})
+  await draft.press('Escape')
+  assert.equal(await draft.inputValue(),'转发给 @')
+  await draft.fill('转发给 后续文字')
+  await draft.focus()
+  await draft.evaluate(node => (node as HTMLTextAreaElement).setSelectionRange(3,3))
+  await page.keyboard.insertText('@会话')
+  assert.equal(await draft.inputValue(),'转发给@会话 后续文字')
+  await recipient.hover()
+  assert.equal(await recipient.getAttribute('aria-selected'),'true')
+  assert.equal(await recipient.evaluate(node=>getComputedStyle(node,'::after').content),'"Tab"')
+  for (const width of [1280,390]) {
+    await page.setViewportSize({width,height:800})
+    if (width===390) assert.equal(await recipient.evaluate(node=>{
+      const [_,title,details]=node.children
+      return details.getBoundingClientRect().top>=title.getBoundingClientRect().bottom && details.scrollWidth<=details.clientWidth
+    }), true, 'Narrow session details must fit below the title')
+    if (process.env.HANDOFF_SCREENSHOT_DIR) await page.screenshot({animations:'disabled',path:join(process.env.HANDOFF_SCREENSHOT_DIR,`recipient-${width}.png`)})
+  }
+  await recipient.hover()
+  await draft.press('Tab')
+  assert.equal(await page.getByRole('dialog').count(),0)
+  const addressed=await draft.inputValue()
+  assert.ok(addressed.startsWith('转发给@会话「') && addressed.endsWith(`」[${b.id}] 后续文字`))
+  assert.equal(await page.locator('[data-chat-send="request"]').count(),0)
+  await draft.fill(draftText)
+  await api(`/sessions/${a.id}/prompt`,{text:requestSend})
+  const approval=page.locator('[data-chat-send="request"]')
+  const deadline=Date.now()+15000
+  while (!await approval.isVisible()) {
+    const current=await api(`/sessions/${a.id}`)
+    const question=jsonRows(current.elicitations)[0]
+    if (question) {
+      assert.match(JSON.stringify(question),/dsh_direct_chat|send_to_session/i)
+      await api(`/sessions/${a.id}/elicit`,{id:question.id,action:'accept',content:{}})
+    }
+    const permission=jsonRows(current.permissions)[0]
+    if (permission) {
+      const id=jsonString(jsonObject(permission.toolCall).toolCallId)
+      const allow=jsonRows(permission.options).find(o=>o.kind==='allow_once')
+      assert.ok(allow)
+      await api(`/sessions/${a.id}/approve`,{id,option:allow.optionId})
+    }
+    if (!current.busy || Date.now()>=deadline) {
+      const inputs=codexInputs.filter(input=>input.includes(requestSend))
+      const last=JSON.parse(inputs.at(-1) ?? '{}')
+      assert.fail('Expected Codex to call the session send tool: '+JSON.stringify({busy:current.busy,error:current.error,
+        pending:Boolean(current.chatSend),turns:inputs.length,toolListed:inputs[0]?.includes('send_to_session'),
+        output:jsonRows(last.input ?? []).filter(i=>i.type==='function_call_output').slice(-1),
+        tools:jsonRows(current.messages).at(-1)?.tools}).slice(0,600))
+    }
+    await new Promise(resolve=>setTimeout(resolve,100))
+  }
+  const submitChat=approval.locator('[data-chat-send-action="send"]')
+  assert.equal(await submitChat.isDisabled(),true)
+  await approval.locator(`[data-chat-send-target][value="${b.id}"]`).check()
+  const chatDraft=approval.locator('[data-chat-send-draft]')
+  assert.equal(await chatDraft.inputValue(),'Draft plan for Claude.')
+  await chatDraft.fill('Confirmed plan for Claude.')
+  const remember=approval.locator('[data-chat-send-remember]')
+  assert.equal(await remember.isChecked(),false)
+  await remember.check()
+  if (process.env.HANDOFF_SCREENSHOT_DIR) {
+    for (const width of [390,1280]) {
+      await page.setViewportSize({width,height:800})
+      await page.screenshot({animations:'disabled',path:join(process.env.HANDOFF_SCREENSHOT_DIR,`chat-send-${width}.png`)})
+    }
+  }
+  await submitChat.click()
+  await approval.waitFor({state:'hidden'})
+  const received=await waitIdle(b.id,4)
+  assert.deepEqual(userTexts(received),[privateB,plan,'Final reviewed message','Confirmed plan for Claude.'])
+  await waitIdle(a.id,4)
+  assert.ok(codexInputs.at(-1)?.includes('Delivery receipt:'))
+  const grant=page.locator('[data-chat-send="grant"]')
+  await grant.locator('[data-chat-send-action="revoke"]').click()
+  await grant.waitFor({state:'hidden'})
   await page.close()
   const sidebarPage=await openPlannerPage()
   try {

@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { savedSession } from '../session-db-fixture.mts'
 import { createRequire } from 'node:module'
 import { networkInterfaces, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -23,11 +23,15 @@ import { checkNativeSessionGroup } from './fixtures/native-session-group-browser
 import { isObject, isPlaywrightModule, jsonObject, jsonRows, jsonString, listeningPort } from './fixtures/browser-types.mts'
 
 const nativeHandoff=process.argv.includes('--native-message-handoff')
+const loginTerminal=process.argv.includes('--login-terminal')
 const terminalResume=process.argv.includes('--terminal-resume')
 const terminalLoad=process.argv.includes('--terminal-load')
 const sidebarTerminal=terminalLoad || process.argv.includes('--sidebar-terminal')
+const agentMenu=process.argv.includes('--agent-menu')
+const modelRefresh=process.argv.includes('--model-refresh')
+const theme=agentMenu ? process.env.AGENT_THEME_DIR : undefined
 const eva=(nativeHandoff || process.argv.includes('--turn-footer')) ? process.env.EVA_THEME_DIR : undefined
-if (nativeHandoff || terminalResume || sidebarTerminal || eva) assert.ok(Object.values(networkInterfaces()).flat().every(address=>address?.internal),
+if (nativeHandoff || loginTerminal || terminalResume || sidebarTerminal || eva || agentMenu || modelRefresh) assert.ok(Object.values(networkInterfaces()).flat().every(address=>address?.internal),
   'This smoke requires a loopback-only network namespace (unshare -Urn, then ip link set lo up).')
 const nativeFixture=nativeHandoff ? await import('./fixtures/native-message-handoff-browser.ts') : undefined
 const playwright: unknown=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -43,6 +47,68 @@ async function openSettings(page: Page,address: string) {
   await page.getByText('CLI 直连',{exact:true}).first().click();await page.getByRole('tab',{name:'会话配置'}).click()
 }
 
+async function checkLoginTerminal(page: Page,address: string) {
+  const crashes: string[]=[]
+  page.on('pageerror',error=>crashes.push(error.name))
+  const actions:string[]=[]
+  page.on('request',req=>{
+    const path=new URL(req.url()).pathname
+    if (path.includes('/claude/login/') && req.method()==='POST') actions.push(path.split('/').at(-1)!)
+  })
+  const terminal=page.locator('.dchat-login-terminal')
+  const screen=terminal.locator('.xterm-rows')
+  const engine=page.locator('.dchat-engine-row').filter({hasText:'Claude Code'})
+  const open = async () => {
+    await openSettings(page,address)
+    await page.getByRole('tab',{name:'引擎与账号'}).click()
+    await engine.getByRole('button',{name:/连接源（/}).click()
+  }
+  const start=async()=>{
+    const response=page.waitForResponse(r=>r.url().endsWith('/claude/login/start'))
+    await engine.getByRole('button',{name:/添加 OAuth/}).click()
+    const login=jsonObject(await (await response).json())
+    assert.ok(login.terminal && !login.authUrl && !login.needsCode)
+    await screen.getByText('LOGIN_READY',{exact:true}).first().waitFor({timeout:10000})
+    assert.equal(await page.locator('.dchat-login-code-form').count(),0)
+    const id=jsonString(login.loginId)
+    return () => page.request.get(new URL(`/api/direct-chat/engines/claude/login/${id}`,address).href)
+      .then(async r=>jsonObject(await r.json()))
+  }
+  await open()
+  const read=await start()
+  const state=await read()
+  assert.ok(!state.terminalKey && !state.authUrl)
+  const screenshot=async(width:number)=>{
+    await page.setViewportSize({width,height:800})
+    await screen.getByText('LOGIN_READY',{exact:true}).first().waitFor()
+    if (process.env.LOGIN_SCREENSHOT_DIR) await page.screenshot({animations:'disabled',path:join(process.env.LOGIN_SCREENSHOT_DIR,`login-${width}.png`)})
+  }
+  await screenshot(1280)
+  await screenshot(390)
+  const cancelled=page.waitForResponse(r=>r.url().endsWith('/cancel') && r.request().method()==='POST')
+  await button(terminal,'关闭').click()
+  await terminal.waitFor({state:'detached',timeout:5000})
+  assert.ok((await cancelled).ok())
+  assert.equal((await read()).status,'cancelled')
+  await page.setViewportSize({width:1280,height:800})
+  const abandoned=await start()
+  await page.goto('about:blank')
+  for (let i=0;i<100 && (await abandoned()).status!=='cancelled';i++) await page.waitForTimeout(50)
+  assert.equal((await abandoned()).status,'cancelled')
+  await open()
+  const success=await start()
+  await terminal.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.type('fixture')
+  await page.keyboard.press('Enter')
+  await terminal.waitFor({state:'detached',timeout:10000})
+  assert.equal((await success()).status,'done')
+  await engine.getByText('signed-in@example.test',{exact:true}).first().waitFor()
+  assert.equal(actions.filter(value=>value==='terminal').length,3)
+  assert.ok(!actions.includes('code'))
+  assert.deepEqual(crashes,[])
+  console.log('Claude sign-in PTY: cancel, page close, fresh isolated login and profile refresh passed.')
+}
+
 async function checkDshOrigin(page: Page,address: string) {
   const profile = {id:'dsh:fixture',name:'Fixture source',kind:'dsh',routePolicy:'direct',routeBlocked:true,baseUrl:'https://old.example/v1'}
   await page.route('**/api/direct-chat/engines', route=>route.fulfill({json:{engines:[{
@@ -55,6 +121,10 @@ async function checkDshOrigin(page: Page,address: string) {
   await page.getByRole('tab',{name:'引擎与账号'}).click()
   await page.getByRole('button',{name:/连接源（1）/}).click()
   const row = page.locator('.dchat-profile-row').filter({hasText:'Fixture source'})
+  const group = page.locator('details.dchat-profile-group').filter({has:row})
+  await group.waitFor()
+  assert.equal(await row.isVisible(),false)
+  await group.locator('summary').press('Enter')
   await row.getByText('模型路由受阻',{exact:true}).waitFor()
   assert.ok(!(await row.innerText()).includes(profile.baseUrl))
   await row.locator('.dchat-engine-icon-btn').click()
@@ -159,12 +229,58 @@ try {
     await symlink(eva,join(profile,'node_modules','dsh-plugin-eva-theme'),'dir')
     plugins['dsh-plugin-eva-theme']=`link:${eva}`
   }
+  if (theme) {
+    const name=basename(theme)
+    assert.ok(['dsh-plugin-eva-theme','dsh-theme-endfield','dsh-theme-cyberpunk2077','dsh-claude-style'].includes(name))
+    await symlink(theme,join(profile,'node_modules',name),'dir')
+    plugins[name]=`link:${theme}`
+  }
   await writeFile(join(profile,'package.json'),JSON.stringify({name:'dsh-profile-web',private:true,dependencies:plugins,dsh:{profile:{bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app',...Object.keys(plugins)]}}}))
   await writeFile(join(profile,'cordis.yml'),'[]\n')
   await mkdir(join(home,'.claude','skills','ui-check'),{recursive:true})
   await writeFile(join(home,'.claude','settings.json'),'{}')
   await writeFile(join(home,'.claude','skills','ui-check','SKILL.md'),'---\nname: ui-check\ndescription: Fixture\n---\nFixture.\n')
   await mkdir(join(dsh,'direct-chat'))
+  if (modelRefresh) {
+    await writeFile(join(home,'codex'),`#!/usr/bin/env node
+if (!process.argv.includes('app-server')) process.exit(0)
+let reads = 0
+require('node:readline').createInterface({input:process.stdin}).on('line', line=>{
+  const {method,id,params}=JSON.parse(line)
+  if (id == null) return
+  const send=result=>console.log(JSON.stringify({id,result}))
+  if (method==='thread/start') return send({thread:{id:require('node:crypto').randomUUID()},model:'astra-old',modelProvider:'fixture',reasoningEffort:'low'})
+  if (method==='model/list') {
+    if (params.modelProvider!=='fixture') process.exit(2)
+    const data=[{model:'astra-old',displayName:'Astra 6.2'},{model:'other',displayName:'Other'}]
+    if (++reads===1) return send({data})
+    if (reads===3) return send({data:[]})
+    return setTimeout(()=>send({data:[...data,{model:'astra-new',displayName:'Astra 6.3'}]}),250)
+  }
+  if (method.startsWith('turn/') || method==='thread/resume') process.exit(3)
+  send({data:[]})
+})`,{mode:0o700})
+    process.env.PATH=home+':'+process.env.PATH
+  }
+  if (loginTerminal) {
+    await writeFile(join(home,'claude'),`#!/bin/sh
+case "$1 $2" in
+  '--version ') echo 1.0.0 ;;
+  'auth login')
+    [ -t 0 ] && [ -t 1 ] && [ -d "$CLAUDE_CONFIG_DIR" ] || exit 2
+    stty -echo
+    echo 'Claude Code'
+    echo 'https://example.test/fixture-login'
+    echo 'LOGIN_READY'
+    IFS= read -r response
+    [ "$response" = fixture ] && touch "$CLAUDE_CONFIG_DIR/fixture-success" ;;
+  'auth status')
+    if [ -f "$CLAUDE_CONFIG_DIR/fixture-success" ]; then echo '{"loggedIn":true,"email":"signed-in@example.test"}'
+    else echo '{"loggedIn":false}'; fi ;;
+  *) exit 2 ;;
+esac\n`,{mode:0o700})
+    process.env.PATH=home+':'+process.env.PATH
+  }
   const providerPort=listeningPort(provider)
   await writeFile(join(dsh,'direct-chat','profiles.json'),JSON.stringify({claude:{defaultProfileId:'api',list:[{id:'api',name:'Fixture API',kind:'env',env:{ANTHROPIC_API_KEY:'fixture-browser',ANTHROPIC_BASE_URL:`http://127.0.0.1:${providerPort}`}}]}}))
   const cliEnv={HOME:home,PATH:process.env.PATH,ANTHROPIC_BASE_URL:`http://127.0.0.1:${providerPort}`,
@@ -182,9 +298,15 @@ try {
   let address=await startHost()
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,...((nativeHandoff || terminalResume) && {env:{HOME:home,PATH:process.env.PATH}})})
   const context=await browser.newContext({locale:'zh-CN',serviceWorkers:'block'})
-  if (eva) await context.addInitScript(()=>sessionStorage.setItem('dsh-eva-magi-theme:booted','1'))
+  if (eva || agentMenu) await context.addInitScript(()=>{
+    sessionStorage.setItem('dsh-eva-magi-theme:booted','1')
+    sessionStorage.setItem('cp2077-boot-seen','1')
+  })
   await context.route('**/*',route=>new URL(route.request().url()).origin===new URL(address).origin ? route.fallback() : route.abort())
-  if (transcripts) await checkLongTranscript(context,address,transcripts)
+  if (loginTerminal) await checkLoginTerminal(await context.newPage(),address)
+  else if (modelRefresh) await checkModelRefresh(context,address)
+  else if (agentMenu) await checkTurnFooter({context,address,home,agentTheme:theme ? basename(theme) : 'default'})
+  else if (transcripts) await checkLongTranscript(context,address,transcripts)
   else if (workers) await checkSubagentViews(context,address,workers)
   else if (terminalResume || sidebarTerminal) {
     const page=await context.newPage()
@@ -202,8 +324,58 @@ try {
       page.on('console',message=>{
         if (/Maximum update depth|#185\b|getSnapshot should be cached/.test(message.text())) errors.push('unstable snapshot')
       })
-      await page.locator('button.dchat-files-icon').click()
+      const toggle=page.locator('button.dchat-files-icon')
       const panel=page.locator('#dchat-workspace-diff:visible')
+      const files=panel.getByText('浏览当前工作区目录与文件',{exact:true})
+      const closeTab=panel.locator('[data-dockkit-tab-close]')
+      const slide=async (button:Locator,open:boolean,step:string,expected=['column','dock'])=>{
+        await page.evaluate(async ()=>{
+          const motions=document.getAnimations().filter(a=>a instanceof CSSTransition &&
+            (a.transitionProperty==='transform' || a.transitionProperty==='grid-template-columns'))
+          await Promise.allSettled(motions.map(a=>a.finished))
+        })
+        const motion=await page.evaluateHandle(()=>{
+          const events:string[]=[]
+          const previous=document.querySelector('#dchat-workspace-diff [data-dockkit-host="dock"]')
+          const listen=(event:TransitionEvent)=>{
+            const el=event.target as Element
+            if (el.matches('#dchat-workspace-diff [data-dockkit-host="dock"]') && event.propertyName==='transform') {
+              events.push(el.closest('[data-sidebar-right-open]') || el===previous ? 'dock' : 'remounted')
+            }
+            if (el.matches('.dchat-shell') && event.propertyName==='grid-template-columns') events.push('column')
+          }
+          document.addEventListener('transitionrun',listen)
+          return {events,stop:()=>document.removeEventListener('transitionrun',listen)}
+        })
+        await button.click({timeout:5000})
+        await page.waitForFunction(open=>document.querySelector('#dchat-workspace-diff')?.hasAttribute('data-sidebar-right-open')===open,open,{timeout:10000})
+        const events=await motion.evaluate(async m=>{
+          await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
+          m.stop()
+          return m.events
+        })
+        await motion.dispose()
+        assert.deepEqual(events.sort(),expected,step)
+      }
+      await slide(toggle,true,'first open')
+      await files.click({timeout:5000})
+      await slide(toggle,false,'collapse')
+      await slide(toggle,true,'expand')
+      await panel.locator('[data-dockkit-add-tab]').click()
+      await files.waitFor({timeout:3000})
+      await slide(closeTab.last(),true,'closing one of two tabs keeps the sidebar open',[])
+      await files.waitFor({state:'hidden',timeout:3000})
+      await slide(closeTab,false,'close last file tab')
+      await slide(toggle,true,'reopen after last tab')
+      await files.click({timeout:5000})
+      await closeTab.click()
+      await toggle.evaluate(button=>(button as HTMLElement).click())
+      await files.waitFor({timeout:3000})
+      await page.emulateMedia({reducedMotion:'reduce'})
+      await files.click()
+      await slide(closeTab,false,'reduced motion close',[])
+      await slide(toggle,true,'reduced motion reopen',[])
+      await page.emulateMedia({reducedMotion:'no-preference'})
       await panel.getByText('新建终端',{exact:true}).click()
       const terminal=panel.locator('[data-sidebar-terminal]')
       const input=terminal.locator('.xterm-helper-textarea')
@@ -234,7 +406,6 @@ try {
         assert.deepEqual(errors,[])
         assert.deepEqual((await list()).map(row=>row.id),[termId])
       }
-      const closeTab=panel.locator('[data-dockkit-tab-close]')
       const closing=panel.getByText('正在关闭终端…',{exact:true})
       let fail=true
       const attempted=Promise.withResolvers<void>()
@@ -257,13 +428,19 @@ try {
       const result=page.waitForResponse(response=>response.url()===url && response.request().method()==='POST' &&
         jsonObject(response.request().postDataJSON()).action==='close',{timeout:10000})
       const start=performance.now()
-      await closeTab.click({timeout:5000})
-      const closed=await result
-      const closeMs=Math.round(performance.now()-start)
-      assert.equal(closed.status(),200)
+      const [closed]=await Promise.all([result.then(response=>({status:response.status(),ms:Math.round(performance.now()-start)})),
+        slide(closeTab,false,'close last terminal tab')])
+      assert.equal(closed.status,200)
       await terminal.waitFor({state:'detached',timeout:5000})
       assert.deepEqual(await list(),[])
-      console.log(`Workspace terminal echoed output, closed in ${closeMs} ms and left the terminal list.`)
+      await page.setViewportSize({width:390,height:800})
+      await panel.locator('[data-dockkit-empty]').waitFor({state:'attached',timeout:3000})
+      await slide(toggle,true,'mobile open',['dock'])
+      await files.click({timeout:3000})
+      await slide(closeTab,false,'mobile close',['dock'])
+      await slide(toggle,true,'mobile reopen',['dock'])
+      assert.deepEqual(errors,[])
+      console.log(`Rightbar slides passed. Workspace terminal echoed output, closed in ${closed.ms} ms and left the terminal list.`)
     } else {
       const input=page.locator('textarea[data-composer-input]')
       const send=async(text: string,count: number)=>{
@@ -304,6 +481,46 @@ try {
 } finally {
   clearTimeout(host.timer);await browser?.close();await nativeProvider?.close();if(host.child?.pid){host.child.kill();await host.exit}provider.closeAllConnections();provider.close()
   await rm(home,{recursive:true,force:true,maxRetries:5,retryDelay:150})
+}
+
+async function checkModelRefresh(context: BrowserContext, address: string) {
+  const page=await context.newPage()
+  page.setDefaultTimeout(8000)
+  await page.goto(address)
+  const created=await context.request.post(new URL('/api/direct-chat/sessions',address).href,{data:{engine:'codex',cwd:home}})
+  assert.equal(created.status(),201)
+  const id=jsonString(jsonObject(await created.json()).id)
+  await page.addInitScript(id=>{localStorage.setItem('dsh-direct-chat.active-session',id);localStorage.setItem('dsh-direct-chat.active-panel','1')},id)
+  const intro=page.getByRole('dialog').getByRole('button',{name:'继续',exact:true})
+  await page.addLocatorHandler(intro,()=>intro.click())
+  const flags: unknown[]=[]
+  page.on('request',req=>{ if(req.url().endsWith('/refresh-models'))flags.push(jsonObject(req.postDataJSON()).force) })
+  await page.goto(new URL(address).origin)
+  const menu=page.locator('.dchat-model-menu')
+  const search=menu.getByRole('searchbox')
+  const refresh=button(menu,'刷新模型列表')
+  const choice=menu.getByRole('menuitemradio',{name:'Astra 6.3'})
+  await page.locator('.dchat-model-trigger').click()
+  assert.deepEqual(flags,[])
+  await menu.locator('[data-pane=model]').click()
+  await search.fill('Astra')
+  assert.equal(await choice.count(),0)
+  await refresh.click()
+  await menu.locator('[aria-busy=true]').waitFor()
+  await choice.waitFor()
+  assert.equal(await search.inputValue(),'Astra')
+  assert.deepEqual(flags,[false,true])
+  for(const width of [1280,390]) {
+    await page.setViewportSize({width,height:800})
+    const box=await refresh.boundingBox(), clear=await button(menu,'清除搜索').boundingBox()
+    assert.ok(box && clear && box.x>=clear.x+clear.width && box.x+box.width<=width)
+    if(process.env.DC_SCREENSHOTS) await page.screenshot({path:join(process.env.DC_SCREENSHOTS,`models-${width}.png`)})
+  }
+  await refresh.click()
+  await menu.getByText('刷新失败，仍显示上次的模型列表。').waitFor()
+  await choice.click()
+  await page.locator('.dchat-model-trigger').getByText('Astra 6.3').waitFor()
+  console.log('Codex model menu: cached open, manual reload, search, failed reload and selection passed at desktop and mobile widths.')
 }
 
 function postedConfigId(request: Request): unknown {
@@ -427,7 +644,13 @@ async function checkConfigurations(context: BrowserContext,address: string) {
   },seed)
   await chat.goto(new URL(address).origin)
   await checkMentionNavigation(chat)
+  const rail=chat.locator('.dchat-input-region .dchat-attachment')
+  await chat.locator('.dchat-input-region input[type=file]').setInputFiles({name:'before-first-turn.txt',mimeType:'text/plain',buffer:Buffer.from('fixture')})
+  await rail.waitFor({timeout:5000})
   await chat.getByRole('button',{name:/切换或交接 Agent: Codex/i}).click();await chat.getByText('Claude Code',{exact:true}).last().click()
+  await chat.getByRole('button',{name:/切换或交接 Agent: Claude Code/i}).waitFor({timeout:5000})
+  assert.equal(await rail.locator('span[title]').textContent({timeout:5000}),'before-first-turn.txt')
+  await rail.locator('button').click()
   await chat.setViewportSize({width:390,height:800})
   const picker=chat.locator('select[aria-label="会话配置"]');await picker.waitFor({state:'attached'})
   const more=button(chat,'会话选项和账号')

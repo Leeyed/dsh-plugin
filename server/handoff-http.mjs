@@ -5,11 +5,15 @@ import { homedir } from "node:os";
 import { normalizeCwdKey } from "../shared/workspace-path.mjs";
 import { buildHandoffPackage, engineDisplayName, formatTranscriptMarkdown } from "./handoff.mjs";
 import { extractDirectMessages, groupIntoTurns, mergeInheritedTurns } from "./handoff-messages.mjs";
-import { cliSummarizer, generateSourceModelSummary } from "./handoff-summary.mjs";
+import { cliSummarizer, draftSessionMessage, generateSourceModelSummary } from "./handoff-summary.mjs";
+import { checkDirectMessage, readMessageSource } from "./message-delivery.mjs";
+import { draftContext } from "./message-draft.mjs";
+import { isChild } from "./session-identity.mjs";
 import { collectWorkspaceSnapshot } from "./handoff-workspace.mjs";
 import { body, json, reject, textField } from "./http.mjs";
 import { sessionConfigId } from "./session-config.mjs";
 const asText = (value) => typeof value === "string" ? value : void 0;
+const sourceModel = (record) => record.options?.find((opt) => opt.id === "model" || opt.category === "model")?.currentValue;
 function field(value, key) {
   if (value && typeof value === "object" && key in value) return Reflect.get(value, key);
 }
@@ -88,6 +92,10 @@ function createHandoffHttp(deps) {
     const currentTurns = groupIntoTurns(extractDirectMessages(session.record.messages.map(handoffMessage)));
     const turns = mergeInheritedTurns(prior?.turns, currentTurns);
     if (!turns.length) throw reject(400, "This session has no messages to hand off");
+    return { turns, ...await directSourceModel(session) };
+  }
+  async function directSourceModel(session) {
+    const sourceEngine = session.record.engine;
     const definition = deps.engines.get(sourceEngine);
     const dshProfile = deps.isDshProfile(sourceEngine, session.record.profileId);
     let dshBinding;
@@ -109,11 +117,10 @@ function createHandoffHttp(deps) {
       } catch {
         cliLaunch = void 0;
       }
-      cliModel = session.record.options?.find((opt) => opt.id === "model" || opt.category === "model")?.currentValue;
+      cliModel = sourceModel(session.record);
     }
     return {
       source: { engine: sourceEngine, sessionId: session.record.id, title: deps.displayTitle(session.record), cwd: session.record.cwd },
-      turns,
       dshBinding,
       cliLaunch,
       cliModel,
@@ -136,6 +143,50 @@ function createHandoffHttp(deps) {
       await run(AbortSignal.any([deps.signal, closed.signal]));
     } finally {
       res.off("close", onClose);
+    }
+  }
+  async function draft(req, res) {
+    const data = await body(req);
+    const { source, role, text } = readMessageSource(data);
+    const { instructions } = data;
+    if (data.scope !== void 0 || typeof instructions !== "string" || instructions.length > 2e3) throw reject(400, "Invalid drafting request");
+    const key = `${source.kind}:${source.id}`;
+    if (deps.pendingDrafts.has(key) || deps.pendingDrafts.size >= 3) throw reject(409, "Message drafting is already in progress");
+    const unavailable = () => reject(409, "Drafting is unavailable for the current source model or configuration");
+    deps.pendingDrafts.add(key);
+    try {
+      await withSignal(res, async (signal) => {
+        const generate = async (model2, context2, check2) => {
+          check2();
+          const result = await draftSessionMessage({ ...model2, llm: deps.llm(), signal }, instructions, context2).catch(() => {
+            signal.throwIfAborted();
+            throw reject(502, "The source model could not prepare the message");
+          });
+          check2();
+          if (!res.destroyed) json(res, 200, { text: result });
+        };
+        if (source.kind === "native") {
+          const native = await deps.readNativeDraft(source.id, source.locator, role, text, signal);
+          if (!native.draft || !deps.llm()?.stream) throw unavailable();
+          return generate({ source: { engine: "native", sessionId: source.id, modelSpec: native.draft.modelSpec } }, native.draft.context, native.check);
+        }
+        const session = await deps.lookup(source.id, false);
+        if (!session || isChild(session.record) || !deps.engines.has(session.record.engine)) throw unavailable();
+        const { record } = session;
+        const { profileId, configId, dshModel, modelProvider } = record;
+        const selectedModel = sourceModel(record);
+        const check = () => {
+          deps.requireWritable(session);
+          if (session.record !== record || profileId !== record.profileId || configId !== record.configId || modelProvider !== record.modelProvider || dshModel !== record.dshModel || selectedModel !== sourceModel(record)) throw unavailable();
+          checkDirectMessage(record, source, role, text, deps.activeSession(session));
+        };
+        check();
+        const model = await directSourceModel(session);
+        if (!model.canSummarize || model.dshBinding && (!model.dshBinding.provider || !model.dshBinding.model)) throw unavailable();
+        return generate(model, draftContext(source.index, (i) => record.messages[i]), check);
+      });
+    } finally {
+      deps.pendingDrafts.delete(key);
     }
   }
   async function preview(req, res) {
@@ -321,6 +372,7 @@ function createHandoffHttp(deps) {
       if (path.startsWith(handoffPath + "context/")) return context(res, path);
     }
     if (req.method === "POST") {
+      if (path === handoffPath + "message/draft") return draft(req, res);
       if (path === handoffPath + "native/attach") return attach(req, res);
       if (path === handoffPath + "native/clear") return clear(req, res);
       if (path === handoffPath + "preview") return preview(req, res);
