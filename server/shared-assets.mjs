@@ -415,13 +415,24 @@ function parseComposedInstruction(raw) {
 function composeInstructionFile(sharedContent, specificContent) {
   const shared = String(sharedContent || "").replace(/\r\n/g, "\n").trimEnd();
   const specific = String(specificContent || "").replace(/\r\n/g, "\n").trim();
-  if (!specific) return null;
-  return `${SHARED_INSTRUCTION_START}
+  const block = `${SHARED_INSTRUCTION_START}
 ${shared}
 ${SHARED_INSTRUCTION_END}
-
-${specific}
 `;
+  return specific ? `${block}
+${specific}
+` : block;
+}
+function linkInstruction(canonical, target) {
+  try {
+    symlinkSync(canonical, target);
+    return "linked";
+  } catch (error) {
+    if (!isWindowsPermissionError(error)) throw error;
+    const content = composeInstructionFile(readFileSync(canonical, "utf8"), "");
+    writeFileSync(target, content, { flag: "wx", mode: 420 });
+    return "composed";
+  }
 }
 function scanGlobalInstructions(home, dshHome) {
   const canonical = join(home, ".agents", "AGENTS.md");
@@ -1074,10 +1085,8 @@ function saveSharedInstruction({
     const parsed = parseComposedInstruction(raw);
     if (!parsed.includeShared) continue;
     const next = composeInstructionFile(normalized, parsed.specificPart);
-    if (next) {
-      writeFileSync(targetPath, next, { mode: 420 });
-      updatedEngines.push(engine);
-    }
+    writeFileSync(targetPath, next, { mode: 420 });
+    updatedEngines.push(engine);
   }
   refreshIsolatedPortableLinks({ home, store, profilesByEngine, engines: ["agy", "codex", "claude"], logger });
   return { ok: true, canonicalPath, updatedEngines };
@@ -1113,16 +1122,12 @@ function saveEngineInstruction({
   if (includeShared && !specific) {
     mkdirSync(join(home, ".agents"), { recursive: true, mode: 448 });
     if (!existsSync(canonicalPath)) writeFileSync(canonicalPath, "# Global Agent Instructions\n\n", { mode: 420 });
-    if (!ls?.isSymbolicLink() || !sameTarget(targetPath, canonicalPath)) {
+    if (ls?.isSymbolicLink() && sameTarget(targetPath, canonicalPath)) {
+      status = "linked";
+    } else {
       if (ls) unlinkSync(targetPath);
-      try {
-        symlinkSync(canonicalPath, targetPath);
-      } catch (error) {
-        if (isWindowsPermissionError(error)) copyFileSync(canonicalPath, targetPath);
-        else throw error;
-      }
+      status = linkInstruction(canonicalPath, targetPath);
     }
-    status = "linked";
   } else if (includeShared && specific) {
     mkdirSync(join(home, ".agents"), { recursive: true, mode: 448 });
     if (!existsSync(canonicalPath)) writeFileSync(canonicalPath, "# Global Agent Instructions\n\n", { mode: 420 });
@@ -1170,17 +1175,7 @@ function linkGlobalInstructions({
       continue;
     }
     mkdirSync(join(targetPath, ".."), { recursive: true, mode: 448 });
-    try {
-      symlinkSync(canonical, targetPath);
-      results[eng] = "created";
-    } catch (error) {
-      if (isWindowsPermissionError(error)) {
-        copyFileSync(canonical, targetPath);
-        results[eng] = "copied_fallback";
-      } else {
-        throw error;
-      }
-    }
+    results[eng] = linkInstruction(canonical, targetPath) === "linked" ? "created" : "composed";
   }
   refreshIsolatedPortableLinks({ home, store, profilesByEngine, engines: [...selected], logger });
   return { ok: true, canonical, results };

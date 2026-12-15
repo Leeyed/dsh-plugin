@@ -4952,7 +4952,7 @@ function GlobalInstructionsManager({ initialData, prefetched, onDataChange, begi
       /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dchat-inst-header", children: [
         /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dchat-detail-title-group", children: [
           /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { className: "dchat-detail-title", children: activeTarget === "shared" ? t("sharedAssets.inst.sharedTitle") : ENGINE_SHORT_LABELS[activeTarget] }),
-          currentItem && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives9.Tag, { tone: currentItem.status === "linked" || currentItem.status === "composed" ? "info" : currentItem.status === "custom" ? "neutral" : "warning", children: t("sharedAssets.inst." + currentItem.status) }),
+          currentItem && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives9.Tag, { tone: currentItem.status === "linked" || currentItem.status === "composed" ? "info" : currentItem.status === "custom" ? "neutral" : "warning", children: t("sharedAssets.inst." + (currentItem.status === "composed" && !currentItem.specificContent ? "linked" : currentItem.status)) }),
           isDirty && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_dsh_client_ui_primitives9.Tag, { tone: "warning", children: t("sharedAssets.unsaved") })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dchat-path-strip", children: [

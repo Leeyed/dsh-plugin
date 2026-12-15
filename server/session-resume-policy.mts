@@ -1,7 +1,7 @@
 import { sessionHistoryEntries } from './history-layout.mjs'
 
 export const knownNativeLayout = (engine: string): boolean => !!sessionHistoryEntries(engine)
-export const historyEnv = /^(HOME|USERPROFILE|CODEX_HOME|CLAUDE_CONFIG_DIR|XDG_(CONFIG|DATA|STATE)_HOME)$/i
+export const historyEnv = /^(HOME|USERPROFILE|CODEX_HOME|CODEX_SQLITE_HOME|CLAUDE_CONFIG_DIR|XDG_(CONFIG|DATA|STATE)_HOME)$/i
 
 // A layout result needs a filesystem identity check on the CLI host before use.
 export function sourceHistoryAccess(engine: string, profile: {

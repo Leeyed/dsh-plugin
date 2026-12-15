@@ -1,5 +1,6 @@
 import { connect } from './cli-wire.mjs'
-import { claudeEnvironment, codexArgs, codexEnvironment } from './cli-launch.mjs'
+import { claudeEnvironment, codexArgs } from './cli-launch.mjs'
+import { codexEnvironment } from '../engines/codex-environment.mjs'
 import { pluginVersion } from './plugin-version.mjs'
 
 type Wire = ReturnType<typeof connect>

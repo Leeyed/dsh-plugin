@@ -233,9 +233,11 @@ export const agyCliAdmin = {
     const hasLoggedInLine = lines.some(line => /^Logged in\.?$/i.test(line))
     const marker = agyNativeOAuthMarker(env)
     if (marker && marker === previousMarker) return { authenticated: false }
+    // cmdkey reports presence, not whether this attempt refreshed the credential.
+    if (!emailMatch && !hasLoggedInLine) return { authenticated: false }
     const winItem = await windowsAgyCredential({ signal, env })
-    const account = emailMatch || (hasLoggedInLine || (!marker && winItem) ? 'Google OAuth' : undefined)
-    if (!account || (!marker && !winItem)) return { authenticated: false }
+    if (!marker && !winItem) return { authenticated: false }
+    const account = emailMatch || 'Google OAuth'
     const fileAuth = readAgyFileAuth(agyOAuthDirectory(env))
     const item = fileAuth?.account !== account ? await agyKeyringItem({ signal, env }) : undefined
     const credential = item?.marker || winItem

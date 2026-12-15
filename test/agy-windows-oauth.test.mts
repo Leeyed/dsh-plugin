@@ -50,6 +50,10 @@ test('Windows AGY keeps private file credentials separate and binds the default 
     const output = 'Logged in as native@example.test.'
     const expected = { authenticated: true, account: 'native@example.test' }
     const unknown = { authenticated: true, account: 'Google OAuth' }
+    for (const text of ['', 'Waiting for login…', 'Login cancelled.']) {
+      assert.deepEqual(await agyCliAdmin.finishDefaultOAuth({ output: text }), { authenticated: false })
+    }
+    assert.deepEqual(await agyCliAdmin.finishDefaultOAuth({ output: 'Logged in.' }), unknown)
     assert.deepEqual(await agyCliAdmin.finishDefaultOAuth({ output }), expected)
     assert.equal(existsSync(probe), true)
     assert.deepEqual(await agyCliAdmin.authStatus(), expected)

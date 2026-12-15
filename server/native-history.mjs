@@ -180,10 +180,10 @@ function catalogForDirectories(registry, home, directories) {
       const values = await entries(registry.get(engine), false);
       return values.findLast((entry) => entry.remoteId === remoteId);
     },
-    async findInDirectory(engine, remoteId, directory) {
+    async findInDirectory(engine, remoteId, directory, metadataDirectory) {
       const definition = registry.get(engine);
       if (!definition?.history) return;
-      const rows = await definition.history.list({ home, directory, remoteId });
+      const rows = await definition.history.list({ home, directory, remoteId, ...metadataDirectory && { metadataDirectory } });
       const row = rows.find((value) => value.remoteId === remoteId);
       if (row) return descriptor(definition, row);
     },

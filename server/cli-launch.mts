@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { codexSqliteDirectory } from './cli-directory.mjs'
+import { codexEnvironment } from '../engines/codex-environment.mjs'
 
 export const codexArgs = ['app-server', '--stdio'] as const
 export const codexDshProvider = 'dsh-direct-chat'
@@ -45,16 +45,6 @@ export interface ClaudeLaunchOptions {
 export interface CodexLaunchOptions {
   customEnv?: NodeJS.ProcessEnv; extraArgs?: readonly string[]; codexDsh?: boolean
   resumeId?: string; forkFrom?: string; signal?: AbortSignal; chatTool?: ChatTool
-}
-
-export function codexEnvironment(customEnv?: NodeJS.ProcessEnv) {
-  if (!customEnv) return process.env
-  const env = { ...process.env, ...customEnv }
-  if (customEnv.CODEX_HOME && !env.CODEX_SQLITE_HOME) {
-    const sqlite = codexSqliteDirectory(customEnv.CODEX_HOME)
-    if (sqlite !== customEnv.CODEX_HOME) env.CODEX_SQLITE_HOME = sqlite
-  }
-  return env
 }
 
 export function prepareCodexLaunch({ customEnv, extraArgs, codexDsh, resumeId, forkFrom, signal, chatTool }: CodexLaunchOptions) {

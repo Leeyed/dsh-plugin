@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -319,14 +319,28 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
 
 let cwd: string;
 const originalEnv = process.env;
+const originalHome = { HOME: originalEnv.HOME, USERPROFILE: originalEnv.USERPROFILE };
+
+// os.homedir() reads the native environment even when process.env is a filtered fixture.
+function setFixtureHome(home: string) {
+  for (const env of [originalEnv, process.env]) {
+    env.HOME = home;
+    env.USERPROFILE = home;
+  }
+}
 
 before(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'dsh-direct-chat-agy-'));
   process.env = await agyFixtureEnv(cwd, mock);
+  setFixtureHome(cwd);
 });
 
 after(async () => {
   process.env = originalEnv;
+  for (const [key, value] of Object.entries(originalHome)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   if (cwd) await rm(cwd, { recursive: true, force: true });
 });
 
@@ -833,6 +847,7 @@ test('cancels outstanding elicitations and keeps the ACP session usable', { time
 });
 
 test('isolated AGY ACP passes --gemini-dir while keeping the host real HOME and credential isolation env', { timeout: 5_000 }, async t => {
+  assert.ok(homedir() === cwd, 'Native home must point to the isolated AGY fixture');
   const isolatedGemini = join(cwd, 'isolated-profile', '.gemini');
   const session = await startAgy({
     cwd,
@@ -842,7 +857,7 @@ test('isolated AGY ACP passes --gemini-dir while keeping the host real HOME and 
       XDG_CONFIG_HOME: join(cwd, 'isolated-profile', '.config'),
       DBUS_SESSION_BUS_ADDRESS: 'unix:path=/dev/null/dsh-agy-private-bus',
       DSH_TEST_AGY_GEMINI_DIR: isolatedGemini,
-      DSH_TEST_EXPECTED_HOME: process.env.HOME,
+      DSH_TEST_EXPECTED_HOME: cwd,
     },
     signal: t.signal,
     emit() {},
@@ -852,15 +867,10 @@ test('isolated AGY ACP passes --gemini-dir while keeping the host real HOME and 
 });
 
 test('AGY defaults supplement only absent standalone MCP services at ACP launch', { skip: process.platform !== 'linux' }, async t => {
-  const previous = process.env, originalHome = previous.HOME;
   const home = await mkdtemp(join(cwd, 'mcp-home-'));
-  previous.HOME = home;
-  process.env = { HOME: home, PATH: previous.PATH };
-  t.after(() => {
-    process.env = previous;
-    if (originalHome === undefined) delete process.env.HOME;
-    else process.env.HOME = originalHome;
-  });
+  setFixtureHome(home);
+  t.after(() => setFixtureHome(cwd));
+  assert.ok(homedir() === home, 'MCP discovery must use the temporary native home');
   const native = join(home, '.gemini', 'config');
   await mkdir(native, {recursive:true,mode:0o700});
   const command = join(cwd,'agy'), local = {command, disabled:false};
@@ -911,9 +921,7 @@ test('AGY defaults supplement only absent standalone MCP services at ACP launch'
 });
 
 test('fixed OAuth AGY starts and resumes in the account directory and releases only its lease', { skip: process.platform !== 'linux' }, async t => {
-  const previous = process.env;
-  process.env = { HOME: cwd, PATH: previous.PATH };
-  t.after(() => { process.env = previous; });
+  assert.ok(homedir() === cwd, 'Fixed OAuth must use the restored fixture home');
   const accountHome = join(cwd, 'account'), parent = join(cwd, 'leases');
   const geminiDirectory = join(accountHome, '.gemini'), account = join(geminiDirectory, 'antigravity-cli');
   const config = join(geminiDirectory, 'config');
@@ -948,6 +956,7 @@ test('fixed OAuth AGY starts and resumes in the account directory and releases o
   const agyDsh = { model: 'fixture', models: [], imageMimeTypes: [], setModel() {}, setEffort() {} };
   await assert.rejects(engine.start({ ...options, agyDsh }), { status: 409 });
   process.env.GEMINI_API_KEY = 'fixture';
+  t.after(() => { delete process.env.GEMINI_API_KEY; });
   await assert.rejects(engine.start(options), { code: 'agy_config_auth_unavailable' });
   assert.deepEqual(await readdir(parent), []);
   assert.equal(await readFile(join(account, 'antigravity-oauth-token'), 'utf8'), 'not a credential');

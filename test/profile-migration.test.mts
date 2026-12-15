@@ -9,7 +9,7 @@ import { ensureSharedDirLink } from '../server/profile-files.mjs'
 import { ensureSharedJsonlLink } from '../server/profile-jsonl.mjs'
 import { ensureSharedSqliteLink } from '../server/profile-sqlite.mjs'
 import { prepareCodexLaunch } from '../server/cli-launch.mjs'
-import { codexSqliteDirectory } from '../server/cli-directory.mjs'
+import { codexPaths } from '../engines/codex-environment.mjs'
 import {
   linkPortableEngineAssets,
   migrateClaudeSharedHistory,
@@ -348,7 +348,7 @@ test('Codex concurrent native and isolated writes survive restart and remain vis
     dbNative.exec('PRAGMA journal_mode = WAL;')
     dbNative.prepare('INSERT INTO threads (id, title, updated_at_ms) VALUES (?, ?, ?)').run('n2', 'Concurrent Native', 300)
     dbIso.prepare('INSERT INTO threads (id, title, updated_at_ms) VALUES (?, ?, ?)').run('i2', 'Concurrent Isolated', 400)
-    const reader = new DatabaseSync(join(codexSqliteDirectory(isoCodex), 'state_5.sqlite'), {readOnly:true})
+    const reader = new DatabaseSync(join(codexPaths(customEnv).metadataDirectory, 'state_5.sqlite'), {readOnly:true})
     try { assert.equal(reader.prepare('SELECT COUNT(*) AS total FROM threads').get()?.total, 4) }
     finally { reader.close() }
     dbNative.close()

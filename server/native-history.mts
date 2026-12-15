@@ -20,7 +20,7 @@ type IndexRow = Omit<EngineHistoryEntry, 'cwd' | 'title' | 'createdAt' | 'update
 }
 type PublicHistory = NonNullable<EngineDefinition['history']>
 type History = Omit<PublicHistory, 'list'> & {
-  list(query: Parameters<PublicHistory['list']>[0]): readonly IndexRow[] | Promise<readonly IndexRow[]>
+  list(query: Parameters<PublicHistory['list']>[0] & { metadataDirectory?: string }): readonly IndexRow[] | Promise<readonly IndexRow[]>
   context?(entry: EngineHistoryEntry): unknown
 }
 type Source = Pick<EngineDefinition,'id'|'label'> & { history?: History }
@@ -201,10 +201,10 @@ function catalogForDirectories(registry: Registry, home: string, directories: Re
       const values = await entries(registry.get(engine), false)
       return values.findLast(entry => entry.remoteId === remoteId)
     },
-    async findInDirectory(engine: string, remoteId: string, directory?: string) {
+    async findInDirectory(engine: string, remoteId: string, directory?: string, metadataDirectory?: string) {
       const definition = registry.get(engine)
       if (!definition?.history) return
-      const rows = await definition.history.list({ home, directory, remoteId })
+      const rows = await definition.history.list({ home, directory, remoteId, ...(metadataDirectory && { metadataDirectory }) })
       const row = rows.find(value => value.remoteId === remoteId)
       if (row) return descriptor(definition, row)
     },

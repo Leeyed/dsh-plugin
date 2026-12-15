@@ -3,7 +3,7 @@ import { inspectCodexModels, inspectCodexThread, readCodexAccountUsage, renameCo
 import { startCodex } from '../server/codex-driver.mjs'
 import { parseCodexCommand } from '../server/codex-commands.mjs'
 import { nativeUuid } from '../server/native-history.mjs'
-import { codexDirectory } from '../server/cli-directory.mjs'
+import { codexPaths } from './codex-environment.mjs'
 import { list, persistedOptions, workspaceExists } from '../server/codex-index.mjs'
 import { messages } from '../server/codex-transcript.mjs'
 import { context, metrics } from '../server/codex-history-usage.mjs'
@@ -79,7 +79,7 @@ export const engine = {
     } catch (error) {
       signal?.throwIfAborted()
       // Codex rejects repeated mutations. A lost reply can also follow a successful mutation.
-      const current = await list({ remoteId, directory: codexDirectory(env) }).catch(() => [])
+      const current = await list({ remoteId, ...codexPaths(env) }).catch(() => [])
       signal?.throwIfAborted()
       if (!current.length || current.some(thread => thread.archived !== archived)) throw error
     }

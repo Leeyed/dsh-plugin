@@ -169,6 +169,19 @@ for (const first of ['save','scan']) {
   })
 }
 
+test('shared-only fallback files show Shared without claiming specific rules', async t => {
+  const { page, button, reply } = await mount(t)
+  await button('Global Instructions').click()
+  const data = instructions('shared rules')
+  data.items[0] = { engine: 'codex', specificContent: '', includeShared: true, status: 'composed' }
+  await reply(2, data)
+  const label = page.locator('.dchat-inst-header .dchat-detail-title-group span')
+  await page.getByRole('tab', { name: 'Codex' }).click()
+  assert.equal(await label.textContent(), 'Shared')
+  await page.getByRole('tab', { name: 'Claude' }).click()
+  assert.equal(await label.textContent(), 'Shared + Specific')
+})
+
 test('instruction rescan keeps edits made after it started and still refreshes untouched drafts', async t => {
   const { page, button, reply } = await mount(t)
   await button('Global Instructions').click()

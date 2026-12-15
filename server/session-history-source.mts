@@ -2,6 +2,7 @@ import { statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { agyDataDirectory } from './agy-session-history.mjs'
 import { claudeDirectory, codexDirectory } from './cli-directory.mjs'
+import { codexPaths } from '../engines/codex-environment.mjs'
 import type { NativeSessionEntry } from './session-identity.mjs'
 import type { nativeCatalog } from './native-history.mjs'
 import { compactMessages } from './transcript-activity.mjs'
@@ -45,6 +46,16 @@ export function historyDirectory(engine: string, env: NodeJS.ProcessEnv, private
   }
   const home = env.HOME || env.USERPROFILE
   if (engine === 'agy' && (privateHome || home)) return agyDataDirectory(privateHome || home)
+}
+
+// A profile can share transcripts with the native catalog but use its own index.
+// Pass only the paths to the history reader, never the profile's credentials.
+export function historyLocation(engine: string, env: NodeJS.ProcessEnv, privateHome?: string) {
+  const directory = historyDirectory(engine, env, privateHome)
+  if (engine !== 'codex') return { directory, metadataDirectory: undefined }
+  const paths = codexPaths(env, directory)
+  if (directory || paths.metadataDirectory !== codexPaths().metadataDirectory) return paths
+  return { directory: undefined, metadataDirectory: undefined }
 }
 
 type RevisionSource = { file?: string; engine: string; remoteId: string; updatedAt?: number }

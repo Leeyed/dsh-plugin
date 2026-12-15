@@ -496,8 +496,21 @@ export function parseComposedInstruction(raw: string) {
 export function composeInstructionFile(sharedContent: string, specificContent: string) {
   const shared = String(sharedContent || '').replace(/\r\n/g, '\n').trimEnd()
   const specific = String(specificContent || '').replace(/\r\n/g, '\n').trim()
-  if (!specific) return null
-  return `${SHARED_INSTRUCTION_START}\n${shared}\n${SHARED_INSTRUCTION_END}\n\n${specific}\n`
+  const block = `${SHARED_INSTRUCTION_START}\n${shared}\n${SHARED_INSTRUCTION_END}\n`
+  return specific ? `${block}\n${specific}\n` : block
+}
+
+function linkInstruction(canonical: string, target: string) {
+  try {
+    symlinkSync(canonical, target)
+    return 'linked'
+  } catch (error) {
+    if (!isWindowsPermissionError(error)) throw error
+    // Mark even a shared-only file so later shared edits can safely update it.
+    const content = composeInstructionFile(readFileSync(canonical, 'utf8'), '')
+    writeFileSync(target, content, { flag: 'wx', mode: 0o644 })
+    return 'composed'
+  }
 }
 
 function scanGlobalInstructions(home: string, dshHome: string) {
@@ -1255,10 +1268,8 @@ export function saveSharedInstruction({
     const parsed = parseComposedInstruction(raw)
     if (!parsed.includeShared) continue
     const next = composeInstructionFile(normalized, parsed.specificPart)
-    if (next) {
-      writeFileSync(targetPath, next, { mode: 0o644 })
-      updatedEngines.push(engine)
-    }
+    writeFileSync(targetPath, next, { mode: 0o644 })
+    updatedEngines.push(engine)
   }
 
   refreshIsolatedPortableLinks({ home, store, profilesByEngine, engines: ['agy', 'codex', 'claude'], logger })
@@ -1304,23 +1315,18 @@ export function saveEngineInstruction({
   if (includeShared && !specific) {
     mkdirSync(join(home, '.agents'), { recursive: true, mode: 0o700 })
     if (!existsSync(canonicalPath)) writeFileSync(canonicalPath, '# Global Agent Instructions\n\n', { mode: 0o644 })
-    if (!ls?.isSymbolicLink() || !sameTarget(targetPath, canonicalPath)) {
+    if (ls?.isSymbolicLink() && sameTarget(targetPath, canonicalPath)) {
+      status = 'linked'
+    } else {
       if (ls) unlinkSync(targetPath)
-      try {
-        symlinkSync(canonicalPath, targetPath)
-      } catch (error) {
-        if (isWindowsPermissionError(error)) copyFileSync(canonicalPath, targetPath)
-        else throw error
-      }
+      status = linkInstruction(canonicalPath, targetPath)
     }
-    status = 'linked'
   } else if (includeShared && specific) {
     mkdirSync(join(home, '.agents'), { recursive: true, mode: 0o700 })
     if (!existsSync(canonicalPath)) writeFileSync(canonicalPath, '# Global Agent Instructions\n\n', { mode: 0o644 })
     const sharedText = readFileSync(canonicalPath, 'utf8')
     if (ls?.isSymbolicLink()) unlinkSync(targetPath)
-    // The non-empty, trimmed specific section above guarantees a composed file.
-    writeFileSync(targetPath, composeInstructionFile(sharedText, specific)!, { mode: 0o644 })
+    writeFileSync(targetPath, composeInstructionFile(sharedText, specific), { mode: 0o644 })
     status = 'composed'
   } else if (!includeShared && specific) {
     if (ls?.isSymbolicLink()) unlinkSync(targetPath)
@@ -1356,7 +1362,7 @@ export function linkGlobalInstructions({
   }
 
   const targets = instructionTargets(home, dshHome)
-  const results: Partial<Record<SkillEngine, 'linked' | 'skipped_custom' | 'created' | 'copied_fallback'>> = {}
+  const results: Partial<Record<SkillEngine, 'linked' | 'skipped_custom' | 'created' | 'composed'>> = {}
   for (const eng of selected) {
     const targetPath = targets[eng]
     if (!targetPath) continue
@@ -1370,17 +1376,7 @@ export function linkGlobalInstructions({
       continue
     }
     mkdirSync(join(targetPath, '..'), { recursive: true, mode: 0o700 })
-    try {
-      symlinkSync(canonical, targetPath)
-      results[eng] = 'created'
-    } catch (error) {
-      if (isWindowsPermissionError(error)) {
-        copyFileSync(canonical, targetPath)
-        results[eng] = 'copied_fallback'
-      } else {
-        throw error
-      }
-    }
+    results[eng] = linkInstruction(canonical, targetPath) === 'linked' ? 'created' : 'composed'
   }
 
   refreshIsolatedPortableLinks({ home, store, profilesByEngine, engines: [...selected], logger })

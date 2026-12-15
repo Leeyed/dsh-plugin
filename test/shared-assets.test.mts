@@ -302,7 +302,7 @@ test('per-skill scope CRUD prevents duplicates across 1, 2-3, and 4 engines and 
   }
 })
 
-test('Windows instruction relinking copies the shared file when symlink permission is denied', { skip: process.platform !== 'win32' }, t => {
+test('Windows shared-only instructions stay synchronized without symlink permission', { skip: process.platform !== 'win32' }, t => {
   const { root, home, dshHome, store } = makeEnv()
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const original = join(home, 'old.md')
@@ -319,10 +319,29 @@ test('Windows instruction relinking copies the shared file when symlink permissi
     throw Object.assign(new Error('symlink denied'), { code: 'EPERM' })
   })
   syncBuiltinESMExports()
-  saveEngineInstruction({ home, dshHome, store, engine: 'dsh', includeShared: true })
+  const options = { home, dshHome, store }
+  const result = saveEngineInstruction({ ...options, engine: 'dsh', includeShared: true })
+  assert.equal(result.status, 'composed')
   assert.equal(lstatSync(target).isSymbolicLink(), false)
-  assert.equal(readFileSync(target, 'utf8'), 'shared')
+  assert.equal(parseComposedInstruction(readFileSync(target, 'utf8')).sharedPart, 'shared')
   assert.equal(readFileSync(original, 'utf8'), 'old')
+  assert.equal(linkGlobalInstructions({ ...options, engines: ['agy'] }).results.agy, 'composed')
+  for (const content of ['updated', '', 'latest']) {
+    const updated = saveSharedInstruction({ ...options, content })
+    assert.deepEqual(updated.updatedEngines.sort(), ['agy', 'dsh'])
+    const { items } = readGlobalInstructions(options)
+    for (const engine of ['dsh', 'agy']) {
+      const item = items.find(entry => entry.engine === engine)!
+      assert.equal(item.status, 'composed')
+      assert.equal(item.includeShared, true)
+      assert.equal(item.outOfSync, false)
+      assert.equal(item.specificContent, '')
+      assert.equal(parseComposedInstruction(item.rawContent).sharedPart, content)
+    }
+  }
+  saveEngineInstruction({ ...options, engine: 'dsh', specificContent: 'private' })
+  saveSharedInstruction({ ...options, content: 'another edit' })
+  assert.equal(readFileSync(target, 'utf8').trim(), 'private')
 })
 
 test('global instructions compose shared + engine-specific rules, propagate shared edits, and safely detach symlinks', () => {

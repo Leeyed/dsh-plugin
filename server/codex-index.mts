@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
-import { codexDirectory, codexSqliteDirectory } from './cli-directory.mjs'
+import { codexPaths } from '../engines/codex-environment.mjs'
+import { codexDirectory } from './cli-directory.mjs'
 import { cleanHandoffTitle } from './handoff.mjs'
 import { lastModified, latestTimestamp, nativeUuid, openNativeDatabase, transcriptFiles, transcriptLines } from './native-history.mjs'
 
@@ -74,10 +75,9 @@ const metadataColumns = [
 ] satisfies (keyof MetadataRow)[]
 
 export function persistedOptions(remoteId: string, env?: NodeJS.ProcessEnv | null): PersistedOptions {
-  const directory = codexDirectory(env)
   let db: ReturnType<typeof openNativeDatabase>
   try {
-    db = openNativeDatabase(join(codexSqliteDirectory(directory), 'state_5.sqlite'))
+    db = openNativeDatabase(join(codexPaths(env).metadataDirectory, 'state_5.sqlite'))
     const row = db?.prepare('SELECT model, reasoning_effort AS effort FROM threads WHERE id=?').get(remoteId) as PersistedOptions | undefined
     return row ?? {}
   } catch {
@@ -92,7 +92,7 @@ export function workspaceExists(cwd: unknown): boolean {
 function storedMetadata(directory: string, onlyId?: string) {
   const metadata = new Map<MetadataRow['id'], MetadataRow>()
   const parents = new Map<SpawnEdge['child_thread_id'], SpawnEdge>()
-  const db = openNativeDatabase(join(codexSqliteDirectory(directory), 'state_5.sqlite'))
+  const db = openNativeDatabase(join(directory, 'state_5.sqlite'))
   if (!db) return { metadata, parents }
   try {
     const fields = new Set(db.prepare('PRAGMA table_info(threads)').all().map(column => column.name))
@@ -144,12 +144,14 @@ async function readMetadata(file: string): Promise<MetadataRow | undefined> {
   }
 }
 
-export async function list({ home, directory = codexDirectory(home === undefined ? undefined : { HOME: home }), remoteId: onlyId }: {
+export async function list({ home, directory = codexDirectory(home === undefined ? undefined : { HOME: home }),
+  metadataDirectory = codexPaths(undefined, directory).metadataDirectory, remoteId: onlyId }: {
   home?: string
   directory?: string
+  metadataDirectory?: string
   remoteId?: string
 }): Promise<IndexEntry[]> {
-  const { metadata, parents } = storedMetadata(directory, onlyId)
+  const { metadata, parents } = storedMetadata(metadataDirectory, onlyId)
   const titles = new Map<string, string>()
   const index = join(directory, 'session_index.jsonl')
   if (existsSync(index)) {

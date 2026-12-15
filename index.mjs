@@ -46,7 +46,7 @@ import {
 } from "./server/session-identity.mjs";
 import { switchSessionBinding } from "./server/session-binding-switch.mjs";
 import { availableDefaultProfileId, createSessionProfiles, dshProfileId, hasSessionHistory, isDshSource, profileSettings } from "./server/session-profiles.mjs";
-import { createImportReader, historyDirectory as resolveHistoryDirectory, historyProfile, importRevision, nativeRevision } from "./server/session-history-source.mjs";
+import { createImportReader, historyLocation, historyProfile, importRevision, nativeRevision } from "./server/session-history-source.mjs";
 import { titlePrefix } from "./server/preview-text.mjs";
 import { agyAccountPrecheck, isResumeAdapterIdValid, knownNativeLayout, planSessionResume, shouldForkAfterProviderLock, switchedHistoryMetadata } from "./server/session-resume-policy.mjs";
 import { normalizeCwdKey } from "./shared/workspace-path.mjs";
@@ -921,8 +921,8 @@ function apply(ctx, config = {}) {
       }
       const env = profileSettings(profile, settings.overrides).env;
       const privateHome = profile.kind === "isolated" ? join(store, "profiles", r.engine, id) : void 0;
-      const directory = resolveHistoryDirectory(r.engine, env, privateHome);
-      if (directory || force && provider.history) return catalog.findInDirectory(r.engine, r.remoteId, directory);
+      const { directory, metadataDirectory } = historyLocation(r.engine, env, privateHome);
+      if (directory || force && provider.history) return catalog.findInDirectory(r.engine, r.remoteId, directory, metadataDirectory);
     }
     return catalog.find(r.engine, r.remoteId);
   }

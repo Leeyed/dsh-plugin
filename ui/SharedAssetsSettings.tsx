@@ -1446,7 +1446,7 @@ export function GlobalInstructionsManager({ initialData, prefetched, onDataChang
               {activeTarget === 'shared' ? t('sharedAssets.inst.sharedTitle') : ENGINE_SHORT_LABELS[activeTarget]}
             </strong>
             {currentItem && <Tag tone={currentItem.status === 'linked' || currentItem.status === 'composed' ? 'info' : currentItem.status === 'custom' ? 'neutral' : 'warning'}>
-              {t('sharedAssets.inst.' + currentItem.status)}
+              {t('sharedAssets.inst.' + (currentItem.status === 'composed' && !currentItem.specificContent ? 'linked' : currentItem.status))}
             </Tag>}
             {isDirty && <Tag tone="warning">{t('sharedAssets.unsaved')}</Tag>}
           </div>

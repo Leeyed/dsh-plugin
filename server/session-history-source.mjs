@@ -3,6 +3,7 @@ import { statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agyDataDirectory } from "./agy-session-history.mjs";
 import { claudeDirectory, codexDirectory } from "./cli-directory.mjs";
+import { codexPaths } from "../engines/codex-environment.mjs";
 import { compactMessages } from "./transcript-activity.mjs";
 function createImportReader(catalog) {
   const read = async (entry) => {
@@ -34,6 +35,13 @@ function historyDirectory(engine, env, privateHome) {
   }
   const home = env.HOME || env.USERPROFILE;
   if (engine === "agy" && (privateHome || home)) return agyDataDirectory(privateHome || home);
+}
+function historyLocation(engine, env, privateHome) {
+  const directory = historyDirectory(engine, env, privateHome);
+  if (engine !== "codex") return { directory, metadataDirectory: void 0 };
+  const paths = codexPaths(env, directory);
+  if (directory || paths.metadataDirectory !== codexPaths().metadataDirectory) return paths;
+  return { directory: void 0, metadataDirectory: void 0 };
 }
 function importRevision(entry, preview) {
   if (entry.engine === "agy") return nativeRevision(entry).key;
@@ -71,6 +79,7 @@ function nativeRevision(entry) {
 export {
   createImportReader,
   historyDirectory,
+  historyLocation,
   historyProfile,
   importRevision,
   nativeRevision
