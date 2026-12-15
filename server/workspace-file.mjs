@@ -352,7 +352,7 @@ async function listWorkspaceDirectory(cwd, path = "", { privateRoot } = {}) {
     const directory = await opendir(descriptor);
     for await (const item of directory) {
       if (!item.isDirectory() && !item.isFile()) continue;
-      if (privateRoot && resolve(requested, item.name) === privateRoot) continue;
+      if (privateRoot && inside(privateRoot, resolve(canonical, item.name))) continue;
       if (entries.length >= 2e3) {
         truncated = true;
         break;

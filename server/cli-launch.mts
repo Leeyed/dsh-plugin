@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { codexSqliteDirectory } from './cli-directory.mjs'
 
 export const codexArgs = ['app-server', '--stdio'] as const
 export const codexDshProvider = 'dsh-direct-chat'
@@ -46,6 +47,16 @@ export interface CodexLaunchOptions {
   resumeId?: string; forkFrom?: string; signal?: AbortSignal; chatTool?: ChatTool
 }
 
+export function codexEnvironment(customEnv?: NodeJS.ProcessEnv) {
+  if (!customEnv) return process.env
+  const env = { ...process.env, ...customEnv }
+  if (customEnv.CODEX_HOME && !env.CODEX_SQLITE_HOME) {
+    const sqlite = codexSqliteDirectory(customEnv.CODEX_HOME)
+    if (sqlite !== customEnv.CODEX_HOME) env.CODEX_SQLITE_HOME = sqlite
+  }
+  return env
+}
+
 export function prepareCodexLaunch({ customEnv, extraArgs, codexDsh, resumeId, forkFrom, signal, chatTool }: CodexLaunchOptions) {
   if (forkFrom !== undefined && (resumeId || typeof forkFrom !== 'string' || !forkFrom)) {
     throw new Error('Invalid Codex fork request')
@@ -56,7 +67,7 @@ export function prepareCodexLaunch({ customEnv, extraArgs, codexDsh, resumeId, f
   const mcpArgs = chatTool ? ['-c', 'features.shell_snapshot=false', '-c', 'features.shell_snapshot_v2=false', '-c',
     `mcp_servers.${chatToolServerName}={url=${JSON.stringify(chatToolUrl(chatTool))},bearer_token_env_var="${chatToolTokenKey}"}`] : []
   const args = [...prefix, ...(codexDsh ? codexDshArgs(customEnv) : []), ...mcpArgs, ...codexArgs]
-  const env = customEnv || chatTool ? { ...process.env, ...customEnv } : process.env
+  const env = codexEnvironment(customEnv ?? (chatTool ? {} : undefined))
   if (chatTool) env[chatToolTokenKey] = chatTool.token
   return { args, env }
 }

@@ -31,7 +31,7 @@ type View = {
 }
 type Status = {sessions: {id: string; state: string; error?: string}[]}
 type Request = Readable & {method: string; url: string; headers: {'content-type': string}}
-type Dispose = () => void
+type Dispose = () => void | Promise<void>
 type Dispatch = (req: Request, res: FixtureResponse<unknown>) => Promise<void>
 type Apply = (ctx: {
   effect(fn: () => Dispose): void
@@ -58,7 +58,9 @@ async function fixture(t: TestContext, engineId = 'fixture', confirmation: 'defe
   const dir = await mkdtemp(join(tmpdir(),'dchat-queue-'))
   const env = process.env.DSH_HOME
   process.env.DSH_HOME = dir
+  const mounted = new Set<Dispose>()
   t.after(async ()=>{
+    for (const unmount of mounted) await unmount()
     if (env === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = env
     await rm(dir,{recursive:true,force:true})
@@ -117,11 +119,12 @@ async function fixture(t: TestContext, engineId = 'fixture', confirmation: 'defe
     assert(hooks.handler && hooks.dispose)
     const {handler,dispose} = hooks
     function unmount() {
+      mounted.delete(unmount)
       for (const stream of streams) stream.emit('close')
       streams.clear()
-      dispose()
+      return dispose()
     }
-    t.after(unmount)
+    mounted.add(unmount)
     async function call<T = unknown>(method: string,suffix: string,data?: object) {
       const req = Object.assign(Readable.from(data ? [Buffer.from(JSON.stringify(data))] : []),{
         method,url:suffix.startsWith('/api/') ? suffix : '/api/direct-chat/sessions'+suffix,
@@ -620,7 +623,7 @@ test('pending queue survives host restart and turn failure until explicit resume
   await pause()
   assert.equal(engine.turns[0].text,'first')
   await session.send('after restart','queue',[upload])
-  original.unmount()
+  await original.unmount()
   const recovered = mount().session(session.id)
   assert.equal((await recovered.view()).queuePaused,true)
   await pause()

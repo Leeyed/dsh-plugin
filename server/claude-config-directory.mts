@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { access, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { access, link, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 
 interface ClaudeConfigLayout {
@@ -19,6 +19,17 @@ interface ClaudeLaunchOptions {
 async function statIfPresent(path: string) {
   try { return await stat(path) }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+}
+
+async function linkNative(source: string, destination: string, type: 'dir' | 'file') {
+  if (process.platform === 'win32' && type === 'dir') return symlink(source, destination, 'junction')
+  try { await symlink(source, destination, type) }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES')) throw error
+    // Without Windows symlink privileges, keep a shared file rather than a stale policy copy.
+    await link(await realpath(source), destination)
+  }
 }
 
 async function ensureHistoryDirectory(history: string) {
@@ -48,14 +59,17 @@ async function scopedMcpConfig(file: ClaudeConfigLayout['nativeMcpFile'],cwd: Cl
   // Local-scope MCP is keyed by project path. Keep the original keys so Claude decides applicability.
   const switches=['enabledMcpjsonServers','disabledMcpjsonServers','enabledMcpServers','disabledMcpServers','enableAllProjectMcpServers']
   for (const key of switches) if (Object.hasOwn(native,key)) scoped[key]=native[key]
+  const projectKey = (path: string) => process.platform === 'win32' ? path.replaceAll('\\','/').toLowerCase() : path
+  const ancestors = new Set<string>()
   for (let path=await realpath(cwd);;path=dirname(path)) {
-    const entry=(native.projects as Record<string, unknown> | undefined)?.[path]
-    if (entry!==undefined) {
-      if (!object(entry)) throw unreadable()
-      const fields=['mcpServers',...switches].filter(key=>Object.hasOwn(entry,key))
-      if (fields.length) (scoped.projects ??= {})[path]=Object.fromEntries(fields.map(key=>[key,entry[key]]))
-    }
+    ancestors.add(projectKey(path))
     if (dirname(path)===path) break
+  }
+  for (const [path, entry] of Object.entries(native.projects ?? {})) {
+    if (!ancestors.has(projectKey(path))) continue
+    if (!object(entry)) throw unreadable()
+    const fields=['mcpServers',...switches].filter(key=>Object.hasOwn(entry,key))
+    if (fields.length) (scoped.projects ??= {})[path]=Object.fromEntries(fields.map(key=>[key,entry[key]]))
   }
   return scoped
 }
@@ -86,12 +100,12 @@ export async function prepareClaudeConfigDirectory({ parent, nativeRoot, nativeM
   const dispose = () => rm(directory,{recursive:true,force:true})
   try {
     await mkdir(join(directory,'skills'),{mode:0o700})
-    for (const [name,source] of paths) await symlink(source,join(directory,'skills',name),'dir')
-    await symlink(history,join(directory,'projects'),'dir')
-    await symlink(settings,join(directory,'settings.json'),'file')
+    for (const [name,source] of paths) await linkNative(source,join(directory,'skills',name),'dir')
+    await linkNative(history,join(directory,'projects'),'dir')
+    await linkNative(settings,join(directory,'settings.json'),'file')
     for (const [name,type] of [['CLAUDE.md','file'],['rules','dir']] as const) {
       const source=join(nativeRoot,name)
-      if (await statIfPresent(source)) await symlink(source,join(directory,name),type)
+      if (await statIfPresent(source)) await linkNative(source,join(directory,name),type)
     }
     const scoped=await scopedMcpConfig(nativeMcpFile,cwd,mcpServers)
     await writeFile(join(directory,'.claude.json'),JSON.stringify(scoped),{mode:0o600,flag:'wx'})

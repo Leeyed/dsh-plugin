@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
@@ -125,7 +125,7 @@ test('sendDirectoryDownload streams nested files, UTF-8 names, empty dirs, and s
 
   // Security & error cases.
   await assert.rejects(sendDirectoryDownload(makeResponse(), workspace, '/etc'), { status: 400 })
-  await assert.rejects(sendDirectoryDownload(makeResponse(), workspace, '../' + outside.split('/').pop()), { status: 403 })
+  await assert.rejects(sendDirectoryDownload(makeResponse(), workspace, '../' + basename(outside)), { status: 403 })
   await assert.rejects(sendDirectoryDownload(makeResponse(), workspace, 'escape-dir'), { status: 403 })
   await assert.rejects(sendDirectoryDownload(makeResponse(), workspace, '.private-media', { privateRoot: privateDir }), { status: 403 })
   const denied = makeResponse()
@@ -138,9 +138,11 @@ test('sendDirectoryDownload streams nested files, UTF-8 names, empty dirs, and s
 
 test('native /api/direct-chat/native/download-dir serves directories confined to registered DSH workspaces', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dchat-native-zip-'))
+  let dispatch: Handler | undefined, dispose: Dispose | undefined
   const savedHome = process.env.DSH_HOME
   process.env.DSH_HOME = root
   t.after(async () => {
+    await dispose?.()
     if (savedHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = savedHome
     await rm(root, { recursive: true, force: true })
@@ -151,7 +153,6 @@ test('native /api/direct-chat/native/download-dir serves directories confined to
   await writeFile(join(workspace, 'docs', 'guide.md'), '# Guide\n')
 
   const { apply } = await fixturePlugin<Handler>(new URL(`../index.mjs?native-zip=${Date.now()}`, import.meta.url).href)
-  let dispatch: Handler | undefined, dispose: Dispose | undefined
   apply({
     effect(fn: () => Dispose) { dispose = fn() },
     connection: { admit(req: Request) { return req.headers.cookie ? { peer: { principal: { kind: 'owner' } } } : { rejection: 401 } } },
@@ -161,7 +162,6 @@ test('native /api/direct-chat/native/download-dir serves directories confined to
     },
     sessions: { get: (id: string) => id === 'live' ? { header: { cwd: workspace } } : undefined },
   })
-  t.after(() => dispose?.())
 
   const call = async (method: string, url: string) => {
     const req = Object.assign(Readable.from([]), { url, method, headers: { cookie: 'auth' } })

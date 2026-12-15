@@ -200,11 +200,23 @@ export async function spawnTerminalProcess(ctx: TerminalContext, getDshRequire: 
     name: 'xterm-256color', cols, rows, cwd,
     env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' },
   })
+  let terminated = false
+  function terminate() {
+    if (terminated) return
+    pty.kill()
+    terminated = true
+  }
   return {
     onData: listener => pty.onData(listener),
-    onExit: listener => pty.onExit(listener),
+    onExit: listener => pty.onExit(event => {
+      // Release node-pty's ConPTY output worker on natural exit as well.
+      if (process.platform === 'win32') {
+        try { terminate() } catch {}
+      }
+      listener(event)
+    }),
     write: data => pty.write(data),
     resize: (cols, rows) => pty.resize(cols, rows),
-    terminate: () => pty.kill(),
+    terminate,
   }
 }

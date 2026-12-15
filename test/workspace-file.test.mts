@@ -72,6 +72,17 @@ test('artifact preview accepts an authorized directory alias and preserves priva
   await assert.rejects(openMediaFile(workspace, privatePath, scope), { status: 403 })
 })
 
+test('directory browser hides the private root using platform path casing', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-private-root-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await mkdir(join(root, 'Private'))
+  await mkdir(join(root, 'Private-extra'))
+  const privateRoot = join(root, process.platform === 'win32' ? 'PRIVATE' : 'Private')
+  const { entries } = await listWorkspaceDirectory(root, '', { privateRoot })
+  assert.deepEqual(entries.map(entry => entry.name), ['Private-extra'])
+  await assert.rejects(listWorkspaceDirectory(root, 'Private', { privateRoot }), { status: 403 })
+})
+
 test('directory browser lists scoped files and refuses directory escapes', async t => {
   const dir = await mkdtemp(join(tmpdir(),'dsh-file-tree-'))
   t.after(() => rm(dir,{ recursive:true, force:true }))

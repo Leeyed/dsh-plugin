@@ -13,6 +13,14 @@ import { writeAgyArchive, writeAgyTitle } from '../engines/agy-archive.mjs'
 
 async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'agy-archive-test-'))
+  if (process.platform === 'win32') {
+    const saved = process.env.USERPROFILE
+    process.env.USERPROFILE = home
+    t.after(() => {
+      if (saved === undefined) delete process.env.USERPROFILE
+      else process.env.USERPROFILE = saved
+    })
+  }
   t.after(() => rm(home, { recursive: true, force: true }))
   const directory = join(home, '.gemini', 'antigravity-cli')
   const annotations = join(directory, 'annotations')
@@ -45,7 +53,7 @@ test('writes and reads AGY native archive state without modifying the other anno
   assert.ok(archived.startsWith(comment + fields))
   assert.match(archived, /\narchived:true\narchival_status_timestamp:\{seconds:\d+ nanos:\d+\}/)
   assert.equal(list()[0].archived, true)
-  assert.equal(statSync(file).mode & 0o777, 0o640)
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o640)
   const before = statSync(file, { bigint: true })
   await engine.setArchived({ ...target, archived: true })
   assert.equal(statSync(file, { bigint: true }).mtimeNs, before.mtimeNs)
@@ -84,7 +92,7 @@ test('creates private native annotations and rejects concurrent and malformed ed
   writeAgyArchive(directory, remoteId, false)
   assert.deepEqual(await readdir(annotations), [])
   writeAgyArchive(directory, remoteId, true)
-  assert.equal(statSync(file).mode & 0o777, 0o600)
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
   let checks = 0
   const concurrent = 'archived:true title:"changed concurrently"\n'
   const signal = { throwIfAborted() { if (++checks === 2) writeFileSync(file, concurrent) } }

@@ -107,10 +107,16 @@ export function createSessionAttachments(store: string) {
 
   function queuedFiles(s: QueueSession, item: QueueItem): unknown[] {
     if (!item.attachments?.length) return []
-    const fd = openSync(queueFile(s, item), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const path = queueFile(s, item)
+    // Windows has no O_NOFOLLOW. Check the directory entry and verify the opened file before reading.
+    const entry = process.platform === 'win32' ? lstatSync(path, { bigint: true }) : undefined
+    if (entry && !entry.isFile()) throw reject(409, 'Queued attachments are unavailable')
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
-      const stat = fstatSync(fd)
-      if (!stat.isFile() || stat.size > bodyLimit) throw reject(409, 'Queued attachments are unavailable')
+      const stat = fstatSync(fd, { bigint: true })
+      if (!stat.isFile() || stat.size > bodyLimit || (entry && (entry.dev !== stat.dev || entry.ino !== stat.ino))) {
+        throw reject(409, 'Queued attachments are unavailable')
+      }
       const files: unknown = JSON.parse(readFileSync(fd, 'utf8'))
       if (!Array.isArray(files)) throw reject(409, 'Queued attachments are unavailable')
       return files

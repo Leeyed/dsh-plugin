@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path'
+import { posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { commandExecution } from './command-execution.mjs'
 import { textPrefix } from './preview-text.mjs'
@@ -90,15 +90,21 @@ export function codexCommandResult(content: unknown) {
 function localPath(path: unknown) {
   if (typeof path !== 'string' || !path.trim() || path.includes('\0')) return
   if (!path.startsWith('file://')) return path
-  try { return fileURLToPath(path) } catch { return }
+  try {
+    const url = new URL(path)
+    // Imported transcripts may have been recorded on another OS.
+    return fileURLToPath(url, { windows: /^\/[a-z]:\//i.test(url.pathname) || (process.platform === 'win32' && !!url.hostname) })
+  } catch { return }
 }
 
 function shellPath(path: unknown, cwd: unknown) {
   const file = localPath(path)
   if (!file) return
-  if (isAbsolute(file)) return file
+  if (win32.isAbsolute(file)) return file
   const directory = localPath(cwd)
-  if (directory && isAbsolute(directory)) return resolve(directory, file)
+  if (!directory) return
+  if (directory.startsWith('/') && !directory.startsWith('//')) return posix.resolve(directory, file)
+  if (win32.isAbsolute(directory)) return win32.resolve(directory, file)
 }
 
 const commandKinds = new Map([['read', 'read'], ['listFiles', 'search'], ['list_files', 'search'], ['search', 'search']])

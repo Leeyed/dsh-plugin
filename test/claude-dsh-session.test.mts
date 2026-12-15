@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { removeSavedSession, savedSession } from './session-db-fixture.mts'
+import { writeCli } from './fixtures/node-cli.mts'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -41,8 +42,8 @@ interface FixtureResponse {
 }
 type FixtureHandler = (req: FixtureRequest, res: FixtureResponse) => Promise<void>
 
-const cli = String.raw`#!/usr/bin/env node
-import { appendFileSync, createReadStream, existsSync, writeSync } from 'node:fs'
+const cli = String.raw`
+import { appendFileSync, existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const args = process.argv.slice(2)
@@ -62,8 +63,8 @@ if (pin && (process.env.ANTHROPIC_MODEL !== pin || !process.env.ANTHROPIC_API_KE
 appendFileSync('launches.jsonl', JSON.stringify({ id, resumed: Boolean(resume), pin }) + '\n')
 
 let model = pin ?? 'default'
-const send = frame => writeSync(1, JSON.stringify(frame) + '\n')
-const lines = createInterface({ input: createReadStream(null, { fd: 0 }) })
+const send = frame => process.stdout.write(JSON.stringify(frame) + '\n')
+const lines = createInterface({ input: process.stdin })
 lines.on('line', async line => {
   const request = JSON.parse(line)
   if (request.type === 'control_request') {
@@ -105,9 +106,13 @@ lines.on('line', async line => {
 test('Claude dsh model and effort selection stay within a provider and survive resume, fork, and parallel sessions', { timeout: 20_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'direct-chat-claude-dsh-'))
   const store = join(directory, 'direct-chat')
-  const originalEnv = { HOME: process.env.HOME, DSH_HOME: process.env.DSH_HOME, PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
+  const originalEnv = {
+    HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, DSH_HOME: process.env.DSH_HOME,
+    PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+  }
   const claudeHome = join(directory, 'claude-home')
   process.env.HOME = directory
+  process.env.USERPROFILE = directory
   process.env.DSH_HOME = directory
   process.env.PATH = directory + delimiter + originalEnv.PATH
   process.env.CLAUDE_CONFIG_DIR = claudeHome
@@ -118,12 +123,13 @@ test('Claude dsh model and effort selection stay within a provider and survive r
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
     }
-    await rm(directory, { recursive: true, force: true })
+    // Windows may still hold the fixture cwd while the CLI process tree exits.
+    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
   })
   await mkdir(store)
   const defaultOptions = { model: 'sonnet', thought_level: 'low' }
   await writeFile(join(store,'profiles.json'), JSON.stringify({ claude: { defaultOptions } }))
-  await writeFile(join(directory, 'claude'), cli, { mode: 0o700 })
+  await writeCli(directory, 'claude', cli, 'mjs')
   const { apply } = await import(`../index.mjs?claude-dsh=${directory}`)
   let handler: FixtureHandler
   const listeners = new Map<string, () => void>()
@@ -233,7 +239,7 @@ test('Claude dsh model and effort selection stay within a provider and survive r
   assert.ok(profile)
   assert.equal(catalog.defaultProfileId,'default')
   const native = await create('default')
-  assert.equal(native.status,201)
+  assert.equal(native.status,201,native.data.error)
   assert.equal(modelOption(native.data).currentValue,'sonnet')
   assert.equal(effortOption(native.data)?.currentValue,'default')
   assert.equal(native.data.capabilities.image,true)

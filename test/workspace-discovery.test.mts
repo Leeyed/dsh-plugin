@@ -111,6 +111,7 @@ test('only sidebar refresh registers CLI projects, never history reads or new se
   const {engine, call, mount, unload} = await pluginFixture(t, {custom:{}}, undefined, [], {workspaceRegistry:registry})
   await unload()
   process.env.HOME = home
+  if (process.platform === 'win32') process.env.USERPROFILE = home
   const entry = (cwd:string) => ({remoteId:randomUUID(), cwd, createdAt:1, updatedAt:2, messages:[{role:'user',text:'test'}]})
   const ambiguous = {...entry(fresh), workspaceDiscovery:false as const}
   engine.imports.push(entry(cwd), ambiguous)

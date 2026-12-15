@@ -6,6 +6,9 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { test, type TestContext } from 'node:test'
 import { claudeCliAdmin, codexCliAdmin, resolveCliCommand } from '../engines/cli-admin.mjs'
+import { writeCli } from './fixtures/node-cli.mts'
+
+const windows = process.platform === 'win32'
 
 async function fixture(t: TestContext, { isolatedAccounts = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'direct-chat-cli-auth-'))
@@ -29,16 +32,20 @@ async function fixture(t: TestContext, { isolatedAccounts = false } = {}) {
   }
   t.after(() => rm(directory, { recursive: true, force: true }))
   await mkdir(home)
-  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  const previous = process.env
+  // Keep native homedir() and the child process environment inside the fixture.
+  const hostHome = { HOME: previous.HOME, USERPROFILE: previous.USERPROFILE }
+  previous.HOME = previous.USERPROFILE = home
   t.after(() => {
-    for (const [key, value] of Object.entries(previous)) {
+    process.env = previous
+    for (const [key, value] of Object.entries(hostHome)) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
     }
   })
-  for (const [key, value] of Object.entries(env)) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
+  process.env = {
+    ...env, TMP: directory, TEMP: directory, TMPDIR: directory,
+    ...(windows ? { SystemRoot: previous.SystemRoot, ComSpec: previous.ComSpec } : {}),
   }
   return { directory, env }
 }
@@ -59,22 +66,22 @@ type ProfilesResponse = {
 
 test('Codex status recognizes a configured API key without returning its masked value', async t => {
   const { directory, env } = await fixture(t)
-  await writeFile(join(directory, 'codex'), `#!/bin/sh
-echo 'WARNING: test diagnostic' >&2
-echo 'API key configured - fixture-***value' >&2
-echo 'Authentication is checked when you send a request.' >&2
-`, { mode: 0o700 })
+  await writeCli(directory, 'codex', `
+console.error('WARNING: test diagnostic')
+console.error('API key configured - fixture-***value')
+console.error('Authentication is checked when you send a request.')
+`)
   assert.deepEqual(await codexCliAdmin.authStatus({ env }), {
     authenticated: true, account: 'API Key', label: 'API key configured',
   })
 })
 
-test('Codex version discovery prefers the selected cache unless a remote check is requested', { skip: process.platform === 'win32' }, async t => {
+test('Codex version discovery prefers the selected cache unless a remote check is requested', async t => {
   const { directory, env } = await fixture(t)
   const codexHome = join(env.HOME, '.codex')
   await mkdir(codexHome)
   await writeFile(join(codexHome, 'version.json'), JSON.stringify({ latest_version: '2.0.0' }))
-  await writeFile(join(directory, 'codex'), '#!/bin/sh\necho "codex 1.0.0"\n', { mode: 0o700 })
+  await writeCli(directory, 'codex', 'console.log("codex 1.0.0")')
   let online = true
   const remote = t.mock.method(globalThis, 'fetch', async () => {
     if (!online) throw new Error('fixture offline')
@@ -97,7 +104,7 @@ test('Codex status exposes the ChatGPT email as the verified account identity', 
   await mkdir(codexHome)
   const idClaims = Buffer.from(JSON.stringify({ email: 'codex@example.test' })).toString('base64url')
   await writeFile(join(codexHome, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { id_token: `fixture.${idClaims}.fixture` } }))
-  await writeFile(join(directory, 'codex'), '#!/bin/sh\necho "Logged in using ChatGPT"\n', { mode: 0o700 })
+  await writeCli(directory, 'codex', 'console.log("Logged in using ChatGPT")')
   assert.deepEqual(await codexCliAdmin.authStatus({ env }), {
     authenticated: true, account: 'codex@example.test (chatgpt)', label: 'Logged in using ChatGPT', identity: 'codex@example.test',
   })
@@ -106,19 +113,19 @@ test('Codex status exposes the ChatGPT email as the verified account identity', 
 test('Claude status reads JSON through a pipe and disregards diagnostics and stale OAuth metadata', async t => {
   const { directory, env } = await fixture(t)
   await writeFile(join(env.HOME, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'stale@example.test' } }))
-  await writeFile(join(directory, 'claude'), `#!/bin/sh
-${process.platform === 'linux' ? '[ -p /dev/stdout ] || exit 0' : ''}
-echo 'WARNING: test diagnostic' >&2
-echo '{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}'
-`, { mode: 0o700 })
+  await writeCli(directory, 'claude', `
+if (process.platform === 'linux' && !require('node:fs').fstatSync(1).isFIFO() && !require('node:fs').fstatSync(1).isSocket()) process.exit(0)
+console.error('WARNING: test diagnostic')
+console.log('{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}')
+`)
   assert.deepEqual(await claudeCliAdmin.authStatus({ env }), {
     authenticated: true, account: 'API Key', label: 'api_key',
   })
-  await writeFile(join(directory, 'claude'), '#!/bin/sh\necho \'{"loggedIn":true,"authMethod":"claude.ai","email":"active@example.test"}\'\n')
+  await writeCli(directory, 'claude', `console.log('{"loggedIn":true,"authMethod":"claude.ai","email":"active@example.test"}')`)
   assert.deepEqual(await claudeCliAdmin.authStatus({ env }), {
     authenticated: true, account: 'active@example.test', label: 'active@example.test', identity: 'active@example.test',
   })
-  await writeFile(join(directory, 'claude'), '#!/bin/sh\necho "WARNING: test diagnostic" >&2\n')
+  await writeCli(directory, 'claude', 'console.error("WARNING: test diagnostic")')
   assert.deepEqual(await claudeCliAdmin.authStatus({ env }), { authenticated: false })
 })
 
@@ -141,26 +148,30 @@ test('isolated OAuth accounts use their own credential directories for status an
     claude: { list: [{ id: 'other', kind: 'isolated', name: 'Claude other' }] },
     codex: { list: [{ id: 'other', kind: 'isolated', name: 'Codex other' }] },
   }))
-  await writeFile(join(directory, 'claude'), `#!/bin/sh
-credentials="$CLAUDE_SECURESTORAGE_CONFIG_DIR/auth"
-[ -n "$CLAUDE_SECURESTORAGE_CONFIG_DIR" ] || credentials="$CLAUDE_CONFIG_DIR/auth"
-case "$1 $2" in
-  '--version ') echo '2.1.330' ;;
-  'auth status')
-    if [ -n "$CLAUDE_CODE_USE_MANTLE" ]; then echo '{"loggedIn":true,"authMethod":"third_party","apiProvider":"mantle"}'
-    elif [ -f "$credentials" ]; then printf '{"loggedIn":true,"email":"%s"}\\n' "$(/bin/cat "$credentials")"
-    else echo '{"loggedIn":false}'; exit 1; fi ;;
-  'auth logout') /bin/rm "$credentials" ;;
-esac
-`, { mode: 0o700 })
-  await writeFile(join(directory, 'codex'), `#!/bin/sh
-case "$1 $2" in
-  '--version ') echo '0.171.0' ;;
-  'login status')
-    if [ -n "$OPENAI_FEDERATION_RULE_ID" ]; then echo 'Logged in using workload identity'
-    else echo 'Not logged in'; exit 1; fi ;;
-esac
-`, { mode: 0o700 })
+  await writeCli(directory, 'claude', `
+const { existsSync, readFileSync, unlinkSync } = require('node:fs')
+const { join } = require('node:path')
+const profile = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR
+const command = process.argv.slice(2).join(' ')
+if (command === '--version') console.log('2.1.330')
+else {
+  if (!${JSON.stringify([claudeDefault, claudeProfile])}.includes(profile)) process.exit(2)
+  const credentials = join(profile, 'auth')
+  if (command === 'auth logout') unlinkSync(credentials)
+  else if (command !== 'auth status') process.exit(2)
+  else if (process.env.CLAUDE_CODE_USE_MANTLE) console.log('{"loggedIn":true,"authMethod":"third_party","apiProvider":"mantle"}')
+  else if (existsSync(credentials)) console.log(JSON.stringify({ loggedIn: true, email: readFileSync(credentials, 'utf8') }))
+  else { console.log('{"loggedIn":false}'); process.exitCode = 1 }
+}
+`)
+  const installCodex = (version: string) => writeCli(directory, 'codex', `
+const command = process.argv.slice(2).join(' ')
+if (command === '--version') console.log(${JSON.stringify(version)})
+else if (command !== 'login status') process.exit(2)
+else if (process.env.OPENAI_FEDERATION_RULE_ID) console.log('Logged in using workload identity')
+else { console.log('Not logged in'); process.exitCode = 1 }
+`)
+  const codexExecutable = await installCodex('0.171.0')
 
   const { apply } = await fixturePlugin<RouteHandler>(new URL(`../index.mjs?${directory}`, import.meta.url).href)
   let handler: RouteHandler | undefined
@@ -177,23 +188,25 @@ esac
     return res.data as T
   }
   assert.equal((await call<CheckResponse>('POST', 'codex/check')).status.installed, true)
-  await rm(join(directory, 'codex'))
+  await rm(codexExecutable)
   const missing = (await call<CheckResponse>('POST', 'codex/check')).status
   assert.equal(missing.installed, false)
   assert.equal(missing.version, undefined)
-  await writeFile(join(directory, 'codex'), '#!/bin/sh\n[ "$1" = "--version" ] && echo 0.171.1\n', { mode: 0o700 })
+  await installCodex('0.171.1')
   const restored = (await call<CheckResponse>('POST', 'codex/check')).status
   assert.equal(restored.version, '0.171.1')
   assert.equal(restored.installed, true)
   const claude = (await call<ProfilesResponse>('GET', 'claude/profiles')).profiles.find(item => item.id === 'other')
   assert.ok(claude)
   assert.equal(claude.account, 'isolated@example.test')
-  assert.match(claude.loginCommand, /-u CLAUDE_CODE_USE_MANTLE\b/)
+  if (windows) assert.match(claude.loginCommand, /^powershell\.exe -NoProfile -Command '.*\$env:CLAUDE_CODE_USE_MANTLE=\$null;/)
+  else assert.match(claude.loginCommand, /-u CLAUDE_CODE_USE_MANTLE\b/)
   assert.match(claude.loginCommand, /CLAUDE_SECURESTORAGE_CONFIG_DIR=/)
   const codex = (await call<ProfilesResponse>('GET', 'codex/profiles')).profiles.find(item => item.id === 'other')
   assert.ok(codex)
   assert.equal(codex.authenticated, false)
-  assert.match(codex.loginCommand, /-u OPENAI_FEDERATION_RULE_ID\b/)
+  if (windows) assert.match(codex.loginCommand, /^powershell\.exe -NoProfile -Command '.*\$env:OPENAI_FEDERATION_RULE_ID=\$null;/)
+  else assert.match(codex.loginCommand, /-u OPENAI_FEDERATION_RULE_ID\b/)
   await call('POST', 'claude/logout', { profileId: 'other' })
   await assert.rejects(readFile(join(claudeProfile, 'auth')), { code: 'ENOENT' })
   assert.equal(await readFile(join(claudeDefault, 'auth'), 'utf8'), 'default@example.test')

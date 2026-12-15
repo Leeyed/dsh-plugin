@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { join } from 'node:path'
+import { fixtureEnv, writeCli } from './fixtures/node-cli.mts'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { engine as codexEngine } from '../engines/codex.mjs'
@@ -717,17 +718,16 @@ lines.on('line', line => {
 })
 `
 
-const oldPath = process.env.PATH
+const originalEnv = process.env
 let cwd: string
-before(() => {
+before(async () => {
   cwd = mkdtempSync(join(tmpdir(), 'dsh-direct-chat-engines-'))
-  writeFileSync(join(cwd, 'codex'), codex, { mode: 0o700 })
-  writeFileSync(join(cwd, 'claude'), claude, { mode: 0o700 })
-  process.env.PATH = cwd + delimiter + oldPath
+  await writeCli(cwd, 'codex', codex, 'mjs')
+  await writeCli(cwd, 'claude', claude, 'mjs')
+  process.env = fixtureEnv(cwd)
 })
 after(() => {
-  if (oldPath === undefined) delete process.env.PATH
-  else process.env.PATH = oldPath
+  process.env = originalEnv
   if (cwd) rmSync(cwd, { recursive: true, force: true })
 })
 

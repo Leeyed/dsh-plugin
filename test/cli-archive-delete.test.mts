@@ -9,12 +9,12 @@ import agyEngine from '../engines/agy.mjs'
 import { nativeId } from '../server/native-history.mjs'
 import { sessionTranscript } from '../server/claude-fork.mjs'
 import { historyDirectory } from '../server/session-history-source.mjs'
-import { deleteFixture, mount, type Apply } from './delete-fixture.mts'
-import { copyFixtureRuntime } from './fixture-runtime.mts'
+import { mount, type Apply } from './delete-fixture.mts'
+import { copyFixtureRuntime, fixtureHome } from './fixture-runtime.mts'
 import { hasSavedSession } from './session-db-fixture.mts'
 
 test('Claude lookup, fork and deletion agree on inherited and explicitly unset configuration directories', async t => {
-  const { temp } = await deleteFixture(t, 'dchat-claude-home-')
+  const { temp } = await fixtureHome(t, 'dchat-claude-home-')
   const host = join(temp, 'host'), account = join(temp, 'account'), custom = join(account, '.claude')
   const previous = process.env.CLAUDE_CONFIG_DIR
   t.after(() => {
@@ -39,7 +39,7 @@ test('Claude lookup, fork and deletion agree on inherited and explicitly unset c
 })
 
 test('claudeEngine.deleteSession removes transcript jsonl and subagent directory and evicts cache', async t => {
-  const { temp: root } = await deleteFixture(t, 'dchat-claude-del-')
+  const { temp: root } = await fixtureHome(t, 'dchat-claude-del-')
 
   const configDir = join(root, '.claude')
   const projectDir = join(configDir, 'projects', '-workspace-demo')
@@ -78,7 +78,7 @@ test('agyEngine exposes supportsDelete and deleteSession', () => {
 })
 
 test('archived CLI sessions (native and local) advertise actions.delete and delete cleanly including by native alias', async t => {
-  const { temp, store } = await deleteFixture(t, 'dchat-archived-del-')
+  const { temp, store, defer } = await fixtureHome(t, 'dchat-archived-del-')
 
   const codexRecord = { id: randomUUID(), engine: 'codex', remoteId: randomUUID(), cwd: temp, title: 'Archived Codex', archived: true, messages: [{ role: 'user', text: 'hi' }], options: [] }
   const claudeRecord = { id: randomUUID(), engine: 'claude', remoteId: randomUUID(), cwd: temp, title: 'Archived Claude', archived: true, messages: [{ role: 'user', text: 'hi' }], options: [] }
@@ -134,7 +134,7 @@ test('archived CLI sessions (native and local) advertise actions.delete and dele
   const registry: { deletedCalls: { engine: string }[] } = await import(pathToFileURL(join(temp, 'registry.mjs')).href)
   const { entries }: { entries: Map<string, unknown> } = await import(pathToFileURL(join(temp, 'server', 'native-history.mjs')).href)
   const { call, dispose, rows } = mount(apply)
-  t.after(dispose)
+  defer(dispose)
 
   const list = await rows()
   for (const r of [codexRecord, claudeRecord, agyRecord]) {

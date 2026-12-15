@@ -1,9 +1,8 @@
-import { fixturePlugin } from './fixture-runtime.mts'
+import { copyFixtureRuntime, fixtureHome, fixturePlugin } from './fixture-runtime.mts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { copyFixtureRuntime } from './fixture-runtime.mts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -104,14 +103,7 @@ test('codex and claude history readers sanitize raw <conversation_handoff> fallb
 })
 
 test('codex handoff protects title before native rename and invokes adapter.rename on Turn 1 completion', async t => {
-  const temp = await mkdtemp(join(tmpdir(), 'dchat-handoff-host-'))
-  const savedHome = process.env.DSH_HOME
-  process.env.DSH_HOME = temp
-  t.after(async () => {
-    if (savedHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = savedHome
-    await rm(temp, { recursive: true, force: true })
-  })
+  const { temp, defer } = await fixtureHome(t, 'dchat-handoff-host-')
 
   await copyFixtureRuntime(temp)
 
@@ -155,13 +147,11 @@ test('codex handoff protects title before native rename and invokes adapter.rena
   const { nativeId } = await import('../server/native-history.mjs')
 
   let dispatch: Dispatch | undefined
-  let dispose: Dispose | undefined
   apply({
-    effect(fn: () => Dispose) { dispose = fn() },
+    effect(fn: () => Dispose) { defer(fn()) },
     connection: { admit(req: FixtureRequest) { return req.headers.cookie ? { peer: { principal: { kind: 'owner' } } } : { rejection: 401 } } },
     webServer: { register(route: { handler: Dispatch }) { dispatch = route.handler; return () => {} } },
   })
-  t.after(() => dispose?.())
 
   const call = async (method: string, url: string, body?: unknown) => {
     const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), {

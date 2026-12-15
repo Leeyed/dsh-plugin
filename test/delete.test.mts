@@ -7,8 +7,9 @@ import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { nativeId } from '../server/native-history.mjs'
 import { engine as agy } from '../engines/agy.mjs'
-import { deleteFixture, mount, type Apply } from './delete-fixture.mts'
-import { copyFixtureRuntime } from './fixture-runtime.mts'
+import { mount, type Apply } from './delete-fixture.mts'
+import { copyFixtureRuntime, fixtureHome } from './fixture-runtime.mts'
+import { writeCli } from './fixtures/node-cli.mts'
 import { hasSavedSession } from './session-db-fixture.mts'
 
 type DeleteInput = { remoteId: string; env?: NodeJS.ProcessEnv }
@@ -18,17 +19,17 @@ type FixtureRegistry = {
   settleTurn(result: { stopReason: 'cancelled' }): void
 }
 
-test('a custom CLI can verify deletion on confirmation even when the host CLI lacks it', {skip:process.platform==='win32'}, async t => {
-  const {temp,store}=await deleteFixture(t,'dchat-delete-path-')
+test('a custom CLI can verify deletion on confirmation even when the host CLI lacks it', async t => {
+  const {temp,store,defer}=await fixtureHome(t,'dchat-delete-path-')
   await copyFixtureRuntime(temp)
   await mkdir(store,{recursive:true})
   const log=join(temp,'calls')
-  await writeFile(join(temp,'codex'),`#!${process.execPath}
+  await writeCli(temp, 'codex', `
     import { appendFileSync } from 'node:fs'
     const help=process.argv.includes('--help')
     appendFileSync(${JSON.stringify(log)},help?'probe ':'delete ')
     if(help) console.log('delete --force')
-  `,{mode:0o700})
+  `, 'mjs')
   await writeFile(join(temp,'registry.mjs'),`
     import {engine} from './engines/codex.mjs'
     const provider={id:engine.id,label:engine.label,deleteSession:engine.deleteSession,
@@ -41,7 +42,7 @@ test('a custom CLI can verify deletion on confirmation even when the host CLI la
     remoteId:randomUUID(),cwd:temp,profileId:id===custom?'custom':'default',messages:[{role:'user',text:'fixture'}],options:[]}))
   const {apply}: {apply:Apply}=await import(pathToFileURL(join(temp,'index.mjs')).href)
   const host=mount(apply)
-  t.after(host.dispose)
+  defer(host.dispose)
   const rows=await host.rows()
   assert.equal(rows.find(row=>row.id===ordinary)?.actions?.delete,false)
   assert.equal(rows.find(row=>row.id===custom)?.actions?.delete,true)
@@ -51,7 +52,7 @@ test('a custom CLI can verify deletion on confirmation even when the host CLI la
 })
 
 test('confirmed native deletion serializes changes and clears only the verified thread and aliases', async t => {
-  const { temp, store } = await deleteFixture(t, 'dchat-delete-')
+  const { temp, store, defer } = await fixtureHome(t, 'dchat-delete-')
   const root=record('codex')
   const alias={...root,id:randomUUID()}
   const child=record('codex',root.id)
@@ -114,8 +115,9 @@ test('confirmed native deletion serializes changes and clears only the verified 
   const { apply }: { apply: Apply } = await import(pathToFileURL(join(temp, 'index.mjs')).href)
   const registry: FixtureRegistry = await import(pathToFileURL(join(temp, 'registry.mjs')).href)
   const { entries }: { entries: Map<string, unknown> } = await import(pathToFileURL(join(temp, 'server', 'native-history.mjs')).href)
-  const { call, dispose, rows } = mount(apply)
-  t.after(dispose)
+  let mounted: ReturnType<typeof mount> | undefined = mount(apply)
+  defer(() => mounted?.dispose())
+  const { call, rows } = mounted
   const path='/'+root.id
   const remove=(id: string,body={confirmId:id},authenticated=true)=>call('DELETE','/'+id,body,authenticated)
   assert.equal((await rows()).find(row=>row.id===root.id)?.actions?.delete,true)
@@ -189,7 +191,8 @@ test('confirmed native deletion serializes changes and clears only the verified 
   assert.deepEqual(JSON.parse(await readFile(archive,'utf8')),[[parallel.id,false]])
 
   // Deleting a session bound to an isolated Codex account forwards its CODEX_HOME env to provider.deleteSession.
-  await dispose()
+  await mounted.dispose()
+  mounted = undefined
   const isolatedId = 'iso-codex'
   const isolatedSession = { ...record('codex'), profileId: isolatedId }
   await writeFile(join(store, 'profiles.json'), JSON.stringify({
@@ -204,8 +207,8 @@ test('confirmed native deletion serializes changes and clears only the verified 
   await mkdir(oldRuntime, { recursive: true })
   const detached = join(oldRuntime, 'antigravity-oauth-token')
   await writeFile(detached, 'detached fixture', { mode: 0o600 })
-  const isolatedHost = mount(apply)
-  t.after(isolatedHost.dispose)
+  mounted = mount(apply)
+  const isolatedHost = mounted
   let deletedEnv: NodeJS.ProcessEnv | undefined
   registry.onRemove(async input => { deletedEnv = input.env })
   const previous = registry.invocation

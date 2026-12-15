@@ -171,12 +171,26 @@ async function spawnTerminalProcess(ctx, getDshRequire, { shellPath, cwd, cols, 
     cwd,
     env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" }
   });
+  let terminated = false;
+  function terminate() {
+    if (terminated) return;
+    pty.kill();
+    terminated = true;
+  }
   return {
     onData: (listener) => pty.onData(listener),
-    onExit: (listener) => pty.onExit(listener),
+    onExit: (listener) => pty.onExit((event) => {
+      if (process.platform === "win32") {
+        try {
+          terminate();
+        } catch {
+        }
+      }
+      listener(event);
+    }),
     write: (data) => pty.write(data),
     resize: (cols2, rows2) => pty.resize(cols2, rows2),
-    terminate: () => pty.kill()
+    terminate
   };
 }
 export {

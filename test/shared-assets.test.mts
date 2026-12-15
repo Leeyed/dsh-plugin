@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -100,7 +101,7 @@ test('scanSharedAssets detects diverged profiles, distinguishes history-bearing 
 
     // Explicit migration rescues BOTH active and orphan history into native with timestamped backup
     const migrated = migrateProfileHistories({ home, dshHome, store, profilesByEngine, includeOrphans: true })
-    assert.equal(migrated.ok, true)
+    assert.equal(migrated.ok, true, migrated.warnings.join('; '))
     assert.equal(migrated.migratedCount, 2)
     assert.ok(migrated.backupDir && existsSync(migrated.backupDir))
 
@@ -299,6 +300,29 @@ test('per-skill scope CRUD prevents duplicates across 1, 2-3, and 4 engines and 
     if (oldClaudeDir !== undefined) process.env.CLAUDE_CONFIG_DIR = oldClaudeDir
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('Windows instruction relinking copies the shared file when symlink permission is denied', { skip: process.platform !== 'win32' }, t => {
+  const { root, home, dshHome, store } = makeEnv()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const original = join(home, 'old.md')
+  const target = join(dshHome, 'AGENTS.md')
+  writeFileSync(original, 'old')
+  symlinkSync(original, target, 'file')
+  mkdirSync(join(home, '.agents'))
+  writeFileSync(join(home, '.agents', 'AGENTS.md'), 'shared')
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  t.mock.method(fs, 'symlinkSync', () => {
+    throw Object.assign(new Error('symlink denied'), { code: 'EPERM' })
+  })
+  syncBuiltinESMExports()
+  saveEngineInstruction({ home, dshHome, store, engine: 'dsh', includeShared: true })
+  assert.equal(lstatSync(target).isSymbolicLink(), false)
+  assert.equal(readFileSync(target, 'utf8'), 'shared')
+  assert.equal(readFileSync(original, 'utf8'), 'old')
 })
 
 test('global instructions compose shared + engine-specific rules, propagate shared edits, and safely detach symlinks', () => {

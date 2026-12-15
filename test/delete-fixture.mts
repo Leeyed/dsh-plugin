@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import type { TestContext } from 'node:test'
 
 type Request = Readable & { url: string; method: string; headers: { cookie: string } }
 type Response = EventEmitter & { writeHead(status: number): void; write(): void; end(str?: string): void }
@@ -15,18 +11,6 @@ export type Apply = (ctx: {
   connection: { admit(req: Request): { peer: { principal: { kind: 'owner' } } } | { rejection: 401 } }
   webServer: { register(route: { handler: Dispatch }): () => void }
 }) => void
-
-export async function deleteFixture(t: TestContext, prefix: string) {
-  const temp = await mkdtemp(join(tmpdir(), prefix))
-  const savedHome = process.env.DSH_HOME
-  process.env.DSH_HOME = temp
-  t.after(async () => {
-    if (savedHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = savedHome
-    await rm(temp, { recursive: true, force: true })
-  })
-  return { temp, store: join(temp, 'direct-chat') }
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)

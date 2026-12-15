@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -36,6 +36,24 @@ test('legacy contexts stay readable but only matching full Markdown bodies can b
   }
   assert.equal(store.readTranscript('in.tact'), null)
   assert.equal(store.readDisplayContext('in.tact'), null)
+})
+
+test('Windows transcript replacement keeps both the previous and the new export read-only', {skip: process.platform !== 'win32'}, async t => {
+  const store = createHandoffStore(await fixture(t))
+  const file = store.writeTranscript('replace', 'original')
+  const reader = await open(file, 'r')
+  try {
+    assert.throws(() => store.writeTranscript('replace', 'busy'))
+    assert.equal(await readFile(file, 'utf8'), 'original')
+    assert.equal((await stat(file)).mode & 0o222, 0)
+  } finally { await reader.close() }
+  store.writeTranscript('replace', 'updated')
+  assert.equal(await readFile(file, 'utf8'), 'updated')
+  assert.equal((await stat(file)).mode & 0o222, 0)
+  assert.deepEqual(await readdir(store.root), ['replace.md'])
+  await link(file, join(store.root, 'alias.md'))
+  assert.throws(() => store.writeTranscript('replace', 'unexpected'))
+  assert.equal((await stat(file)).mode & 0o222, 0)
 })
 
 test('legacy counts must follow twelve known labels and the entire export must match', async t => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -7,6 +8,32 @@ import { test } from 'node:test'
 import { agyDataDirectory, migrateAgySharedHistory, prepareAgyDshSessionDirectory } from '../server/agy-session-history.mjs'
 
 const summaries = 'conversation_summaries.db'
+
+test('Windows AGY reuses matching junctions and hard links and rejects an unrelated index',
+  { skip: process.platform !== 'win32' }, t => {
+    const home = mkdtempSync(join(tmpdir(), 'direct-chat-agy-links-'))
+    const { symlinkSync } = fs
+    let conflict = false
+    t.after(() => {
+      t.mock.restoreAll()
+      syncBuiltinESMExports()
+      rmSync(home, { recursive: true, force: true })
+    })
+    // Simulate another creator winning the race before each link operation.
+    t.mock.method(fs, 'symlinkSync', (target: string, path: string, type?: fs.symlink.Type) => {
+      if (type === 'junction') symlinkSync(target, path, type)
+      else if (conflict) writeFileSync(path, '')
+      else fs.linkSync(target, path)
+      throw Object.assign(new Error('already exists'), { code: 'EEXIST' })
+    })
+    syncBuiltinESMExports()
+    const { appDataDirectory, cleanup } = prepareAgyDshSessionDirectory({ home })
+    assertSharedFile(join(agyDataDirectory(home), summaries), join(appDataDirectory, summaries))
+    cleanup()
+    conflict = true
+    assert.throws(() => prepareAgyDshSessionDirectory({ home }), /unexpected entry/)
+    assert.ok(existsSync(join(agyDataDirectory(home), summaries)))
+  })
 
 function assertSharedFile(source: string, target: string) {
   if (process.platform !== 'win32') assert.ok(lstatSync(target).isSymbolicLink())
@@ -40,7 +67,8 @@ test('migrateAgySharedHistory merges legacy isolated sessions into native AGY st
   isoDb.prepare('INSERT INTO conversation_summaries VALUES (?, ?)').run('legacy-only', 'Legacy Title')
   isoDb.close()
 
-  migrateAgySharedHistory(nativeAgy, isolatedAgy)
+  const { db } = migrateAgySharedHistory(nativeAgy, isolatedAgy)
+  assert.equal(db.status, 'migrated', JSON.stringify(db))
 
   assert.equal(readFileSync(join(nativeAgy, 'conversations', 'shared.db'), 'utf8'), 'native-newer')
   assert.equal(readFileSync(join(nativeAgy, 'conversations', 'legacy-only.db'), 'utf8'), 'legacy')

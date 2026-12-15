@@ -14,6 +14,7 @@ import { engine as codex } from '../engines/codex.mjs'
 import { engine as claude } from '../engines/claude.mjs'
 import { history as agyHistory } from '../engines/agy-history.mjs'
 import { nativeRevision } from '../server/session-history-source.mjs'
+import { codexCommandActivity } from '../server/codex-tool-activity.mjs'
 
 test('external engines cannot claim the DSH host identity',()=>{
   const registry=createEngineRegistry({engines:[]})
@@ -88,6 +89,16 @@ test('finds Codex native spawn edges and reads CLI dates and messages', async t 
   refreshed.prepare('UPDATE threads SET name=?, history_mode=? WHERE id=?').run('Current native name', 'paginated', parent)
   refreshed.close()
   assert.equal((await catalog.list(true)).get(nativeId('codex', parent))?.nativeTitle, 'Current native name')
+})
+
+test('Codex locations retain the path syntax of the recorded working directory', () => {
+  const paths = (cwd: string, path: string) => codexCommandActivity([{type:'read', path}], cwd).locations
+  assert.deepEqual(paths('file:///C:/work%20tree/src', '../notes.md'), [{path:'C:\\work tree\\notes.md'}])
+  assert.deepEqual(paths('file:///work%20tree/src', '../notes.md'), [{path:'/work tree/notes.md'}])
+  assert.deepEqual(paths('C:\\work', 'src\\docs.md'), [{path:'C:\\work\\src\\docs.md'}])
+  assert.deepEqual(paths('/work', 'file:///C:/notes.md'), [{path:'C:\\notes.md'}])
+  assert.equal(paths('file:///work%2Ftree', 'notes.md'), undefined)
+  assert.equal(paths('relative', 'notes.md'), undefined)
 })
 
 test('imports Codex tool locations from completed items and older patch events', async t => {
@@ -321,6 +332,8 @@ for (const mode of ['replace','rewrite','append','continuous']) test(`AGY handle
       count++
       if (mode === 'replace') {
         writeFileSync(path+'.new',after)
+        // Windows allows rotating an open log but refuses to overwrite it.
+        if (process.platform === 'win32') renameSync(path,path+'.old')
         renameSync(path+'.new',path)
       } else if (mode === 'rewrite') writeFileSync(path,after)
       else writeFileSync(path,after,{flag:'a'})

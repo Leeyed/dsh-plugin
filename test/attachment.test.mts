@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { setImmediate } from 'node:timers/promises'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import type { EngineMedia } from '../engines/types.mjs'
 import type { sendDocument } from '../server/workspace-file.mjs'
@@ -15,7 +15,7 @@ type OfficeKit = NonNullable<Parameters<typeof sendDocument>[4]['officeKit']>
 type Request = Readable & { url: string; method: string; headers: Record<string,string> }
 type Response = Parameters<typeof sendDocument>[0] & {status?: number; headers?: Record<string,string | number>}
 type Dispatch = (req: Request, res: Response) => Promise<void>
-type Dispose = () => void
+type Dispose = () => void | Promise<void>
 type Apply = (ctx: {
   effect(fn: () => Dispose): void
   get(name: string): OfficeKit | undefined
@@ -33,15 +33,33 @@ type Session = { messages: { text: string; attachments: {
 }[] }[] }
 type Preview = { path: string; text?: string; data?: string; mediaKind?: string; documentKind?: string }
 
-test('generic uploads use private session paths, retain previews and preserve native media', async t => {
-  const dir = await mkdtemp(join(tmpdir(),'dchat-attachments-'))
+async function attachmentFixture(t: TestContext, prefix: string) {
+  const dir = await mkdtemp(join(tmpdir(),prefix))
   const previousHome = process.env.DSH_HOME
   process.env.DSH_HOME = dir
+  const disposers = new Set<Dispose>()
   t.after(async () => {
-    if (previousHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = previousHome
-    await rm(dir,{recursive:true,force:true})
+    try {
+      for (const dispose of disposers) await dispose()
+    } finally {
+      if (previousHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previousHome
+      await rm(dir,{recursive:true,force:true})
+    }
   })
+  function mount(apply: Apply, moduleUrl: string, officeKit?: OfficeKit) {
+    const { call, dispose } = mountPlugin(apply,moduleUrl,officeKit)
+    disposers.add(dispose)
+    return { call, async dispose() {
+      await dispose()
+      disposers.delete(dispose)
+    } }
+  }
+  return { dir, mount }
+}
+
+test('generic uploads use private session paths, retain previews and preserve native media', async t => {
+  const { dir, mount } = await attachmentFixture(t,'dchat-attachments-')
   const fixture = `
     import { randomUUID } from 'node:crypto'
     export const calls = []
@@ -74,7 +92,6 @@ test('generic uploads use private session paths, retain previews and preserve na
   const mock: Mock = await import(moduleUrl)
   const { apply } = await fixturePlugin<Dispatch>()
   const { call, dispose } = mount(apply,moduleUrl)
-  t.after(dispose)
   const create = () => call<Created>('POST','',{engine:'mock',cwd:dir})
   const source = (await create()).data.id
   const sibling = (await create()).data.id
@@ -127,8 +144,10 @@ test('generic uploads use private session paths, retain previews and preserve na
   assert.deepEqual(reference,{name:'example_.md',mimeType:'application/octet-stream',path:join(media,attachments[0].previewId+'.md')})
   assert.equal(await readFile(reference.path,'utf8'),'hello')
   assert.equal((await stat(empty.path)).size,0)
-  assert.equal((await stat(reference.path)).mode & 0o777,0o600)
-  assert.equal((await stat(media)).mode & 0o777,0o700)
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(reference.path)).mode & 0o777,0o600)
+    assert.equal((await stat(media)).mode & 0o777,0o700)
+  }
   assert.ok(!savedSession(store,source).includes(reference.path))
   assert.deepEqual((await getAttachment(source,attachments[0].previewId)).data,{path:'example_.md',text:'hello',truncated:false})
   assert.equal((await getAttachment(source,attachments[1].previewId)).data.text,'')
@@ -169,19 +188,11 @@ test('generic uploads use private session paths, retain previews and preserve na
   assert.equal((await getAttachment(fork.data.id,attachments[0].previewId)).data.text,'hello')
   await dispose()
   const reopened = mount(apply,moduleUrl)
-  t.after(reopened.dispose)
   assert.equal((await reopened.call<Preview>('GET',`/${fork.data.id}/attachment?key=${attachments[0].previewId}`)).data.text,'hello')
 })
 
 test('document routes return scoped preview bytes and use the host Office converter', async t => {
-  const dir = await mkdtemp(join(tmpdir(),'dchat-documents-'))
-  const previousHome = process.env.DSH_HOME
-  process.env.DSH_HOME = dir
-  t.after(async () => {
-    if (previousHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = previousHome
-    await rm(dir,{recursive:true,force:true})
-  })
+  const { dir, mount } = await attachmentFixture(t,'dchat-documents-')
   const modulePath = join(dir,'mock.mjs')
   await writeFile(modulePath,`import {randomUUID} from 'node:crypto';
     import {join} from 'node:path';
@@ -220,8 +231,7 @@ test('document routes return scoped preview bytes and use the host Office conver
   const entry = '../index.mjs?document-routes-test'
   const {apply}: {apply: Apply} = await import(entry)
   const moduleUrl = pathToFileURL(modulePath).href
-  const {call,dispose} = mount(apply,moduleUrl,converter)
-  t.after(dispose)
+  const {call} = mount(apply,moduleUrl,converter)
   const create = async () => (await call<Created>('POST','',{engine:'mock',cwd:workspace})).data.id
   const source = await create()
   const sibling = await create()
@@ -260,7 +270,7 @@ test('document routes return scoped preview bytes and use the host Office conver
   assert.equal((await call('GET',`/${sibling}/document?${new URLSearchParams({path:privatePath})}`)).status,403)
   await t.test('downloads stream original bytes from the workspace tree only', async () => {
     const download = (path: string,id=source) => call('GET',`/${id}/download?${new URLSearchParams({path})}`)
-    const name = '原始 "文档".docx'
+    const name = process.platform === 'win32' ? '原始 100%文档.docx' : '原始 "文档".docx'
     await writeFile(join(workspace,name),office)
     const original = await download(name)
     assert.equal(original.status,200)
@@ -319,12 +329,11 @@ test('document routes return scoped preview bytes and use the host Office conver
   replaceSource = true
   assert.equal((await document('example.docx')).status,409)
   const unavailable = mount(apply,moduleUrl)
-  t.after(unavailable.dispose)
   const noConverter = (await unavailable.call<Created>('POST','',{engine:'mock',cwd:workspace})).data.id
   assert.equal((await unavailable.call('GET',`/${noConverter}/document?path=example.docx`)).status,503)
 })
 
-function mount(apply: Apply,moduleUrl: string,officeKit?: OfficeKit) {
+function mountPlugin(apply: Apply,moduleUrl: string,officeKit?: OfficeKit) {
   const hooks: {handler?: Dispatch; dispose?: Dispose} = {}
   apply({
     effect(fn){hooks.dispose=fn()},

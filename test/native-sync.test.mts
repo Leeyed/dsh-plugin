@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { copyFixtureRuntime } from './fixture-runtime.mts'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { copyFixtureRuntime, fixtureHome } from './fixture-runtime.mts'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
@@ -28,15 +27,7 @@ type Apply = (ctx:{effect(fn:()=>Dispose):void; connection:{admit():{peer:{princ
   webServer:{register(route:{handler:Dispatch}):()=>void}}) => void
 
 test('web and imported sessions synchronize terminal history and resume the same native conversation', async t => {
-  const temp = await mkdtemp(join(tmpdir(), 'dchat-native-sync-'))
-  const store = join(temp, 'direct-chat')
-  const savedHome = process.env.DSH_HOME
-  process.env.DSH_HOME = temp
-  t.after(async () => {
-    if (savedHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = savedHome
-    await rm(temp, { recursive: true, force: true })
-  })
+  const { temp, store, defer } = await fixtureHome(t, 'dchat-native-sync-')
 
   const remoteId = randomUUID()
   const id = nativeId('agy', remoteId)
@@ -156,7 +147,7 @@ test('web and imported sessions synchronize terminal history and resume the same
   }
   await writeFile(join(store, 'profiles.json'), JSON.stringify({ agy: { list: [{ id: isolated, kind: 'isolated', name: 'Work' }] } }))
   const { call, openEvents, dispose } = mount(apply)
-  t.after(dispose)
+  defer(dispose)
 
   await t.test('a switched Codex import merges the current native thread without becoming its own child', async () => {
     const view = await call('GET', '/' + switchedCodexId)
@@ -185,7 +176,7 @@ test('web and imported sessions synchronize terminal history and resume the same
     if (key !== 'isolated') {
       const additions = terminal.messages.splice(2)
       const stream = openEvents(saved[key])
-      t.after(() => stream.close())
+      defer(stream.close)
       await new Promise(resolve => setTimeout(resolve, 30))
       // A pre-existing adapter loaded the old context.
       if (key === 'codex') await call('POST', path + '/configure', { id: 'fixture', value: 'fixture' })
@@ -309,7 +300,7 @@ test('web and imported sessions synchronize terminal history and resume the same
   assert.equal(first.data.messages.length, 2)
 
   const stream = openEvents(id)
-  t.after(() => stream.close())
+  defer(stream.close)
   await new Promise(resolve => setTimeout(resolve, 40))
 
   // Simulate terminal AGY adding a new turn while the DSH adapter is open.

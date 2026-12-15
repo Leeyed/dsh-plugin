@@ -41,12 +41,22 @@ export function profileLoginCommand(provider: { id: string; loginCommand?: strin
   const base = provider?.loginCommand || provider?.id || ''
   if (!base) return ''
   if (!env) return base
-  const unset = Object.entries(env).filter(([, value]) => value === undefined).map(([key]) => '-u ' + key)
-  const prefix = Object.entries(env)
-    .filter(([k, v]) => v && ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'DBUS_SESSION_BUS_ADDRESS', 'ANTIGRAVITY_CREDENTIAL_SCOPE'].includes(k))
+  const unset = Object.entries(env).filter(([key, value]) => value === undefined && /^[A-Z_][A-Z0-9_]*$/i.test(key)).map(([key]) => key)
+  const allowed = ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'DBUS_SESSION_BUS_ADDRESS', 'ANTIGRAVITY_CREDENTIAL_SCOPE']
+  if (process.platform === 'win32') allowed.push('SSH_CONNECTION')
+  const entries = Object.entries(env).filter(([k, v]) => v && allowed.includes(k))
+  if (process.platform === 'win32') {
+    if (!unset.length && !entries.length) return base
+    // A child PowerShell keeps profile overrides out of the user's next login.
+    const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'"
+    const script = [...unset.map(key => `$env:${key}=$null`),
+      ...entries.map(([key, value]) => `$env:${key}=${quote(value!)}`), base].join('; ')
+    return 'powershell.exe -NoProfile -Command ' + quote(script)
+  }
+  const prefix = entries
     .map(([k, v]) => `${k}='${(v ?? '').replaceAll("'", "'\\''")}'`)
     .join(' ')
-  return [unset.length ? 'env ' + unset.join(' ') : '', prefix, base].filter(Boolean).join(' ')
+  return [unset.length ? 'env -u ' + unset.join(' -u ') : '', prefix, base].filter(Boolean).join(' ')
 }
 
 export function createEngineLogins({ store, signal, engineProfiles, readProfiles, writeProfiles, nativeDefaultProfileId,

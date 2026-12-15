@@ -51,17 +51,20 @@ export function last<T>(values:T[]) { return required(values.at(-1)) }
 
 export async function fixture(t:TestContext, profiles:object, llm?:object, sessionConfigs:object[]=[], services:object={}) {
   const dir=await mkdtemp(join(tmpdir(),'direct-chat-accounts-'))
-  const oldHome=process.env.HOME, old=process.env.DSH_HOME
+  const oldHome=process.env.HOME, oldProfile=process.env.USERPROFILE, old=process.env.DSH_HOME
   process.env.HOME=join(dir,'native-home')
+  if (process.platform==='win32') process.env.USERPROFILE=process.env.HOME
   process.env.DSH_HOME=dir
   let dispose:Dispose | undefined
   t.after(async()=>{
     await dispose?.()
+    if (oldProfile===undefined) delete process.env.USERPROFILE
+    else process.env.USERPROFILE=oldProfile
     if (oldHome===undefined) delete process.env.HOME
     else process.env.HOME=oldHome
     if (old===undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME=old
-    await rm(dir,{recursive:true,force:true})
+    await rm(dir,{recursive:true,force:true,maxRetries:3})
   })
   const store=join(dir,'direct-chat')
   await mkdir(store)

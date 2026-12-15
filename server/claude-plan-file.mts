@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
+import { inside } from './workspace-contained.mjs'
 
 const claudePlanLimit = 64 * 1024
 
@@ -15,7 +16,7 @@ export function claudePlanPath(cwd: string, env: Readonly<NodeJS.ProcessEnv>, ca
   const target = resolve(cwd, candidate)
   const configDir = resolve(cwd, env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), '.claude'))
   const roots: [string, string][] = [[cwd, join('.claude', 'plans')], [configDir, 'plans']]
-  const root = roots.find(([base, plans]) => target.startsWith(resolve(base, plans) + sep))
+  const root = roots.find(([base, plans]) => inside(resolve(base, plans), target))
   if (root) return { target, root }
 }
 
@@ -29,10 +30,10 @@ export function readClaudePlanText(cwd: string, env: Readonly<NodeJS.ProcessEnv>
     const [base, plans] = plan.root
     const root = resolve(realpathSync(base), plans)
     const canonical = realpathSync(plan.target)
-    if (!canonical.startsWith(root + sep)) return ''
+    if (!inside(root, canonical)) return ''
     fd = openSync(canonical, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     const actual = realpathSync(process.platform === 'linux' ? '/proc/self/fd/' + fd : canonical)
-    if (!actual.startsWith(root + sep) || !fstatSync(fd).isFile()) return ''
+    if (!inside(root, actual) || !fstatSync(fd).isFile()) return ''
     const bytes = Buffer.allocUnsafe(claudePlanLimit)
     return bytes.subarray(0, readSync(fd, bytes)).toString('utf8').trim()
   } catch {

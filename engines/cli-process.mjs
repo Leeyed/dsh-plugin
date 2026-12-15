@@ -115,27 +115,58 @@ function resolveCommand(bin, env, platform) {
   }
   return { command: resolvedPath, argsPrefix: [], resolvedPath, isBatch: false };
 }
+function windowsBatchArgs(path, args) {
+  const escape = (value) => value.replace(/[()%!^"<>&| \t,;=]/g, "^$&");
+  const words = args.map((arg) => {
+    if (/[\r\n]/.test(arg)) throw new Error("Windows batch arguments cannot contain a line break");
+    const quoted = '"' + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1") + '"';
+    return escape(escape(quoted));
+  });
+  return ["/d", "/v:off", "/s", "/c", '"' + [escape(path), ...words].join(" ") + '"'];
+}
+function manageBatchTree(child) {
+  const kill = child.kill.bind(child);
+  let stopping = false;
+  child.kill = (signal = "SIGTERM") => {
+    if (!child.pid || signal === 0 || child.exitCode !== null || child.signalCode !== null) return kill(signal);
+    if (stopping) return true;
+    stopping = true;
+    const taskkill = join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
+    execFile(taskkill, ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, timeout: 2e3 }, (error) => {
+      if (error && child.exitCode === null && child.signalCode === null) kill(signal);
+    });
+    return true;
+  };
+}
 function cliLaunch(bin, options) {
   const launch = process.platform === "win32" ? { ...options, env: windowsSearchEnv(options.env), windowsHide: options.windowsHide ?? true } : options;
-  const { command, argsPrefix } = resolveCommand(bin, launch.env, process.platform);
-  return { command, argsPrefix, launch };
+  const { command, resolvedPath, isBatch } = resolveCommand(bin, launch.env, process.platform);
+  if (isBatch) launch.windowsVerbatimArguments = true;
+  return { command, launch, isBatch, argv: (args) => isBatch && resolvedPath ? windowsBatchArgs(resolvedPath, args) : args };
 }
 function spawnCli(bin, args = [], options = {}) {
-  const { command, argsPrefix, launch } = cliLaunch(bin, options);
-  return spawn(command, [...argsPrefix, ...args], launch);
+  const { command, argv, launch, isBatch } = cliLaunch(bin, options);
+  const child = spawn(command, argv(args), launch);
+  if (isBatch) manageBatchTree(child);
+  return child;
+}
+function managedResult(result, isBatch) {
+  if (isBatch) manageBatchTree(result.child);
+  return result;
 }
 function prepareCliFile(bin, options) {
-  const { command, argsPrefix, launch } = cliLaunch(bin, options);
-  return (args, timeout) => execute(command, [...argsPrefix, ...args], { ...launch, timeout });
+  const { command, argv, launch, isBatch } = cliLaunch(bin, options);
+  return (args, timeout) => managedResult(execute(command, argv(args), { ...launch, timeout }), isBatch);
 }
 function execCliFile(bin, args = [], options = {}) {
-  const { command, argsPrefix, launch } = cliLaunch(bin, options);
-  return execute(command, [...argsPrefix, ...args], launch);
+  const { command, argv, launch, isBatch } = cliLaunch(bin, options);
+  return managedResult(execute(command, argv(args), launch), isBatch);
 }
 export {
   execCliFile,
   hasCliSearchOverride,
   prepareCliFile,
   resolveCliCommand,
-  spawnCli
+  spawnCli,
+  windowsBatchArgs
 };

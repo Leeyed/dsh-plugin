@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { writeCli } from './fixtures/node-cli.mts'
 import { engine } from '../engines/claude.mjs'
 import { forgetClaudeTranscript, list, localCommand } from '../server/claude-index.mjs'
 import { claudeAccountUsage, claudeCachedAccountUsage, claudeContextSummary } from '../server/claude-native.mjs'
@@ -18,8 +19,12 @@ test('Claude uses only native control requests for rename, plan limits and cache
   const cwd = await mkdtemp(join(tmpdir(), 'claude-native-test-'))
   const log = join(cwd, 'requests.jsonl')
   const env = { PATH: cwd, HOME: cwd, CLAUDE_CONFIG_DIR: join(cwd, '.claude'), DSH_HOME: join(cwd, '.dsh') }
-  t.after(() => rm(cwd, { recursive: true, force: true }))
-  await writeFile(join(cwd, 'claude'), `#!${process.execPath}
+  let close: (() => unknown) | undefined
+  t.after(async () => {
+    await close?.()
+    await rm(cwd, { recursive: true, force: true, maxRetries: 3 })
+  })
+  await writeCli(cwd, 'claude', `
 const { appendFileSync, createReadStream, writeSync } = require('node:fs')
 const { createInterface } = require('node:readline')
 if (process.argv.includes('--no-session-persistence')) setInterval(() => {}, 1000)
@@ -37,7 +42,7 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
   writeSync(1, JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id,
     response: results[request.request.subtype] } }) + '\\n')
 })
-`, { mode: 0o755 })
+`)
   const remoteId = randomUUID()
   await engine.rename({ cwd, remoteId, title: 'Fixture title', env, signal: undefined })
   const usage = { status: 'available', limits: [
@@ -52,7 +57,7 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
   assert.ok(quotaProbe.args.includes('--no-session-persistence'))
   process.kill(quotaProbe.pid, 'SIGTERM')
   const adapter = await engine.start({ cwd, resumeId: remoteId, env, forkRecipe: undefined, emit() {} })
-  t.after(() => adapter.close())
+  close = () => adapter.close()
   assert.ok(adapter.accountUsage)
   assert.ok(adapter.context)
   assert.deepEqual(await adapter.accountUsage(), usage)

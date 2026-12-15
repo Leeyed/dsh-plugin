@@ -1,10 +1,83 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
-import { test } from 'node:test'
-import { execCliFile, hasCliSearchOverride, spawnCli } from '../engines/cli-process.mjs'
+import { test, type TestContext } from 'node:test'
+import { execCliFile, hasCliSearchOverride, prepareCliFile, spawnCli } from '../engines/cli-process.mjs'
+import { prepareClaudeLaunch, prepareCodexLaunch } from '../server/cli-launch.mjs'
+import { profileLoginCommand } from '../server/engine-login.mjs'
 
 const script = 'process.stdin.pipe(process.stdout); process.stderr.write("diagnostic")'
+
+function windowsFixture(t: TestContext, source: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'CLI 中文 & (test) %OS% '))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'fixture.cjs'), source)
+  for (const ext of ['cmd', 'bat']) {
+    const launch = '"' + process.execPath + '" "%~dp0fixture.cjs" %*'
+    const prefix = ext === 'cmd' ? 'setlocal\r\nendlocal & goto #_undefined_# 2>NUL || title %COMSPEC% & ' : ''
+    writeFileSync(join(dir, 'fixture.' + ext), '@echo off\r\n' + prefix + launch + '\r\n')
+  }
+  return dir
+}
+
+const windows = { skip: process.platform !== 'win32', timeout: 10_000 }
+test('PowerShell profile login isolates overrides and keeps credential values out of the copied command', windows, () => {
+  const env = { HOME: "D:\\中文 (A&B)\\O'Brien $test", SSH_CONNECTION: 'fixture', AGY_ACCOUNT: undefined,
+    GEMINI_API_KEY: 'private-fixture-value' }
+  const loginCommand = 'if ($env:HOME -ne $env:EXPECTED -or $env:SSH_CONNECTION -ne \'fixture\' -or $env:AGY_ACCOUNT) { exit 21 }'
+  const command = profileLoginCommand({ id: 'agy', loginCommand }, env)
+  assert.ok(!command.includes('private-fixture-value'))
+  const script = command + '; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if ($env:HOME -ne \'parent\') { exit 22 }'
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    env: { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, HOME: 'parent', EXPECTED: env.HOME, AGY_ACCOUNT: 'default' },
+    windowsHide: true, timeout: 8000,
+  })
+  assert.equal(result.status, 0)
+})
+
+test('Windows batch shims forward CLI configuration and literal arguments through every launch path', windows, async t => {
+  const dir = windowsFixture(t, 'console.log(JSON.stringify(process.argv.slice(2)))')
+  const chatTool = { url: 'http://127.0.0.1:3000/mcp', token: 'fixture' }
+  const args = [...prepareClaudeLaunch({chatTool}).args, ...prepareCodexLaunch({chatTool}).args,
+    '', '中文 & | < > ^ (test) ! %OS%', 'a\\"b', 'trailing\\']
+  const options = { env: { ...process.env, PATH: dir } }
+  const child = spawnCli('fixture.cmd', args, options)
+  const [status, output] = await Promise.all([once(child, 'close'), text(child.stdout)])
+  assert.deepEqual(status, [0, null])
+  assert.deepEqual(JSON.parse(output), args)
+  assert.deepEqual(JSON.parse((await execCliFile('fixture.bat', args, options)).stdout), args)
+  assert.deepEqual(JSON.parse((await prepareCliFile('fixture.cmd', options)(args, 5000)).stdout), args)
+  assert.throws(() => spawnCli('fixture.cmd', ['first\nsecond'], options), /line break/i)
+})
+
+test('Windows batch cancellation releases the inherited pipes and terminates the real CLI', windows, async t => {
+  const dir = windowsFixture(t, 'console.log(process.pid); setInterval(() => {}, 1000)')
+  const child = spawnCli(join(dir, 'fixture.cmd'))
+  const closed = once(child, 'close')
+  const [chunk] = await once(child.stdout, 'data')
+  const pid = Number(chunk)
+  assert.ok(Number.isSafeInteger(pid) && pid > 0)
+  const cleanup = () => { try { process.kill(pid) } catch {} }
+  t.signal.addEventListener('abort', cleanup, { once: true })
+  child.kill()
+  await closed
+  t.signal.removeEventListener('abort', cleanup)
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+})
+
+test('Windows execFile timeout stops the CLI behind a batch shim', windows, async t => {
+  const dir = windowsFixture(t, 'console.log(process.pid); setTimeout(() => {}, 6000)')
+  const result = execCliFile(join(dir, 'fixture.bat'), [], { timeout: 1500 })
+  const [chunk] = await once(result.child.stdout!, 'data')
+  const pid = Number(chunk)
+  assert.ok(Number.isSafeInteger(pid) && pid > 0)
+  await assert.rejects(result, { killed: true })
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+})
 
 test('CLI search overrides follow the execution platform', () => {
   assert.equal(hasCliSearchOverride({ Path: 'tools' }, 'win32'), true)

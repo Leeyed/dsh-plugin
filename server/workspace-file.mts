@@ -361,7 +361,7 @@ export async function listWorkspaceDirectory(cwd: string, path: unknown = '', { 
     const directory = await opendir(descriptor)
     for await (const item of directory) {
       if (!item.isDirectory() && !item.isFile()) continue
-      if (privateRoot && resolve(requested, item.name) === privateRoot) continue
+      if (privateRoot && inside(privateRoot, resolve(canonical, item.name))) continue
       if (entries.length >= 2000) { truncated = true; break }
       entries.push({ name:item.name, path:relative(root, resolve(requested, item.name)), directory:item.isDirectory() })
     }

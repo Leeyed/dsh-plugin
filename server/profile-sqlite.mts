@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import { chmodSync, constants, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { chmodSync, closeSync, constants, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
 import { HistoryBusy, replaceHistoryEntry } from './history-write.mjs'
@@ -23,7 +23,7 @@ export function snapshotSqlite(dbPath: string, snapshotPath: string) {
 function snapshotSqliteConnection(dbPath: string, snapshotPath: string, connection?: DatabaseSync) {
   if (sameResolvedPath(dbPath, snapshotPath)) throw new Error('Snapshot cannot replace its source')
   mkdirSync(dirname(snapshotPath), { recursive: true, mode: 0o700 })
-  const tmp = `${snapshotPath}.${randomUUID()}.tmp`
+  const tmp = join(dirname(snapshotPath), `${randomUUID()}.tmp`)
   writeFileSync(tmp, '', {mode: 0o600, flag: 'wx'})
   try {
     const db = connection ?? new DatabaseSync(dbPath, { readOnly: true })
@@ -279,6 +279,19 @@ function mergeSqliteDatabase(isolatedDb: string, nativeDb: string, {
   }
 }
 
+function databaseDigest(path: string) {
+  const hash = createHash('sha256')
+  const buffer = Buffer.allocUnsafe(128 * 1024)
+  const fd = openSync(path, 'r')
+  try {
+    for (;;) {
+      const size = readSync(fd, buffer)
+      if (!size) return hash.digest('hex')
+      hash.update(buffer.subarray(0, size))
+    }
+  } finally { closeSync(fd) }
+}
+
 /**
  * Ensure `isolatedDb` is a symlink to `nativeDb` for SQLite databases.
  * Never deletes `isolatedDb` unless merge and integrity verification succeed.
@@ -336,6 +349,38 @@ export function ensureSharedSqliteLink(nativeDb: string, isolatedDb: string, { t
 
     const result = mergeSqliteDatabase(isolatedDb, nativeDb, { tables, backupDir, conflictDir, rejectConflicts }, source)
     if (!result.ok) return failed(result)
+    if (process.platform === 'win32') {
+      // SQLite opens without FILE_SHARE_DELETE. Checkpoint and fingerprint under
+      // the exclusive lock, then verify the displaced file before publishing.
+      const checkpoint = source.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()
+      if (checkpoint?.busy !== 0) throw new HistoryBusy('SQLite checkpoint is busy')
+      const digest = databaseDigest(isolatedDb)
+      const shm = isolatedDb + '-shm'
+      const index = lstatSync(shm, { throwIfNoEntry: false })
+      source.close()
+      source = undefined
+      const requireClean = () => {
+        if (['-wal', '-journal'].some(suffix => existsSync(isolatedDb + suffix))) {
+          throw new HistoryBusy('SQLite journal changed during migration')
+        }
+      }
+      requireClean()
+      replaceHistoryEntry(isolatedDb, moved => {
+        if (!sameFile(isoStat, lstatSync(moved)) || databaseDigest(moved) !== digest) {
+          throw new HistoryBusy('SQLite source changed during migration')
+        }
+      }, () => {
+        requireClean()
+        // A read-only WAL probe can leave its shared-memory index behind.
+        const leftover = lstatSync(shm, { throwIfNoEntry: false })
+        if (leftover) {
+          if (!leftover.isFile() || !sameFile(index, leftover)) throw new HistoryBusy('SQLite index changed during migration')
+          unlinkSync(shm)
+        }
+        createSymlink(nativeDb, isolatedDb, false)
+      })
+      return { status: 'migrated', ...result }
+    }
     // SQLite may leave sidecars behind when its open database has been moved.
     const sidecars = ['-wal', '-shm'].map(suffix => {
       const path = isolatedDb + suffix

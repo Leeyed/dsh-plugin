@@ -8,6 +8,8 @@ import { AGY_SUMMARY_TABLES, migrateAgySharedHistory } from '../server/agy-sessi
 import { ensureSharedDirLink } from '../server/profile-files.mjs'
 import { ensureSharedJsonlLink } from '../server/profile-jsonl.mjs'
 import { ensureSharedSqliteLink } from '../server/profile-sqlite.mjs'
+import { prepareCodexLaunch } from '../server/cli-launch.mjs'
+import { codexSqliteDirectory } from '../server/cli-directory.mjs'
 import {
   linkPortableEngineAssets,
   migrateClaudeSharedHistory,
@@ -306,11 +308,14 @@ test('JSONL merge preserves unique entries, logs same-key conflicts, and heals a
   }
 })
 
-test('Codex concurrent native and isolated writes survive restart and remain visible from both sides', () => {
+test('Codex concurrent native and isolated writes survive restart and remain visible from both sides', t => {
   const root = makeTempDir()
   try {
     const nativeCodex = join(root, 'native-codex')
     const isoCodex = join(root, 'iso-codex')
+    const previous = process.env
+    process.env = { CODEX_HOME: nativeCodex }
+    t.after(() => { process.env = previous })
     mkdirSync(join(nativeCodex, 'sessions', '2026', '12', '07'), { recursive: true })
     mkdirSync(join(isoCodex, 'sessions', '2026', '12', '07'), { recursive: true })
     writeFileSync(join(nativeCodex, 'config.toml'), '[mcp_servers.secret]\ntoken = "do-not-leak"\n')
@@ -321,6 +326,8 @@ test('Codex concurrent native and isolated writes survive restart and remain vis
     createCodexDb(join(nativeCodex, 'state_5.sqlite'), [{ id: 'n1', title: 'Native', updatedAt: 100 }])
     createCodexDb(join(isoCodex, 'state_5.sqlite'), [{ id: 'i1', title: 'Isolated', updatedAt: 200 }])
 
+    const customEnv = { CODEX_HOME: isoCodex }
+    assert.equal(prepareCodexLaunch({ customEnv }).env.CODEX_SQLITE_HOME, undefined)
     const res = migrateCodexSharedHistory(nativeCodex, isoCodex, {
       backupDir: join(root, 'backups'),
       conflictDir: join(root, 'conflicts'),
@@ -334,10 +341,16 @@ test('Codex concurrent native and isolated writes survive restart and remain vis
 
     // Simulate concurrent writes from both native and isolated handles (including WAL)
     const dbNative = new DatabaseSync(join(nativeCodex, 'state_5.sqlite'))
-    const dbIso = new DatabaseSync(join(isoCodex, 'state_5.sqlite'))
+    const { env } = prepareCodexLaunch({ customEnv })
+    assert.equal(env.CODEX_HOME, isoCodex)
+    if (process.platform === 'win32') assert.equal(env.CODEX_SQLITE_HOME, nativeCodex)
+    const dbIso = new DatabaseSync(join(env.CODEX_SQLITE_HOME || isoCodex, 'state_5.sqlite'))
     dbNative.exec('PRAGMA journal_mode = WAL;')
     dbNative.prepare('INSERT INTO threads (id, title, updated_at_ms) VALUES (?, ?, ?)').run('n2', 'Concurrent Native', 300)
     dbIso.prepare('INSERT INTO threads (id, title, updated_at_ms) VALUES (?, ?, ?)').run('i2', 'Concurrent Isolated', 400)
+    const reader = new DatabaseSync(join(codexSqliteDirectory(isoCodex), 'state_5.sqlite'), {readOnly:true})
+    try { assert.equal(reader.prepare('SELECT COUNT(*) AS total FROM threads').get()?.total, 4) }
+    finally { reader.close() }
     dbNative.close()
     dbIso.close()
 

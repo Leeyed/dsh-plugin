@@ -54,6 +54,8 @@ async function openVerifiedDirectory(dirPath: string, insideWorkspace: InsideWor
     const canonical = await realpath(dirPath)
     if (!insideWorkspace(canonical)) throw fail(403, 'Directory is outside this workspace')
     handle = await open(canonical, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+    // Windows does not implement O_DIRECTORY. Reject regular files before sending ZIP headers.
+    if (!(await handle.stat()).isDirectory()) throw fail(404, 'Directory not found')
     const descriptor = process.platform === 'linux' ? '/proc/self/fd/' + handle.fd : canonical
     const actual = await realpath(descriptor)
     if (!insideWorkspace(actual)) throw fail(403, 'Directory is outside this workspace')

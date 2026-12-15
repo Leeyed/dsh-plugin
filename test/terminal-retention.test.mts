@@ -169,6 +169,23 @@ test('requests native shell activity and forwards only the native provider evide
   assert.deepEqual(operations, [['write', 'command'], ['resize', 100, 40], ['terminate']])
 })
 
+test('Windows releases the legacy ConPTY worker exactly once after exit or close', {skip:process.platform !== 'win32'}, async () => {
+  for (const explicit of [false,true]) {
+    let stopped = 0, exited = false
+    let finish: () => void = () => assert.fail('no exit listener')
+    const terminal = await spawnTerminalProcess({}, () => () => ({spawn: () => ({
+      onData() {}, write() {}, resize() {},
+      onExit(listener) { finish = () => listener({exitCode:0}) },
+      kill() { stopped++ },
+    })}), {shellPath:'cmd.exe', cwd:process.cwd(), cols:80, rows:24})
+    terminal.onExit(() => { exited = true })
+    if (explicit) await terminal.terminate()
+    finish()
+    assert.equal(exited, true)
+    assert.equal(stopped, 1)
+  }
+})
+
 test('a legacy PTY without native evidence never has an idle timer', async t => {
   let killed = 0
   const process = await spawnTerminalProcess({}, () => id => {

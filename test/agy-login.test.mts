@@ -1,9 +1,10 @@
 import { fixturePlugin } from './fixture-runtime.mts'
+import { writeCli } from './fixtures/node-cli.mts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -24,20 +25,22 @@ type Active = { login: Login | null }
 
 test('browser OAuth and private login terminals keep only successful isolated accounts', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'direct-chat-oauth-'))
-  // This fixture exercises file credentials. Keep the user's Secret Service out of it.
-  await writeFile(join(dir, 'busctl'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  // Exercise file credentials without consulting the system credential store.
+  await writeCli(dir, process.platform === 'win32' ? 'cmdkey' : 'busctl', 'process.exit(1)')
   const oldPath = process.env.PATH
   const oldDsh = process.env.DSH_HOME
   const oldXdgConfig = process.env.XDG_CONFIG_HOME
   const oldHome = process.env.HOME
+  const oldUserProfile = process.env.USERPROFILE
   const oldDisplay = process.env.DISPLAY
   const oldWaylandDisplay = process.env.WAYLAND_DISPLAY
   const oldAgyAppData = process.env.ANTIGRAVITY_APP_DATA_DIR
   const oldAgyGemini = process.env.ANTIGRAVITY_GEMINI_DIR
-  process.env.PATH = `${dir}:${oldPath}`
+  process.env.PATH = dir + delimiter + oldPath
   process.env.DSH_HOME = dir
   process.env.XDG_CONFIG_HOME = join(dir, 'default-config')
   process.env.HOME = join(dir, 'default-home')
+  process.env.USERPROFILE = process.env.HOME
   process.env.DISPLAY = ':0'
   process.env.WAYLAND_DISPLAY = 'wayland-0'
   delete process.env.ANTIGRAVITY_APP_DATA_DIR
@@ -55,6 +58,8 @@ test('browser OAuth and private login terminals keep only successful isolated ac
     else process.env.XDG_CONFIG_HOME = oldXdgConfig
     if (oldHome === undefined) delete process.env.HOME
     else process.env.HOME = oldHome
+    if (oldUserProfile === undefined) delete process.env.USERPROFILE
+    else process.env.USERPROFILE = oldUserProfile
     if (oldDisplay === undefined) delete process.env.DISPLAY
     else process.env.DISPLAY = oldDisplay
     if (oldWaylandDisplay === undefined) delete process.env.WAYLAND_DISPLAY
@@ -77,55 +82,80 @@ test('browser OAuth and private login terminals keep only successful isolated ac
     id_token_email: 'primary@example.test',
   })
   await writeFile(defaultToken, defaultSignIn)
-  await writeFile(join(dir, 'agy'), `#!/bin/sh
-if [ "$1" = --version ]; then echo 1.0.0; exit; fi
-if [ "$1 $2" = '--print /logout' ]; then echo '/logout is not available in print mode' >&2; exit 2; fi
-[ "$1 $2" = 'acp --login' ] || exit 3
-[ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] || exit 9
-[ "$(uname -s)" != Linux ] || [ "$DBUS_SESSION_BUS_ADDRESS" = unix:path=/dev/null/dsh-agy-private-bus ] || exit 8
-printf '%s\\n' "$HOME" >> "$DSH_HOME/attempts"
-[ "$HOME" != "$DSH_HOME" ] && [ "$XDG_CONFIG_HOME" = "$HOME/.config" ] || exit 4
-sleep 0.3
-echo 'Documentation at https://example.test/help'
-echo 'Open this URL in your local browser to sign in:'
-echo 'https://accounts.google.com/o/oauth2/auth?state=fixture'
-IFS= read -r code
-[ "$code" != no-credentials ] || exit 0
-if [ "$code" = rejected-code ]; then echo 'Failed to exchange: invalid_grant' >&2; exit 1; fi
-[ "$code" = fixture-code ] || exit 5
-mkdir -p "$HOME/.gemini/antigravity-cli"
-printf '%s' '{"token":{"access_token":"fixture-access","refresh_token":"fixture-refresh"},"id_token_email":"isolated@example.test"}' > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
-`, { mode: 0o700 })
-  await writeFile(join(dir, 'codex'), `#!/bin/sh
-if [ "$1" = --version ]; then echo 1.0.0; exit; fi
-case "$1 $2" in
-  'login status') [ -f "$CODEX_HOME/fixture-credentials" ] && echo 'Logged in using ChatGPT' ;;
-  'login ')
-    [ -d "$CODEX_HOME" ] || exit 2
-    echo 'https://auth.openai.com/oauth/authorize?state=fixture'
-    sleep 0.2
-    touch "$CODEX_HOME/fixture-credentials"
-    ;;
-esac
-`, { mode: 0o700 })
-  await writeFile(join(dir, 'claude'), `#!/bin/sh
-if [ "$1" = --version ]; then echo 1.0.0; exit; fi
-case "$1 $2" in
-  'auth status')
-    if [ -f "$CLAUDE_CONFIG_DIR/fixture-credentials" ]; then echo '{"loggedIn":true,"email":"test@example.test"}'
-    else echo '{"loggedIn":false}'; fi
-    ;;
-  'auth login')
-    [ -t 0 ] && [ -t 1 ] && [ -d "$CLAUDE_CONFIG_DIR" ] || exit 2
-    [ "$CLAUDE_SECURESTORAGE_CONFIG_DIR" = "$CLAUDE_CONFIG_DIR" ] || exit 3
-    [ -z "$ANTHROPIC_API_KEY" ] || exit 4
-    stty -echo
-    echo 'https://claude.ai/oauth/authorize?state=fixture'
-    IFS= read -r code
-    if [ "$code" = fixture-code ]; then touch "$CLAUDE_CONFIG_DIR/fixture-credentials"; fi
-    ;;
-esac
-`, { mode: 0o700 })
+  const loginCli = String.raw`
+import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const env = process.env
+const args = process.argv.slice(2)
+if (args[0] === '--version') {
+  console.log('1.0.0')
+  process.exit(0)
+}
+async function readCode() {
+  const lines = createInterface({ input: process.stdin, terminal: false })
+  for await (const line of lines) {
+    process.stdin.destroy()
+    return line
+  }
+}
+`
+  await writeCli(dir, 'agy', loginCli + String.raw`
+if (args.join(' ') === '--print /logout') {
+  console.error('/logout is not available in print mode')
+  process.exit(2)
+}
+if (args.join(' ') !== 'acp --login') process.exit(3)
+if (env.DISPLAY || env.WAYLAND_DISPLAY) process.exit(9)
+if (process.platform === 'linux' && env.DBUS_SESSION_BUS_ADDRESS !== 'unix:path=/dev/null/dsh-agy-private-bus') process.exit(8)
+if (process.platform === 'win32' && (!env.SSH_CONNECTION || env.USERPROFILE !== env.HOME)) process.exit(8)
+appendFileSync(join(env.DSH_HOME, 'attempts'), env.HOME + '\n')
+if (env.HOME === env.DSH_HOME || env.XDG_CONFIG_HOME !== join(env.HOME, '.config')) process.exit(4)
+await delay(300)
+console.log('Documentation at https://example.test/help')
+console.log('Open this URL in your local browser to sign in:')
+console.log('https://accounts.google.com/o/oauth2/auth?state=fixture')
+const code = await readCode()
+if (code === 'no-credentials') process.exit(0)
+if (code === 'rejected-code') {
+  console.error('Failed to exchange: invalid_grant')
+  process.exit(1)
+}
+if (code !== 'fixture-code') process.exit(5)
+const credentials = join(env.HOME, '.gemini', 'antigravity-cli')
+mkdirSync(credentials, { recursive: true })
+writeFileSync(join(credentials, 'antigravity-oauth-token'), JSON.stringify({
+  token: { access_token: 'fixture-access', refresh_token: 'fixture-refresh' },
+  id_token_email: 'isolated@example.test',
+}))
+`, 'mjs')
+  await writeCli(dir, 'codex', loginCli + `
+if (args.join(' ') === 'login status') {
+  if (!env.CODEX_HOME || !existsSync(join(env.CODEX_HOME, 'fixture-credentials'))) process.exit(1)
+  console.log('Logged in using ChatGPT')
+} else if (args.join(' ') === 'login') {
+  if (!statSync(env.CODEX_HOME).isDirectory()) process.exit(2)
+  console.log('https://auth.openai.com/oauth/authorize?state=fixture')
+  await delay(200)
+  writeFileSync(join(env.CODEX_HOME, 'fixture-credentials'), '')
+}
+`, 'mjs')
+  await writeCli(dir, 'claude', loginCli + `
+const directory = env.CLAUDE_CONFIG_DIR
+if (args.join(' ') === 'auth status') {
+  const loggedIn = Boolean(directory && existsSync(join(directory, 'fixture-credentials')))
+  console.log(JSON.stringify(loggedIn ? { loggedIn, email: 'test@example.test' } : { loggedIn }))
+} else if (args.join(' ') === 'auth login') {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || !statSync(directory).isDirectory()) process.exit(2)
+  if (env.CLAUDE_SECURESTORAGE_CONFIG_DIR !== directory) process.exit(3)
+  if (env.ANTHROPIC_API_KEY) process.exit(4)
+  process.stdin.setRawMode(true)
+  console.log('https://claude.ai/oauth/authorize?state=fixture')
+  if (await readCode() === 'fixture-code') writeFileSync(join(directory, 'fixture-credentials'), '')
+}
+`, 'mjs')
 
   const { apply } = await fixturePlugin<RouteHandler>()
   let handler: RouteHandler | undefined
@@ -160,7 +190,7 @@ esac
       if (login.status === 'error') break
       await delay(20)
     }
-    assert.equal(login?.status, status, login?.error)
+    assert.equal(login?.status, status, login?.error ?? `Expected ${engine} login to reach ${status}`)
     return login
   }
 
@@ -251,7 +281,7 @@ esac
   await mkdir(join(defaultCredentials, 'conversations'), { recursive: true })
   await writeFile(originalHistory, 'original history')
   await rename(isolatedDir, movedDirectory)
-  await symlink(defaultCredentials, isolatedDir, 'dir')
+  await symlink(defaultCredentials, isolatedDir, process.platform === 'win32' ? 'junction' : 'dir')
   const unsafeLogout = await call<{ code: string }>('POST', 'agy/logout', { profileId: login.profileId }, 409)
   assert.equal(unsafeLogout.code, 'agy_logout_storage')
   assert.equal(await readFile(defaultToken, 'utf8'), defaultSignIn)

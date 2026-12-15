@@ -77,20 +77,22 @@ function agyUsesNativeKeyring(env) {
   const effective = { ...process.env, ...env };
   return process.platform === "linux" && !effective.ANTIGRAVITY_CREDENTIAL_SCOPE && !effective.AGY_ACCOUNT && !effective.AGY_ADC_AUTH;
 }
-async function hasWindowsAgyCredential({ signal, env } = {}) {
-  if (process.platform !== "win32") return false;
+const windowsAgyTarget = "gemini:antigravity";
+const windowsAgyMarker = "win32-cmdkey";
+async function windowsAgyCredential({ signal, env }) {
+  if (process.platform !== "win32") return;
   const effective = { ...process.env, ...env };
-  if (effective.AGY_ACCOUNT || effective.AGY_ADC_AUTH) return false;
+  if (effective.SSH_CONNECTION || effective.AGY_ACCOUNT || effective.AGY_ADC_AUTH) return;
   const scope = effective.ANTIGRAVITY_CREDENTIAL_SCOPE;
+  if (env && !scope) return;
   try {
     if (scope) {
       const { stdout: stdout2 } = await execCli("cmdkey", ["/list"], { signal, env, timeout: 1500 });
-      return stdout2.includes(scope);
+      return stdout2.includes(scope) ? scope : void 0;
     }
-    const { stdout } = await execCli("cmdkey", ["/list:gemini:antigravity"], { signal, env, timeout: 1500 });
-    return stdout.split("gemini:antigravity").length > 2;
+    const { stdout } = await execCli("cmdkey", ["/list:" + windowsAgyTarget], { signal, env, timeout: 1500 });
+    if (stdout.split(windowsAgyTarget).length > 2) return windowsAgyTarget;
   } catch {
-    return false;
   }
 }
 function isAgyKeyringPathList(value) {
@@ -228,14 +230,16 @@ const agyCliAdmin = {
     const emailMatch = lines.map((line) => accountEmail(/^Logged in as (.+)\.$/.exec(line)?.[1])).findLast(Boolean);
     const hasLoggedInLine = lines.some((line) => /^Logged in\.?$/i.test(line));
     const marker = agyNativeOAuthMarker(env);
-    const hasWinCred = !marker && process.platform === "win32" ? await hasWindowsAgyCredential({ signal, env }) : false;
-    const account = emailMatch || (hasLoggedInLine || hasWinCred ? "Google OAuth" : void 0);
-    if (!account || !hasWinCred && (!marker || marker === previousMarker)) return { authenticated: false };
+    if (marker && marker === previousMarker) return { authenticated: false };
+    const winItem = await windowsAgyCredential({ signal, env });
+    const account = emailMatch || (hasLoggedInLine || !marker && winItem ? "Google OAuth" : void 0);
+    if (!account || !marker && !winItem) return { authenticated: false };
     const fileAuth = readAgyFileAuth(agyOAuthDirectory(env));
     const item = fileAuth?.account !== account ? await agyKeyringItem({ signal, env }) : void 0;
-    if ((item?.marker || hasWinCred) && accountEmail(account)) {
+    const credential = item?.marker || winItem;
+    if (credential && accountEmail(account)) {
       const file = agyReceiptFile();
-      writeFileSync(file + ".tmp", JSON.stringify({ marker: marker || "win32-cmdkey", item: item?.marker || "gemini:antigravity", account }), { mode: 384 });
+      writeFileSync(file + ".tmp", JSON.stringify({ marker: marker || windowsAgyMarker, item: credential, account }), { mode: 384 });
       renameSync(file + ".tmp", file);
     }
     return { authenticated: true, account };
@@ -286,9 +290,10 @@ const agyCliAdmin = {
     }
     const fileAuth = readAgyFileAuth(agyOAuthDirectory(env), !env || Boolean(env?.SSH_CONNECTION));
     if (fileAuth) return fileAuth;
-    if (await hasWindowsAgyCredential({ signal, env })) {
-      const winReceipt = !env ? readAgyReceipt("win32-cmdkey") : void 0;
-      return { authenticated: true, account: winReceipt?.account || "Google OAuth" };
+    const winItem = await windowsAgyCredential({ signal, env });
+    if (winItem) {
+      const receipt = !env ? readAgyReceipt(agyNativeOAuthMarker() || windowsAgyMarker) : void 0;
+      return { authenticated: true, account: receipt?.item === winItem ? receipt.account : "Google OAuth" };
     }
     return { authenticated: false };
   }

@@ -1304,12 +1304,7 @@ export function saveEngineInstruction({
   if (includeShared && !specific) {
     mkdirSync(join(home, '.agents'), { recursive: true, mode: 0o700 })
     if (!existsSync(canonicalPath)) writeFileSync(canonicalPath, '# Global Agent Instructions\n\n', { mode: 0o644 })
-    if (ls?.isSymbolicLink()) {
-      if (!sameTarget(targetPath, canonicalPath)) {
-        unlinkSync(targetPath)
-        symlinkSync(canonicalPath, targetPath)
-      }
-    } else {
+    if (!ls?.isSymbolicLink() || !sameTarget(targetPath, canonicalPath)) {
       if (ls) unlinkSync(targetPath)
       try {
         symlinkSync(canonicalPath, targetPath)

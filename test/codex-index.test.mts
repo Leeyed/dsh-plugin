@@ -100,13 +100,16 @@ test('lists transcript fallbacks and prefers SQLite metadata when present', asyn
 
 test('Codex single-thread lookup uses the indexed file only in its own transcript tree', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'codex-lookup-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
+  let db: DatabaseSync
+  t.after(() => {
+    db?.close()
+    return rm(directory, { recursive: true, force: true })
+  })
   const sessions = join(directory, 'sessions'), archive = join(directory, 'archived_sessions')
   const name = `rollout-${rootId}.jsonl`, file = join(sessions, name)
   await mkdir(sessions)
   await writeFile(file, '')
-  const db = new DatabaseSync(join(directory, 'state_5.sqlite'))
-  t.after(() => db.close())
+  db = new DatabaseSync(join(directory, 'state_5.sqlite'))
   db.exec('CREATE TABLE threads(id TEXT PRIMARY KEY, rollout_path TEXT, source TEXT, updated_at_ms INTEGER)')
   db.prepare('INSERT INTO threads VALUES(?,?,?,?)').run(rootId, file, 'cli', 42)
   const lookup = async () => (await list({ directory, remoteId: rootId }))[0]

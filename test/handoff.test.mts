@@ -1,4 +1,4 @@
-import { fixturePlugin } from './fixture-runtime.mts'
+import { fixtureHome, fixturePlugin } from './fixture-runtime.mts'
 import { fixture } from './session-account-fixture.mts'
 import { hasSavedSession, removeSavedSession, savedSession } from './session-db-fixture.mts'
 import assert from 'node:assert/strict'
@@ -406,9 +406,8 @@ for (const [middle, targetEngine] of [['codex', 'claude'], ['native', 'claude'],
   })
 }
 
-function httpFixture({ requireJson = false } = {}) {
+function httpFixture(defer: (stop: Dispose) => void, { requireJson = false } = {}) {
   let handler: Handler | undefined
-  const cleanups: Dispose[] = []
   const host = {
     webServer: {
       register(route: { handler: Handler }) {
@@ -419,7 +418,7 @@ function httpFixture({ requireJson = false } = {}) {
     connection: { baseUrl: 'http://127.0.0.1:0', admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
     effect(fn: () => void | Dispose) {
       const dispose = fn()
-      if (typeof dispose === 'function') cleanups.push(dispose)
+      if (typeof dispose === 'function') defer(dispose)
     },
     logger: { warn() {}, info() {}, error() {} },
   }
@@ -443,22 +442,14 @@ function httpFixture({ requireJson = false } = {}) {
     assert(handler)
     handler(req, res).catch(reject)
   })
-  return { host, request, async cleanup() { for (const stop of cleanups) await stop() } }
+  return { host, request }
 }
 
 test('HTTP handoff routes work end-to-end for CLI->CLI, CLI->Native (with agent/pre-step injection), and Native->CLI', async t => {
-  const temp = await mkdtemp(join(tmpdir(), 'dchat-handoff-e2e-'))
-  const savedHome = process.env.DSH_HOME
-  process.env.DSH_HOME = temp
-  t.after(async () => {
-    if (savedHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = savedHome
-    await rm(temp, { recursive: true, force: true })
-  })
+  const { temp, store: storeDir, defer } = await fixtureHome(t, 'dchat-handoff-e2e-')
 
   const repoDir = join(temp, 'workspace')
   await mkdir(repoDir, { recursive: true })
-  const storeDir = join(temp, 'direct-chat')
   await mkdir(storeDir, { recursive: true })
 
   const sourceId = randomUUID()
@@ -509,7 +500,7 @@ test('HTTP handoff routes work end-to-end for CLI->CLI, CLI->Native (with agent/
 
   const preStepListeners: PreStep[] = []
   const sessionEventListeners: SessionEvent[] = []
-  const { host, request, cleanup } = httpFixture()
+  const { host, request } = httpFixture(defer)
   const ctx = {
     ...host,
     llm: {
@@ -542,7 +533,6 @@ test('HTTP handoff routes work end-to-end for CLI->CLI, CLI->Native (with agent/
   const modUrl = pathToFileURL(join(process.cwd(), 'index.mjs')).href + `?handoff=${Date.now()}`
   const { apply } = await fixturePlugin<Handler>(modUrl)
   apply(ctx, { engines: [], engineModules: [claudeMod, codexMod] })
-  t.after(cleanup)
 
   // 1. Preview CLI -> CLI
   const previewRes = await request('POST', '/api/direct-chat/handoff/preview', {
@@ -714,18 +704,10 @@ test('HTTP handoff routes work end-to-end for CLI->CLI, CLI->Native (with agent/
 })
 
 test('CLI -> Native DSH creates a real non-blank seeded DSH session directly when agents + workspaceRegistry are available', async t => {
-  const temp = await mkdtemp(join(tmpdir(), 'dchat-handoff-seeded-native-'))
-  const savedHome = process.env.DSH_HOME
-  process.env.DSH_HOME = temp
-  t.after(async () => {
-    if (savedHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = savedHome
-    await rm(temp, { recursive: true, force: true })
-  })
+  const { temp, store: storeDir, defer } = await fixtureHome(t, 'dchat-handoff-seeded-native-')
 
   const repoDir = join(temp, 'workspace')
   await mkdir(repoDir, { recursive: true })
-  const storeDir = join(temp, 'direct-chat')
   await mkdir(storeDir, { recursive: true })
 
   const sourceId = randomUUID()
@@ -757,7 +739,7 @@ test('CLI -> Native DSH creates a real non-blank seeded DSH session directly whe
 
   const createdAgents: Record<string, unknown>[] = []
   const attachedSessions: string[] = []
-  const { host, request, cleanup } = httpFixture({ requireJson: true })
+  const { host, request } = httpFixture(defer, { requireJson: true })
   const workspaceObj = {
     id: 'ws-1',
     path: repoDir,
@@ -792,7 +774,6 @@ test('CLI -> Native DSH creates a real non-blank seeded DSH session directly whe
   const modUrl = pathToFileURL(join(process.cwd(), 'index.mjs')).href + `?seeded=${Date.now()}`
   const { apply } = await fixturePlugin<Handler>(modUrl)
   apply(ctx, { engines: [], engineModules: [stubMod] })
-  t.after(cleanup)
 
   const res = await request('POST', '/api/direct-chat/handoff/create', {
     sourceEngine: 'claude',

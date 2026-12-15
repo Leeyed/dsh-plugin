@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { engine } from '../engines/agy.mjs';
@@ -10,6 +10,7 @@ import type { AgyUpdate } from '../server/agy-acp-replay.mjs';
 import { startAgy } from '../server/agy.mjs';
 import { pluginVersion } from '../server/plugin-version.mjs';
 import { createSessionLaunch } from '../server/session-launch.mjs';
+import { agyFixtureEnv } from './fixtures/node-cli.mts';
 
 type Launch = Parameters<typeof startAgy>[0];
 type AgyEvent = Parameters<Launch['emit']>;
@@ -317,16 +318,15 @@ createInterface({ input: createReadStream(null, { fd: 0 }) }).on('line', line =>
 `;
 
 let cwd: string;
-const originalPath = process.env.PATH;
+const originalEnv = process.env;
 
 before(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'dsh-direct-chat-agy-'));
-  await writeFile(join(cwd, 'agy'), mock, { mode: 0o700 });
-  process.env.PATH = `${cwd}${delimiter}${originalPath}`;
+  process.env = await agyFixtureEnv(cwd, mock);
 });
 
 after(async () => {
-  process.env.PATH = originalPath;
+  process.env = originalEnv;
   if (cwd) await rm(cwd, { recursive: true, force: true });
 });
 

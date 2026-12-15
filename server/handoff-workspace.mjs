@@ -23,11 +23,12 @@ async function collectWorkspaceSnapshot(cwd, signal) {
     const [branch, head, statusRaw, diffStatRaw] = await Promise.all([
       git(["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => ""),
       git(["rev-parse", "--short", "HEAD"]).catch(() => ""),
-      git([...overrides, "status", "--porcelain=v1"]),
+      // Even outside a repository, wait for the other Git processes to release cwd.
+      git([...overrides, "status", "--porcelain=v1"]).catch(() => null),
       git([...overrides, "diff", "--no-ext-diff", "--no-textconv", "--stat"]).catch(() => "")
     ]);
     signal?.throwIfAborted();
-    if (!branch && !head) return { cwd, isGit: false };
+    if (statusRaw === null || !branch && !head) return { cwd, isGit: false };
     const statusLines = statusRaw ? statusRaw.split("\n").filter(Boolean) : [];
     const diffLines = diffStatRaw ? diffStatRaw.split("\n").filter(Boolean) : [];
     return {

@@ -71,7 +71,11 @@ test('stored previews require message membership and a regular file in the priva
   }
   const directory = mediaDirectory(record.id, true)
   assert.ok(directory)
-  for (const path of [directory, mediaRoot]) assert.equal(lstatSync(path).mode & 0o777, 0o700)
+  for (const path of [directory, mediaRoot]) {
+    const info = lstatSync(path)
+    assert.ok(info.isDirectory())
+    if (process.platform !== 'win32') assert.equal(info.mode & 0o777, 0o700)
+  }
   const filename = attachment.previewId + '.txt'
   const path = join(directory, filename)
   const lookup = () => storedAttachment(record, attachment.previewId)
@@ -80,7 +84,6 @@ test('stored previews require message membership and a regular file in the priva
   assert.deepEqual(lookup(), { attachment, directory, filename })
   assert.throws(() => storedAttachment({ id: record.id }, attachment.previewId), { status: 404 })
   assert.throws(() => storedAttachment(record, null), { status: 404 })
-  if (process.platform === 'win32') return
   symlinkSync(path, join(mediaRoot, 'other'))
   assert.throws(() => mediaDirectory('other', true), { status: 403 })
   rmSync(path)
@@ -105,11 +108,10 @@ test('queued files use private UUID paths, reject oversized and non-array payloa
   assert.ok(existsSync(path))
   discardQueueFiles(session, item)
   assert.ok(!existsSync(path))
-  if (process.platform === 'win32') return
   const target = join(store, 'target')
   writeFileSync(target, '[]')
   symlinkSync(target, path)
-  assert.throws(() => queuedFiles(session, item), { code: 'ELOOP' })
+  assert.throws(() => queuedFiles(session, item), process.platform === 'win32' ? { status: 409 } : { code: 'ELOOP' })
   discardQueueFiles(session, item)
   assert.ok(existsSync(target))
 })

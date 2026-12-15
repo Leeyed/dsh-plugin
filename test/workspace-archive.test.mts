@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { nativeId } from '../server/native-history.mjs'
 import { sendDirectoryDownload } from '../server/workspace-archive.mjs'
-import { copyFixtureRuntime } from './fixture-runtime.mts'
+import { copyFixtureRuntime, fixtureHome } from './fixture-runtime.mts'
 
 type FixtureRequest = Readable & { url: string; method: string; headers: { cookie: string } }
 type FixtureResponse = EventEmitter & { writeHead(status: number): void; write(): void; end(str?: string): void }
@@ -58,15 +58,7 @@ test('workspace download still excludes ..notes inside the private root', async 
 })
 
 test('workspace archive archives idle archivable sessions for the target cwd and refreshes each engine once', async t => {
-  const temp = await mkdtemp(join(tmpdir(), 'dchat-ws-archive-'))
-  const store = join(temp, 'direct-chat')
-  const savedHome = process.env.DSH_HOME
-  process.env.DSH_HOME = temp
-  t.after(async () => {
-    if (savedHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = savedHome
-    await rm(temp, { recursive: true, force: true })
-  })
+  const { temp, store, defer } = await fixtureHome(t, 'dchat-ws-archive-')
 
   const targetDir = join(temp, 'target-project')
   const otherDir = join(temp, 'other-project')
@@ -186,7 +178,7 @@ test('workspace archive archives idle archivable sessions for the target cwd and
   const registry: FixtureRegistry = await import(pathToFileURL(join(temp, 'registry.mjs')).href)
   const historyMod: { refreshCalls: string[]; entries: Map<string, typeof nativeOnly> } = await import(pathToFileURL(join(temp, 'server', 'native-history.mjs')).href)
   const { call, dispose } = mount(apply)
-  t.after(dispose)
+  defer(dispose)
 
   assert.equal((await call('POST', '/workspaces/archive', { cwd: targetDir }, false)).status, 401)
   assert.equal((await call('POST', '/workspaces/archive', { cwd: 123 })).status, 400)
@@ -248,15 +240,7 @@ test('engines with localArchive archive and restore locally in DSH without touch
   const { default: claudeEngine } = await import('../engines/claude.mjs')
   assert.equal(claudeEngine.localArchive, true)
 
-  const temp = await mkdtemp(join(tmpdir(), 'dchat-local-archive-'))
-  const store = join(temp, 'direct-chat')
-  const savedHome = process.env.DSH_HOME
-  process.env.DSH_HOME = temp
-  t.after(async () => {
-    if (savedHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = savedHome
-    await rm(temp, { recursive: true, force: true })
-  })
+  const { temp, store, defer } = await fixtureHome(t, 'dchat-local-archive-')
 
   const targetDir = join(temp, 'claude-project')
   await mkdir(targetDir, { recursive: true })
@@ -316,7 +300,7 @@ test('engines with localArchive archive and restore locally in DSH without touch
   const { apply }: { apply: Apply } = await import(pathToFileURL(join(temp, 'index.mjs')).href)
   const historyMod: { refreshCalls: string[] } = await import(pathToFileURL(join(temp, 'server', 'native-history.mjs')).href)
   const mounted = mount(apply)
-  t.after(() => mounted.dispose())
+  defer(mounted.dispose)
 
   const initial = sessionRows((await mounted.call('GET', '/sessions')).data)
   const webRow = initial.find(r => r.id === webSession.id)

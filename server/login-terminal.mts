@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
-import { resolveCliCommand } from '../engines/cli-process.mjs'
+import { resolveCliCommand, windowsBatchArgs } from '../engines/cli-process.mjs'
 import { json, reject } from './http.mjs'
 import { terminalRuntime } from './terminal-runtime.mjs'
 
@@ -12,7 +12,7 @@ type Pty = {
   resize(cols: number, rows: number): void
   kill(signal?: string): void
 }
-type Runtime = {spawn(bin: string, args: string[], options: {
+type Runtime = {spawn(bin: string, args: string[] | string, options: {
   cwd: string; env: NodeJS.ProcessEnv; name: string; cols: number; rows: number
 }): Pty}
 type Spec = {bin: string; args?: readonly string[]}
@@ -30,8 +30,10 @@ function launch(spec: Spec, overrides: NodeJS.ProcessEnv | undefined, size: Retu
   const runtime: Runtime = terminalRuntime('node-pty')('node-pty')
   const env: NodeJS.ProcessEnv = { ...process.env, ...overrides, TERM:'xterm-256color', COLORTERM:'truecolor' }
   for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key]
-  const {command,argsPrefix} = resolveCliCommand(spec.bin,env)
-  return runtime.spawn(command,[...argsPrefix,...(spec.args ?? [])],{...size,cwd:homedir(),env,name:'xterm-256color'})
+  const {command,isBatch,resolvedPath} = resolveCliCommand(spec.bin,env)
+  // node-pty accepts a verbatim command line on Windows.
+  const args = isBatch && resolvedPath ? windowsBatchArgs(resolvedPath,spec.args ?? []).join(' ') : [...(spec.args ?? [])]
+  return runtime.spawn(command,args,{...size,cwd:homedir(),env,name:'xterm-256color'})
 }
 
 export function createLoginTerminal(spec: Spec, env: NodeJS.ProcessEnv | undefined,
@@ -51,7 +53,7 @@ export function createLoginTerminal(spec: Spec, env: NodeJS.ProcessEnv | undefin
     else {
       try { pty.kill() } catch {}
       const force = setTimeout(() => {
-        try { pty?.kill('SIGKILL') } catch {}
+        try { process.platform === 'win32' ? pty?.kill() : pty?.kill('SIGKILL') } catch {}
       }, 1000).unref()
       void done.promise.then(() => clearTimeout(force))
     }
@@ -68,7 +70,12 @@ export function createLoginTerminal(spec: Spec, env: NodeJS.ProcessEnv | undefin
     }
     stream = res
     pty.onExit(({exitCode,signal}) => {
+      const finished = pty
       pty = undefined
+      // A natural ConPTY exit leaves node-pty's output worker alive until kill().
+      if (!closed && process.platform === 'win32') {
+        try { finished?.kill() } catch {}
+      }
       done.resolve()
       if (closed) return
       closed = true

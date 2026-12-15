@@ -106,7 +106,7 @@ test('profile discovery accepts synchronous auth results and isolates synchronou
   })
   const profiles = async () => rows((await json(200, '/engines/profiles/profiles')).profiles)
   assert.deepEqual((await profiles()).map(item => item.account), ['Fixture', 'Fixture'])
-  const module: { fail(): void } = await import(join(root, 'profiles.mjs'))
+  const module: { fail(): void } = await import(pathToFileURL(join(root, 'profiles.mjs')).href)
   module.fail()
   assert.deepEqual((await profiles()).map(item => item.account), [undefined, undefined])
 })
@@ -174,6 +174,26 @@ test('a broken deletion probe disables deletion without breaking the session lis
   await json(409, `/sessions/${created.id}`, { confirmId: created.id }, 'DELETE')
 })
 
+// Network chunks can split an SSE frame or coalesce several, including the opening comment.
+function dataReader(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  let buffer = ''
+  const decoder = new TextDecoder()
+  return async () => {
+    for (;;) {
+      const end = buffer.indexOf('\n\n')
+      if (end >= 0) {
+        const frame = buffer.slice(0, end + 2)
+        buffer = buffer.slice(end + 2)
+        if (frame.startsWith(':')) continue
+        return frame
+      }
+      const { done, value } = await reader.read()
+      assert.ok(!done, 'SSE stream closed before the next event')
+      buffer += decoder.decode(value, {stream:true})
+    }
+  }
+}
+
 test('a child status change alone updates the global sidebar stream', async t => {
   const { root, request, json } = await fixture(t, async root => {
     const file = join(root, 'agent.mjs')
@@ -185,11 +205,11 @@ test('a child status change alone updates the global sidebar stream', async t =>
     return [file]
   })
   const session = await json(201, '/sessions', { engine: 'agent', cwd: root })
-  const adapter: { emit(type: string, data: object): void } = await import(join(root, 'agent.mjs'))
+  const adapter: { emit(type: string, data: object): void } = await import(pathToFileURL(join(root, 'agent.mjs')).href)
   const stream = await request('/status')
   assert.equal(stream.status, 200)
   const reader = stream.body!.getReader()
-  const read = async () => new TextDecoder().decode((await reader.read()).value)
+  const read = dataReader(reader)
   try {
     await read()
     const change = (status: string) => adapter.emit('agent', { id: 'task', name: 'Task', status })
@@ -215,7 +235,7 @@ test('native worker hints refresh a cached index once and live timing follows th
     return [file]
   })
   const session = await json(201, '/sessions', { engine:'agent', cwd:root })
-  const adapter: { calls:number; spawn():void; emit(type:string,data:object):void } = await import(join(root,'worker.mjs'))
+  const adapter: { calls:number; spawn():void; emit(type:string,data:object):void } = await import(pathToFileURL(join(root,'worker.mjs')).href)
   const path = `/sessions/${session.id}`
   const agents = async () => rows((await json(200, path)).agents)
   assert.deepEqual(await agents(), [])
@@ -252,14 +272,14 @@ test('live agent events reach an open child by agent id without granting turn co
     return [file]
   })
   const session = await json(201, '/sessions', { engine:'agent', cwd:root })
-  const adapter: { emit(type:string, data:object):void } = await import(join(root, 'worker.mjs'))
+  const adapter: { emit(type:string, data:object):void } = await import(pathToFileURL(join(root, 'worker.mjs')).href)
   const parent = () => json(200, `/sessions/${session.id}`)
   const [agent] = rows((await parent()).agents)
   assert.equal(agent.status, 'unknown')
   const path = `/sessions/${agent.sessionId}`
   const stream = await request(`${path}/events`)
   const reader = stream.body!.getReader()
-  const read = async () => new TextDecoder().decode((await reader.read()).value)
+  const read = dataReader(reader)
   try {
     assert.match(await read(), /"observedAgentStatus":"unknown"/)
     const emit = (status:string, detail?:string) => adapter.emit('agent', { id:'worker', name:'Task', status, detail })
@@ -288,7 +308,7 @@ test('unmount stops polling child tasks even when the last turn left one running
           messages: () => [], childActivity() { calls++; return {status:'running'} } } }`)
     return [file]
   })
-  const counter: { calls: number } = await import(join(root, 'children.mjs'))
+  const counter: { calls: number } = await import(pathToFileURL(join(root, 'children.mjs')).href)
   const session = await json(201, '/sessions', { engine: 'echo', cwd: root })
   await echoTurn(request, json, `/sessions/${session.id}`, 'poll')
   const tick = async () => {
@@ -310,7 +330,7 @@ test('unmount waits for the native writer before another process can take over',
     const file = join(root, 'delayed.mjs')
     await writeFile(file, `export const signals = {}; export const engine = { id: 'delayed', label: 'Delayed',
       start() { return { id:'native-id', options:[], async close() { signals.enter(); await signals.gate } } } }`)
-    const { signals } = await import(file)
+    const { signals } = await import(pathToFileURL(file).href)
     Object.assign(signals, { enter: entered.resolve, gate: gate.promise })
     return [file]
   })
@@ -332,7 +352,7 @@ test('a terminal resume command stays hidden until an errored writer has exited'
         messages:()=>[{role:'user',text:'First'}]},
       start:({resumeId})=>({id:resumeId, options:[], prompt(){throw Error('Fixture failure')},
         async close(){ signals.enter(); await signals.gate }}) }`)
-    const { signals } = await import(file)
+    const { signals } = await import(pathToFileURL(file).href)
     Object.assign(signals, { enter: closing.resolve, gate: gate.promise })
     return [file]
   })

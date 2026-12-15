@@ -50,7 +50,7 @@ test('Git diff preserves quoted names, native layers, missing newlines and binar
   await writeFile(join(root,'.gitattributes'),'interface.file dsh-review-layer=interface\n')
   await git('add','.')
   await git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
-  const after='新 名\tquote".txt'
+  const after=process.platform==='win32' ? '新 名“quote”.txt' : '新 名\tquote".txt'
   await rename(join(root,'before.txt'),join(root,after))
   await writeFile(join(root,after),renamedContent+'one new line\n')
   await git('add','--all')
@@ -82,14 +82,15 @@ test('diff disables configured executable filters and reads a symlink as a link'
   await git('add','.')
   await git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
   const ran=join(root,'filter-ran')
-  await git('config','filter.record.clean',`touch ${ran}; cat`)
+  await git('config','filter.record.clean','touch ../filter-ran; cat')
   await git('config','filter.record.required','true')
   await writeFile(join(repo,'demo.text'),'new contents\n')
   await writeFile(join(root,'outside'), 'this file is outside the workspace')
-  await symlink('../outside', join(repo,'external-link'))
+  const target=join('..','outside')
+  await symlink(target, join(repo,'external-link'))
   const {files}=await workspaceDiff(repo)
   assert.deepEqual(files.find(file=>file.path==='demo.text')?.hunks[0].lines,['-original','+new contents'])
-  assert.deepEqual(files.find(file=>file.path==='external-link')?.hunks[0].lines,['+../outside','\\ No newline at end of file'])
+  assert.deepEqual(files.find(file=>file.path==='external-link')?.hunks[0].lines,['+'+target,'\\ No newline at end of file'])
   await assert.rejects(readFile(ran),{code:'ENOENT'})
 })
 

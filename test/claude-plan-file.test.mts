@@ -32,6 +32,18 @@ test('Claude plan paths are confined to the workspace and selected config plan r
   }
 })
 
+test('Claude plan roots follow platform path casing while rejecting sibling directories', t => {
+  const { cwd, plans, env } = fixture(t)
+  writeFileSync(join(plans, 'plan.md'), 'workspace')
+  const candidate = join(cwd, '.CLAUDE', 'PLANS', 'plan.md')
+  if (process.platform === 'win32') {
+    assert.equal(readClaudePlanText(cwd, env, undefined, candidate), 'workspace')
+  } else {
+    assert.equal(claudePlanPath(cwd, env, candidate), undefined)
+  }
+  assert.equal(claudePlanPath(cwd, env, '.CLAUDE/PLANS-extra/plan.md'), undefined)
+})
+
 test('Claude plan reads allow in-root symlinks but reject escapes and non-files', t => {
   const { dir, cwd, plans, env } = fixture(t)
   const inside = join(plans, 'inside.md')

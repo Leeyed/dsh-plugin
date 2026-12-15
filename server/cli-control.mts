@@ -1,5 +1,5 @@
 import { connect } from './cli-wire.mjs'
-import { claudeEnvironment, codexArgs } from './cli-launch.mjs'
+import { claudeEnvironment, codexArgs, codexEnvironment } from './cli-launch.mjs'
 import { pluginVersion } from './plugin-version.mjs'
 
 type Wire = ReturnType<typeof connect>
@@ -27,7 +27,7 @@ export async function initializeCodex(wire: Wire, experimentalApi = false) {
 export async function withCodexServer<T>(options: Control & {extraArgs?: string[]}, use: (wire: Wire)=>Promise<T>) {
   const {cwd,env,signal,extraArgs=[]} = options
   signal?.throwIfAborted()
-  const wire = connect('codex', [...extraArgs,...codexArgs], {cwd,env:env ? {...process.env,...env} : process.env}, () => {}, () => {})
+  const wire = connect('codex', [...extraArgs,...codexArgs], {cwd,env:codexEnvironment(env)}, () => {}, () => {})
   return withControl(wire, options, () => { void wire.close() }, async () => {
     await initializeCodex(wire)
     signal?.throwIfAborted()

@@ -1,8 +1,30 @@
-import { copyFile, mkdir, readdir } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { TestContext } from 'node:test'
 import type { PluginConfig } from '../server/plugin-host.mjs'
 
 type Dispose = () => void | Promise<void>
+
+export async function fixtureHome(t: TestContext, prefix: string) {
+  const temp = await mkdtemp(join(tmpdir(), prefix))
+  const savedHome = process.env.DSH_HOME
+  process.env.DSH_HOME = temp
+  const cleanups: Dispose[] = []
+  // Node runs after hooks in registration order. Close viewers and unload the
+  // plugin before removing its SQLite files, which Windows locks while open.
+  t.after(async () => {
+    try {
+      for (const stop of cleanups.reverse()) await stop()
+    } finally {
+      if (savedHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = savedHome
+    }
+    await rm(temp, { recursive: true, force: true })
+  })
+  return { temp, store: join(temp, 'direct-chat'), defer(stop: Dispose) { cleanups.push(stop) } }
+}
+
 type HttpFixture<Handler> = {
   effect(start: () => Dispose): void
   connection: { admit(req: Handler extends (req: infer Request, ...args: never[]) => unknown ? Request : never): {

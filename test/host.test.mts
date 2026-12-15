@@ -105,6 +105,7 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
   })
   await copyFixtureRuntime(dir)
   await writeFile(join(dir,'server','native-history.mjs'), `
+    import {join} from 'node:path'
     import {nativeId} from ${JSON.stringify(new URL('../server/native-history.mjs', import.meta.url).href)}
     let title, archived, historyRows=[], context, indexedEntry
     const rowsByFile = new Map()
@@ -118,7 +119,7 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     export const nativeUuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
     export function nativeCatalog(){return {
       async find(engine,remoteId){ return (await this.list()).get(nativeId(engine,remoteId)) },
-      findInDirectory:async(engine,remoteId,directory)=>({engine,remoteId,file:directory+"/conversation_summaries.db",updatedAt:250}),messages:async entry=>rowsByFile.get(entry?.file)??historyRows,metrics:async()=>undefined,context:async entry=>entry?.remoteId==='remote-session' ? context : undefined,refreshEngine:async()=>{},list:async()=>{
+      findInDirectory:async(engine,remoteId,directory)=>({engine,remoteId,file:join(directory,'conversation_summaries.db'),updatedAt:250}),messages:async entry=>rowsByFile.get(entry?.file)??historyRows,metrics:async()=>undefined,context:async entry=>entry?.remoteId==='remote-session' ? context : undefined,refreshEngine:async()=>{},list:async()=>{
       const id=nativeId('agy','remote-session')
       const entries=new Map(title || archived!==undefined ? [[id,{id,engine:'agy',remoteId:'remote-session',title,nativeTitle:title,archived,updatedAt:100}]]:[])
       if (indexedEntry) entries.set(indexedEntry.id,indexedEntry)
@@ -305,7 +306,9 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     t.after(async () => {await post('close')})
     const first = await attach('first')
     t.after(() => {first.emit('close')})
-    const command = `printf 'RESTORED_PID=%s\\n' "$$"\r`
+    const command = process.platform === 'win32'
+      ? `node -p "'RESTORED_PID='+process.ppid"\r`
+      : `printf 'RESTORED_PID=%s\\n' "$$"\r`
     const write = (attachmentId: string, data: string) => post('write', { attachmentId, data })
     async function waitForPid(stream: FixtureResponse<unknown>) {
       for (let i = 0; i < 100; i++) {
@@ -317,7 +320,9 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
     }
     assert.equal((await write('first', command)).status, 200)
     const pid = await waitForPid(first)
-    const running = "sleep 0.1; printf 'OFFLINE_%s\\n' COMPLETE; touch pty-task-done\r"
+    const running = process.platform === 'win32'
+      ? `node -e "console.log('OFFLINE_'+'COMPLETE')" && type nul >pty-task-done\r`
+      : "sleep 0.1; printf 'OFFLINE_%s\\n' COMPLETE; touch pty-task-done\r"
     assert.equal((await write('first', running)).status, 200)
     first.emit('close')
     for (let i = 0; i < 100; i++) {
@@ -956,9 +961,12 @@ test('authenticated sessions persist replies, serialize prompts and restore the 
   })
 
   await t.test('AGY review artifacts report metadata, clear pending on dismiss-review, and stay accessible', async t => {
-    const oldHome=process.env.HOME
+    const oldHome=process.env.HOME, oldProfile=process.env.USERPROFILE
     process.env.HOME=dir
+    if (process.platform==='win32') process.env.USERPROFILE=dir
     t.after(()=>{
+      if (oldProfile===undefined) delete process.env.USERPROFILE
+      else process.env.USERPROFILE=oldProfile
       if (oldHome===undefined) delete process.env.HOME
       else process.env.HOME=oldHome
     })

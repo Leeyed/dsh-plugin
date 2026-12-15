@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
-import { codexDirectory } from './cli-directory.mjs'
+import { codexDirectory, codexSqliteDirectory } from './cli-directory.mjs'
 import { cleanHandoffTitle } from './handoff.mjs'
 import { lastModified, latestTimestamp, nativeUuid, openNativeDatabase, transcriptFiles, transcriptLines } from './native-history.mjs'
 
@@ -77,7 +77,7 @@ export function persistedOptions(remoteId: string, env?: NodeJS.ProcessEnv | nul
   const directory = codexDirectory(env)
   let db: ReturnType<typeof openNativeDatabase>
   try {
-    db = openNativeDatabase(join(directory, 'state_5.sqlite'))
+    db = openNativeDatabase(join(codexSqliteDirectory(directory), 'state_5.sqlite'))
     const row = db?.prepare('SELECT model, reasoning_effort AS effort FROM threads WHERE id=?').get(remoteId) as PersistedOptions | undefined
     return row ?? {}
   } catch {
@@ -92,7 +92,7 @@ export function workspaceExists(cwd: unknown): boolean {
 function storedMetadata(directory: string, onlyId?: string) {
   const metadata = new Map<MetadataRow['id'], MetadataRow>()
   const parents = new Map<SpawnEdge['child_thread_id'], SpawnEdge>()
-  const db = openNativeDatabase(join(directory, 'state_5.sqlite'))
+  const db = openNativeDatabase(join(codexSqliteDirectory(directory), 'state_5.sqlite'))
   if (!db) return { metadata, parents }
   try {
     const fields = new Set(db.prepare('PRAGMA table_info(threads)').all().map(column => column.name))

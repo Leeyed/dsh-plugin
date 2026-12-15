@@ -24,7 +24,11 @@ function message(fields: Record<number, number | Buffer>) {
 
 test('AGY reads the matching native context estimate and each completed planner request breakdown', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'agy-metrics-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
+  let db: DatabaseSync
+  t.after(() => {
+    db?.close()
+    return rm(directory, { recursive: true, force: true })
+  })
   const remoteId = randomUUID()
   const file = join(directory, 'conversation_summaries.db')
   const transcript = join(directory, 'brain', remoteId, '.system_generated', 'logs', 'transcript.jsonl')
@@ -39,8 +43,7 @@ test('AGY reads the matching native context estimate and each completed planner 
   ]
   await writeFile(transcript, rows.map(row => JSON.stringify({ status: 'DONE', ...row })).join('\n') + '\n')
 
-  const db = new DatabaseSync(dbFile)
-  t.after(() => db.close())
+  db = new DatabaseSync(dbFile)
   db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)')
   const addStep = db.prepare('INSERT INTO steps VALUES (?, ?)')
   addStep.run(1, message({ 9: message({ 2: 12, 3: 20, 4: 7, 5: 1, 9: 5, 10: 15 }) }))

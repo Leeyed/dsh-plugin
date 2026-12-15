@@ -119,7 +119,7 @@ for (const mode of ['DELETE', 'WAL']) {
 
   for (const promote of [false, true]) {
     for (const backup of [false, true]) {
-      test(`${mode}: writes stay blocked after ${backup ? 'backup' : 'temporary'} snapshot through ${promote ? 'promotion' : 'merge'}`, t => {
+      test(`${mode}: protect writes after ${backup ? 'backup' : 'temporary'} snapshot through ${promote ? 'promotion' : 'merge'}`, t => {
         const {root, native, isolated} = fixture(t)
         create(isolated, mode)
         if (!promote) create(native, mode, 'native')
@@ -137,8 +137,19 @@ for (const mode of ['DELETE', 'WAL']) {
           return result
         })
         syncBuiltinESMExports()
-        assert.equal(ensureSharedSqliteLink(native, isolated, {tables, backupDir}).status, 'migrated')
-        assert.deepEqual(writes, [2, 2])
+        const result = ensureSharedSqliteLink(native, isolated, {tables, backupDir})
+        if (process.platform === 'win32') {
+          // SQLite must close for rename. A write in this window must survive rollback.
+          assert.deepEqual(writes, [2, 0])
+          assert.equal(result.status, 'failed')
+          assert.ok(lstatSync(isolated).isFile())
+          const [original, late] = ids(isolated)
+          assert.equal(original, 'isolated')
+          assert.match(String(late), /^late-/)
+        } else {
+          assert.equal(result.status, 'migrated')
+          assert.deepEqual(writes, [2, 2])
+        }
         assert.deepEqual(ids(native), promote ? ['isolated'] : ['isolated', 'native'])
         if (backupDir) assert.deepEqual(ids(join(backupDir, 'isolated-isolated.db')), ['isolated'])
       })
@@ -251,8 +262,14 @@ test('atomic replacement of the source after snapshot refuses removal of the rep
   let raced = false
   fsHooks(t)
   t.mock.method(fs, 'renameSync', (...args: Parameters<typeof fs.renameSync>) => {
+    // Windows disallows replacing an open SQLite file. Race the first rename
+    // after close instead, when a replacement really can displace the source.
+    if (process.platform === 'win32' && args[0] === isolated) {
+      rename(replacement, isolated)
+      raced = true
+    }
     const result = rename(...args)
-    if (String(args[1]).startsWith(isolated + '.snap-')) {
+    if (process.platform !== 'win32' && String(args[1]).startsWith(isolated + '.snap-')) {
       rename(replacement, isolated)
       raced = true
     }

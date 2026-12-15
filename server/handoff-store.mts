@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildHandoffDisplayContext, handoffDisplayTurns, verifyLegacyTranscript,
   type Action, type HandoffSource, type HandoffStats, type Transcript, type Turn } from './handoff.mjs'
@@ -9,6 +9,27 @@ type Link = HandoffSource & { id?: string; mode?: string; summaryUsed?: boolean;
 type Pending = { id: string; source: Link; prompt: string; createdAt: number; mode?: string; stats?: HandoffStats }
 type StoredPending = Pending & { targetSessionId: string }
 const validId = (id: string) => typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id)
+
+// Windows refuses to rename over a read-only destination. Only change the
+// attribute of the original, unshared transcript and restore it on failure.
+function replaceReadOnlyTranscript(tmp: string, file: string, error: unknown) {
+  const original = lstatSync(file, { bigint: true, throwIfNoEntry: false })
+  if (!original?.isFile() || original.nlink !== 1n || (original.mode & 0o222n)) throw error
+  function setMode(mode: number) {
+    const fd = openSync(file, 'r')
+    try {
+      const current = fstatSync(fd, { bigint: true })
+      if (current.dev !== original?.dev || current.ino !== original.ino || current.nlink !== 1n) throw error
+      fchmodSync(fd, mode)
+    } finally { closeSync(fd) }
+  }
+  setMode(0o600)
+  try { renameSync(tmp, file) }
+  catch (cause) {
+    setMode(0o400)
+    throw cause
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -102,7 +123,11 @@ export function createHandoffStore(storeDir: string) {
     const tmp = `${file}.${randomUUID()}.tmp`
     try {
       writeFileSync(tmp, content, { mode, flag: 'wx' })
-      renameSync(tmp, file)
+      try { renameSync(tmp, file) }
+      catch (error) {
+        if (process.platform !== 'win32' || mode !== 0o400 || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error
+        replaceReadOnlyTranscript(tmp, file, error)
+      }
     } catch (error) {
       try { rmSync(tmp, {force: true}) } catch {}
       throw error

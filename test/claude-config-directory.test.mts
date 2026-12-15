@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, readdir, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import fs, { mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -47,6 +48,31 @@ test('an already aborted launch does not initialize native history', async t => 
   assert.deepEqual(await readdir(layout.parent), [])
 })
 
+test('project MCP selection preserves native keys, limits ancestors and respects platform path rules', async t => {
+  const layout = await fixture(t)
+  const nativeMcpFile = join(layout.nativeRoot, '.claude.json')
+  await mkdir(layout.nativeRoot)
+  await writeFile(join(layout.nativeRoot, 'settings.json'), '{}')
+  const root = await realpath(layout.nativeRoot)
+  const cwd = join(root, 'WorkTree')
+  await mkdir(cwd)
+  const alternate = cwd.replaceAll('\\', '/').toUpperCase()
+  const servers = { mcpServers: { local: { command: 'fixture-only' } } }
+  const switches = { disabledMcpServers: ['disabled'] }
+  await writeFile(nativeMcpFile, JSON.stringify({ projects: {
+    [root]: { ...switches, unrelated: 'ignored' },
+    [alternate]: { ...servers, unrelated: 'ignored' },
+    [cwd + '-other']: null,
+    [join(cwd, 'child')]: servers,
+  } }))
+  const lease = await prepareClaudeConfigDirectory({ ...layout, nativeMcpFile, cwd })
+  t.after(lease.dispose)
+  assert.deepEqual(JSON.parse(await readFile(join(lease.directory, '.claude.json'), 'utf8')), {
+    mcpServers: {},
+    projects: { [root]: switches, ...(process.platform === 'win32' ? { [alternate]: servers } : {}) },
+  })
+})
+
 test('concurrent named launches bootstrap one private native history and retain native settings', async t => {
   const layout = await fixture(t)
   const settings = join(layout.nativeRoot, 'settings.json'), history = join(layout.nativeRoot, 'projects')
@@ -59,10 +85,10 @@ test('concurrent named launches bootstrap one private native history and retain 
     ...layout, mcpServers: { [name]: { command: 'fixture-only' } },
   })))
   assert.notEqual(leases[0].directory, leases[1].directory)
-  assert.equal((await stat(history)).mode & 0o077, 0)
+  if (process.platform !== 'win32') assert.equal((await stat(history)).mode & 0o077, 0)
   await Promise.all(leases.map(async ({ directory }, i) => {
-    assert.equal(await readlink(join(directory, 'projects')), history)
-    assert.equal(await readlink(join(directory, 'settings.json')), settings)
+    assert.equal(await realpath(join(directory, 'projects')), await realpath(history))
+    if (process.platform !== 'win32') assert.equal(await readlink(join(directory, 'settings.json')), settings)
     assert.equal(await readFile(join(directory, 'settings.json'), 'utf8'), policy)
     const config = JSON.parse(await readFile(join(directory, '.claude.json'), 'utf8')) as {mcpServers: Record<string, unknown>}
     assert.deepEqual(Object.keys(config.mcpServers),
@@ -76,12 +102,53 @@ test('concurrent named launches bootstrap one private native history and retain 
   assert.deepEqual(await readdir(layout.parent), [])
 })
 
+test('Windows links native history, skills, rules and policy without symlink privileges', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const layout = await fixture(t)
+  const rules = join(layout.nativeRoot, 'rules'), skill = join(layout.parent, 'example')
+  await mkdir(rules, { recursive: true })
+  await mkdir(skill)
+  await writeFile(join(skill, 'SKILL.md'), 'fixture')
+  await writeFile(join(layout.nativeRoot, 'settings.json'), '{}')
+  await writeFile(join(layout.nativeRoot, 'CLAUDE.md'), 'instructions')
+  const original = fs.symlink
+  t.mock.method(fs, 'symlink', async (...args: Parameters<typeof original>) => {
+    if (args[2] !== 'junction') throw Object.assign(new Error('symlinks denied'), { code: 'EPERM' })
+    return original(...args)
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  const lease = await prepareClaudeConfigDirectory({ ...layout, skills: [{ name: 'example', path: skill }] })
+  for (const [name, target] of [['projects', join(layout.nativeRoot, 'projects')], ['rules', rules], ['skills/example', skill]]) {
+    assert.equal(await realpath(join(lease.directory, name)), await realpath(target))
+  }
+  for (const name of ['settings.json', 'CLAUDE.md']) {
+    const updated = name === 'settings.json' ? '{"permissions":{}}' : 'new instructions'
+    await writeFile(join(layout.nativeRoot, name), updated)
+    assert.equal(await readFile(join(lease.directory, name), 'utf8'), updated)
+  }
+  await lease.dispose()
+  assert.equal(await readFile(join(skill, 'SKILL.md'), 'utf8'), 'fixture')
+  assert.equal(await readFile(join(layout.nativeRoot, 'CLAUDE.md'), 'utf8'), 'new instructions')
+
+  t.mock.method(fs, 'link', async () => { throw Object.assign(new Error('different volumes'), { code: 'EXDEV' }) })
+  syncBuiltinESMExports()
+  await assert.rejects(prepareClaudeConfigDirectory(layout), { code: 'EXDEV' })
+  assert.deepEqual(await readdir(layout.parent), ['example'])
+  assert.equal(await readFile(join(layout.nativeRoot, 'settings.json'), 'utf8'), '{"permissions":{}}')
+})
+
 test('dangling native settings are not replaced or treated as defaults', async t => {
   const layout = await fixture(t)
   const settings = join(layout.nativeRoot, 'settings.json')
   const target = join(layout.nativeRoot, 'missing-policy.json')
   await mkdir(layout.nativeRoot)
-  await symlink(target, settings, 'file')
+  try { await symlink(target, settings, 'file') }
+  catch (error) {
+    if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') return t.skip('Cannot create dangling file symlinks')
+    throw error
+  }
 
   await assert.rejects(prepareClaudeConfigDirectory(layout), { status: 409 })
   assert.equal(await readlink(settings), target)
@@ -101,7 +168,7 @@ test('a file or dangling link at the native history path is not replaced', async
   assert.equal(await readFile(history, 'utf8'), 'do not replace')
 
   await rm(history)
-  await symlink(target, history, 'dir')
+  await symlink(target, history, process.platform === 'win32' ? 'junction' : 'dir')
   await assert.rejects(prepareClaudeConfigDirectory(layout), /Claude history is not a directory/)
   assert.equal(await readlink(history), target)
   await assert.rejects(stat(target), { code: 'ENOENT' })

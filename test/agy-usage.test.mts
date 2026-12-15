@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { agyAccountUsage, agyUsageReport } from '../server/agy-usage.mjs'
 import { accountLimitGroups } from '../ui/session-status.mts'
+import { writeCli } from './fixtures/node-cli.mts'
 
 test('AGY account usage reflects the native quota buckets and ignores disabled or missing data', () => {
   const report = { status: 'SUCCESS', num_turns: 0, command: { name: 'usage', data: { groups: [
@@ -61,13 +62,12 @@ test('AGY rechecks for native quota support after a CLI upgrade', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'direct-chat-agy-usage-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const version = join(directory, 'version')
-  await writeFile(join(directory, 'agy'), '#!/bin/sh\n' + String.raw`
-case "$1 $2" in
-  '--version ') IFS= read -r version < "$FIXTURE_AGY_VERSION" && printf '%s\n' "$version" ;;
-  '--print /usage') echo '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Models","buckets":[{"name":"Pro","remaining_fraction":0.5}]}]}}}' ;;
-  *) exit 1 ;;
-esac
-`, { mode: 0o700 })
+  await writeCli(directory, 'agy', `
+if (process.argv[2] === '--version') process.stdout.write(require('node:fs').readFileSync(process.env.FIXTURE_AGY_VERSION))
+else if (process.argv[2] === '--print' && process.argv[3] === '/usage')
+  console.log('{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Models","buckets":[{"name":"Pro","remaining_fraction":0.5}]}]}}}')
+else process.exitCode = 1
+`)
   const options = { cwd: directory, env: { HOME: directory, PATH: directory, FIXTURE_AGY_VERSION: version } }
   await writeFile(version, '1.1.10\n')
   assert.equal((await agyAccountUsage(options)).status, 'unavailable')

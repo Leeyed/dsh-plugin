@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { startAgy } from '../server/agy.mts'
 import { prepareClaudeLaunch, prepareCodexLaunch } from '../server/cli-launch.mts'
+import { agyFixtureEnv } from './fixtures/node-cli.mts'
 
 const chatTool = { url: 'http://127.0.0.1:19876/mcp', token: 'fixture-chat-tool-token' }
 const tokenKey = 'DSH_DIRECT_CHAT_MCP_TOKEN'
@@ -48,14 +49,15 @@ test('private chat-tool config rejects remote endpoints and unsafe credentials w
   }
 })
 
-test('AGY sends only a stdio executable to ACP, never the endpoint or capability', { skip: process.platform === 'win32' }, async () => {
+test('AGY sends only a stdio executable to ACP, never the endpoint or capability', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'dc-mcp-acp-'))
+  const originalEnv = process.env
   const other: NonNullable<Parameters<typeof startAgy>[0]['agyMcpServers']>[number] =
     { name: 'existing', command: 'fixture', args: [], env: [] }
   const server = { name:'dsh_direct_chat',command:process.execPath,
     args:[fileURLToPath(new URL('../server/chat-tool-stdio.mjs',import.meta.url))], env:[] }
   try {
-    await writeFile(join(cwd, 'agy'), `#!/usr/bin/env node
+    process.env = await agyFixtureEnv(cwd, `#!/usr/bin/env node
 const { createInterface } = require('node:readline')
 let seen = false
 createInterface({ input: process.stdin }).on('line', line => {
@@ -78,11 +80,10 @@ createInterface({ input: process.stdin }).on('line', line => {
   } else if (!seen || method !== 'session/close') process.exit(3)
   console.log(JSON.stringify({ jsonrpc: '2.0', id, result }))
 })
-`, { mode: 0o700 })
-    const path = [cwd, dirname(process.execPath), process.env.PATH].join(delimiter)
+`)
     for (const [cap, method] of [['true', 'new'], ['true', 'resume'], ['true', 'load'], ['true', 'fork'],
       ['false', 'new'], ['unset', 'new'], ['"true"', 'new']]) {
-      const env = { PATH: path, CAP: cap, OPEN: `session/${method}`,
+      const env = { CAP: cap, OPEN: `session/${method}`,
         EXPECTED: JSON.stringify([other, server]) }
       const agyMcpServers = [other]
       const session = await startAgy({ cwd, env, chatTool, agyMcpServers, emit() {},
@@ -95,9 +96,12 @@ createInterface({ input: process.stdin }).on('line', line => {
     }
 
     const reserved = { ...other, name: 'dsh_direct_chat' }
-    const env = { PATH: path, CAP: 'true', OPEN: 'session/new', EXPECTED: JSON.stringify([reserved]) }
+    const env = { CAP: 'true', OPEN: 'session/new', EXPECTED: JSON.stringify([reserved]) }
     await (await startAgy({ cwd, env, chatTool, agyMcpServers: [reserved], emit() {} })).close()
     await assert.rejects(startAgy({ cwd, env: { ...env, EXPECTED: JSON.stringify([server]), REJECT: 'yes' }, chatTool, emit() {} }),
       /Rejected header Bearer \[redacted\]/)
-  } finally { await rm(cwd, { recursive: true, force: true }) }
+  } finally {
+    process.env = originalEnv
+    await rm(cwd, { recursive: true, force: true })
+  }
 })

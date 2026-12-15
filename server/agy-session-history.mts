@@ -1,7 +1,7 @@
-import { closeSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { migrateHistoryDirectories, type MigrationOptions } from './profile-files.mjs'
+import { createSymlink, migrateHistoryDirectories, sameFile, sameResolvedPath, type MigrationOptions } from './profile-files.mjs'
 import { ensureSharedSqliteLink } from './profile-sqlite.mjs'
 
 export const agyDataDirectory = (home = homedir()) => join(home, '.gemini', 'antigravity-cli')
@@ -16,20 +16,15 @@ const dshManagedSettings = new Set([
 function linkItem(directory: string, name: string, source: string) {
   const path = join(directory, name)
   const target = join(source, name)
-  const isDir = (() => { try { return statSync(target).isDirectory() } catch { return false } })()
+  const original = statSync(target)
   try {
-    symlinkSync(target, path, process.platform === 'win32' && isDir ? 'junction' : undefined)
+    createSymlink(target, path, original.isDirectory())
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      if (!lstatSync(path).isSymbolicLink() || readlinkSync(path) !== target) {
-        throw new Error('The Antigravity session directory has an unexpected entry')
-      }
-      return
-    }
-    if (process.platform === 'win32' && !isDir) {
-      try { linkSync(target, path); return } catch {}
-    }
-    throw error
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    const entry = lstatSync(path)
+    if (entry.isSymbolicLink() && sameResolvedPath(path, target)) return
+    if (process.platform === 'win32' && entry.isFile() && sameFile(entry, original)) return
+    throw new Error('The Antigravity session directory has an unexpected entry')
   }
 }
 

@@ -1,7 +1,7 @@
 import type { NonSharedBuffer } from 'node:buffer'
 import {
   execFile, spawn,
-  type ChildProcessByStdio, type ChildProcessWithoutNullStreams, type ExecFileOptions,
+  type ChildProcess, type ChildProcessByStdio, type ChildProcessWithoutNullStreams, type ExecFileOptions,
   type ExecFileOptionsWithBufferEncoding, type ExecFileOptionsWithStringEncoding, type PromiseWithChild,
   type SpawnOptions, type SpawnOptionsWithoutStdio, type SpawnOptionsWithStdioTuple,
 } from 'node:child_process'
@@ -132,11 +132,42 @@ function resolveCommand(bin: string, env: NodeJS.ProcessEnv | undefined, platfor
   return { command: resolvedPath, argsPrefix: [], resolvedPath, isBatch: false }
 }
 
+// cmd parses the invocation once and the shim's %* forwarding line a second time.
+// Protect the executable once, and each CRT-quoted argv value through both parses.
+export function windowsBatchArgs(path: string, args: readonly string[]) {
+  const escape = (value: string) => value.replace(/[()%!^"<>&| \t,;=]/g, '^$&')
+  const words = args.map(arg => {
+    if (/[\r\n]/.test(arg)) throw new Error('Windows batch arguments cannot contain a line break')
+    const quoted = '"' + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1') + '"'
+    return escape(escape(quoted))
+  })
+  return ['/d', '/v:off', '/s', '/c', '"' + [escape(path), ...words].join(' ') + '"']
+}
+
+// execFile also calls child.kill internally for timeouts, aborts and maxBuffer.
+// Keep cmd alive until taskkill has located its descendants by parent PID.
+function manageBatchTree(child: ChildProcess) {
+  const kill = child.kill.bind(child)
+  let stopping = false
+  child.kill = (signal = 'SIGTERM') => {
+    if (!child.pid || signal === 0 || child.exitCode !== null || child.signalCode !== null) return kill(signal)
+    if (stopping) return true
+    stopping = true
+    const taskkill = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe')
+    execFile(taskkill, ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, timeout: 2000 }, error => {
+      if (error && child.exitCode === null && child.signalCode === null) kill(signal)
+    })
+    return true
+  }
+}
+
 function cliLaunch<T extends SpawnOptions | ExecFileOptions>(bin: string, options: T) {
   const launch = process.platform === 'win32'
     ? { ...options, env: windowsSearchEnv(options.env), windowsHide: options.windowsHide ?? true } : options
-  const { command, argsPrefix } = resolveCommand(bin, launch.env, process.platform)
-  return { command, argsPrefix, launch }
+  const { command, resolvedPath, isBatch } = resolveCommand(bin, launch.env, process.platform)
+  if (isBatch) launch.windowsVerbatimArguments = true
+  return { command, launch, isBatch, argv: (args: readonly string[]) =>
+    isBatch && resolvedPath ? windowsBatchArgs(resolvedPath, args) : args }
 }
 
 export function spawnCli<Stderr extends 'pipe' | 'ignore'>(
@@ -145,19 +176,27 @@ export function spawnCli<Stderr extends 'pipe' | 'ignore'>(
 export function spawnCli(bin: string, args?: readonly string[], options?: SpawnOptionsWithoutStdio): ChildProcessWithoutNullStreams
 export function spawnCli(bin: string, args: readonly string[] | undefined, options: SpawnOptions): ReturnType<typeof spawn>
 export function spawnCli(bin: string, args: readonly string[] = [], options: SpawnOptions = {}) {
-  const { command, argsPrefix, launch } = cliLaunch(bin, options)
-  return spawn(command, [...argsPrefix, ...args], launch)
+  const { command, argv, launch, isBatch } = cliLaunch(bin, options)
+  const child = spawn(command, argv(args), launch)
+  if (isBatch) manageBatchTree(child)
+  return child
+}
+
+function managedResult<T extends { child: ChildProcess }>(result: T, isBatch: boolean) {
+  if (isBatch) manageBatchTree(result.child)
+  return result
 }
 
 export function prepareCliFile(bin: string, options: ExecFileOptionsWithStringEncoding) {
-  const { command, argsPrefix, launch } = cliLaunch(bin, options)
-  return (args: readonly string[], timeout: number) => execute(command, [...argsPrefix, ...args], { ...launch, timeout })
+  const { command, argv, launch, isBatch } = cliLaunch(bin, options)
+  return (args: readonly string[], timeout: number) =>
+    managedResult(execute(command, argv(args), { ...launch, timeout }), isBatch)
 }
 
 export function execCliFile(bin: string, args: readonly string[] | undefined, options: ExecFileOptionsWithBufferEncoding): PromiseWithChild<{ stdout: NonSharedBuffer; stderr: NonSharedBuffer }>
 export function execCliFile(bin: string, args?: readonly string[], options?: ExecFileOptionsWithStringEncoding): PromiseWithChild<{ stdout: string; stderr: string }>
 export function execCliFile(bin: string, args: readonly string[] | undefined, options: ExecFileOptions): ReturnType<typeof execute>
 export function execCliFile(bin: string, args: readonly string[] = [], options: ExecFileOptions = {}) {
-  const { command, argsPrefix, launch } = cliLaunch(bin, options)
-  return execute(command, [...argsPrefix, ...args], launch)
+  const { command, argv, launch, isBatch } = cliLaunch(bin, options)
+  return managedResult(execute(command, argv(args), launch), isBatch)
 }
