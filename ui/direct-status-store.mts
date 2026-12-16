@@ -29,7 +29,8 @@ export function createDirectStatusStore() {
   let appliedHandoff = 0
   let snapshot: Snapshot = { list: [], byId: new Map(), lastCompleted: null, nativeHandoffs: { pending: {}, links: {} } }
   let source: EventSource | null = null
-  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let reconnecting = false
   const publish = (list?: DirectStatus[], completed?: Completion, nativeHandoffs?: NativeHandoffs, petEnabled = snapshot.petEnabled,
     revision?: number, nativeChatRequests = snapshot.nativeChatRequests) => {
     if (nativeHandoffs && typeof nativeHandoffs === 'object') {
@@ -56,28 +57,53 @@ export function createDirectStatusStore() {
     }
     for (const listener of listeners) listener()
   }
+  const disconnect = () => {
+    clearTimeout(timer)
+    timer = undefined
+    source?.close()
+    source = null
+  }
   const connect = () => {
-    if (typeof EventSource !== 'function' || source) return
+    if (typeof EventSource !== 'function' || source || timer !== undefined || !listeners.size) return
     const es = new EventSource('/api/direct-chat/status')
     source = es
+    let receivedSnapshot = false
+    const reconnect = (reason: 'connection error' | 'initial snapshot timeout' | 'heartbeat timeout') => {
+      if (source !== es) return
+      if (!reconnecting) console.warn(`[Direct Chat] Status stream: ${reason}. Reconnecting.`)
+      reconnecting = true
+      disconnect()
+      if (reason !== 'connection error') return connect()
+      timer = setTimeout(() => {
+        timer = undefined
+        connect()
+      }, 3000)
+    }
+    const armTimeout = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => reconnect(receivedSnapshot ? 'heartbeat timeout' : 'initial snapshot timeout'), 60_000)
+    }
+    armTimeout()
+    // A heartbeat proves transport liveness only after this stream delivered its own snapshot.
+    es.addEventListener('heartbeat', () => {
+      if (source === es && receivedSnapshot) armTimeout()
+    })
     es.onmessage = ({ data }) => {
       try {
         if (source !== es) return
         const parsed: StatusFrame = JSON.parse(data)
+        if (!Array.isArray(parsed?.sessions)) return
         publish(parsed?.sessions, parsed?.completed, parsed?.nativeHandoffs, parsed?.petEnabled === true, undefined, parsed.nativeChatRequests ?? {})
+        if (source !== es) return
+        receivedSnapshot = true
+        armTimeout()
+        if (reconnecting) {
+          reconnecting = false
+          console.info('[Direct Chat] Status stream recovered. Fresh snapshot received.')
+        }
       } catch {}
     }
-    es.onerror = () => {
-      if (source !== es) return
-      es.close()
-      source = null
-      if (listeners.size && !retryTimer) {
-        retryTimer = setTimeout(() => {
-          retryTimer = null
-          if (listeners.size) connect()
-        }, 3000)
-      }
-    }
+    es.onerror = () => reconnect('connection error')
   }
   return {
     getSnapshot: () => snapshot,
@@ -87,10 +113,8 @@ export function createDirectStatusStore() {
       return () => {
         listeners.delete(listener)
         if (!listeners.size) {
-          if (retryTimer !== null) clearTimeout(retryTimer)
-          retryTimer = null
-          source?.close()
-          source = null
+          reconnecting = false
+          disconnect()
         }
       }
     },

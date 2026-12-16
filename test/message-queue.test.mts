@@ -154,7 +154,7 @@ async function fixture(t: TestContext, engineId = 'fixture', confirmation: 'defe
         stop(){return call('POST','/'+id+'/cancel',{})},
       }
     }
-    return {unmount,session,async status(){
+    return {unmount,session,call,async status(){
       const stream = await call('GET','/api/direct-chat/status')
       streams.add(stream)
       return () => {
@@ -175,6 +175,51 @@ async function fixture(t: TestContext, engineId = 'fixture', confirmation: 'defe
 const upload: Upload = {name:'note.txt',type:'file',mimeType:'text/plain',data:'aGVsbG8='}
 const image: EngineMedia = {name:'dot.png',type:'image',mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9UvxXt8AAAAASUVORK5CYII='}
 const pause = () => setImmediate()
+
+test('global status heartbeats stop on disconnect and plugin unload', async t => {
+  const { mount } = await fixture(t)
+  const app = mount()
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const stream = await app.call('GET', '/api/direct-chat/status')
+  const other = await app.call('GET', '/api/direct-chat/status')
+  const end = t.mock.method(stream, 'end')
+  other.emit('close')
+  const before = other.chunks.length
+  t.mock.timers.tick(20_000)
+  assert.equal(other.chunks.length, before)
+  assert.equal(stream.chunks.at(-1), 'event: heartbeat\ndata: {}\n\n')
+  await app.unmount()
+  assert.equal(end.mock.callCount(), 1)
+  const after = stream.chunks.length
+  t.mock.timers.tick(60_000)
+  assert.equal(stream.chunks.length, after)
+})
+
+test('global status follows two sessions across completion and a fresh subscription', async t => {
+  const { engine, mount } = await fixture(t)
+  const app = mount()
+  const first = await app.start()
+  const second = await app.start()
+  const events = await first.events()
+  const status = await app.status()
+  const states = (rows: Status['sessions']) => Object.fromEntries(rows.map(row => [row.id, row.state]))
+
+  await first.send('first')
+  assert.deepEqual(states(status()), { [first.id]: 'running' })
+  engine.turns[0].resolve({ stopReason: 'end_turn' })
+  await pause()
+  assert.ok(events().some(event => event.type === 'done'))
+  assert.deepEqual(states(status()), {})
+
+  await second.send('second')
+  assert.deepEqual(states(status()), { [second.id]: 'running' })
+  const fresh = await app.status()
+  assert.deepEqual(states(fresh()), states(status()))
+  engine.turns[1].resolve({ stopReason: 'end_turn' })
+  await pause()
+  assert.deepEqual(states(status()), { [second.id]: 'done' })
+  assert.deepEqual(states(fresh()), states(status()))
+})
 
 test('a queued attachment mismatch never sends a partial message or consumes the pending row', async t => {
   const { engine, store, mount } = await fixture(t)

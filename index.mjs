@@ -526,7 +526,7 @@ function apply(ctx, config = {}) {
   function agyForkUnavailable(record) {
     return record.engine === "agy" && engines.get("agy")?.forkCapability === "negotiated" && !record.capabilitiesMedia?.fork;
   }
-  const statusClients = /* @__PURE__ */ new Set();
+  const statusClients = /* @__PURE__ */ new Map();
   function pendingReviewArtifactsForStatus(s) {
     const r = s.record;
     if (r.engine !== "agy" || r.resumable === false || isArchived(r) || s.unreadError) return [];
@@ -588,7 +588,7 @@ function apply(ctx, config = {}) {
     if (!statusClients.size) return;
     const payload = { ...globalStatus(), ...extra };
     const frame = "data: " + JSON.stringify(payload) + "\n\n";
-    for (const client of statusClients) client.write(frame);
+    for (const client of statusClients.keys()) client.write(frame);
   }
   const { readProfiles, writeProfiles, engineProfiles, rememberDshOption } = createProfileStore(store, () => {
     accountUsage = createAccountUsageCache();
@@ -2376,12 +2376,13 @@ function apply(ctx, config = {}) {
       });
     }
     if (path === "/api/direct-chat/status" && req.method === "GET") {
+      if (streamClosed(res)) return;
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
       res.write(": connected\n\n");
-      statusClients.add(res);
       res.write("data: " + JSON.stringify(globalStatus()) + "\n\n");
-      const timer = setInterval(() => res.write(": heartbeat\n\n"), 2e4);
-      res.on("close", () => {
+      const timer = setInterval(() => res.write("event: heartbeat\ndata: {}\n\n"), 2e4);
+      statusClients.set(res, timer);
+      res.once("close", () => {
         clearInterval(timer);
         statusClients.delete(res);
       });
@@ -3117,6 +3118,11 @@ function apply(ctx, config = {}) {
       const closingLogins = disposeLogins();
       unregister();
       controller.abort();
+      for (const [res, timer] of statusClients) {
+        clearInterval(timer);
+        res.end();
+      }
+      statusClients.clear();
       sessionGroups.close();
       const closing = [];
       for (const s of sessions.values()) {

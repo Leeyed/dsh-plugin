@@ -7,11 +7,13 @@ const handoffs = { pending: { target: { ...pending, targetSessionId: 'target' } 
 
 function fixture(t: TestContext) {
   const streams: Stream[] = []
-  class Stream {
+  class Stream extends EventTarget {
     onmessage?: (message: { data: string }) => void
+    onerror?: () => void
     closed = false
-    constructor() { streams.push(this) }
+    constructor() { super(); streams.push(this) }
     close() { this.closed = true }
+    heartbeat() { this.dispatchEvent(new Event('heartbeat')) }
     send(data: object) { this.onmessage?.({ data: JSON.stringify(data) }) }
   }
   const original = Object.getOwnPropertyDescriptor(globalThis, 'EventSource')
@@ -21,13 +23,102 @@ function fixture(t: TestContext) {
     else Reflect.deleteProperty(globalThis, 'EventSource')
   })
   const store = createDirectStatusStore()
-  const subscribe = () => {
-    const stop = store.subscribe(() => {})
+  const warn = t.mock.method(console, 'warn', () => {})
+  const info = t.mock.method(console, 'info', () => {})
+  const subscribe = (listener = () => {}) => {
+    const stop = store.subscribe(listener)
     t.after(stop)
     return stop
   }
-  return { store, streams, subscribe }
+  return { store, streams, subscribe, warn, info }
 }
+
+test('a silent status stream reconnects without guessing which session is running', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { store, streams, subscribe, warn, info } = fixture(t)
+  const listener = t.mock.fn()
+  subscribe(listener)
+  const first = streams[0]
+  first.send({ sessions: [{ id: 'a', state: 'running' }], petEnabled: true, nativeHandoffs: handoffs })
+  const snapshot = store.getSnapshot()
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(20_000)
+    first.heartbeat()
+  }
+  assert.equal(streams.length, 1)
+  assert.equal(listener.mock.callCount(), 1)
+  assert.equal(warn.mock.callCount(), 0)
+  t.mock.timers.tick(60_000)
+  assert.ok(first.closed)
+  assert.match(warn.mock.calls[0].arguments[0], /heartbeat timeout/)
+  assert.equal(streams.length, 2)
+  assert.equal(store.getSnapshot(), snapshot)
+  streams[1].send({ sessions: [{ id: 'b', state: 'running' }] })
+  first.send({ sessions: [], completed: { id: 'a', at: 2 } })
+  first.onerror?.()
+  assert.deepEqual([...store.getSnapshot().byId.keys()], ['b'])
+  assert.equal(store.getSnapshot().lastCompleted, null)
+  assert.equal(info.mock.callCount(), 1)
+  assert.equal(listener.mock.callCount(), 2)
+  t.mock.timers.tick(30_000)
+  first.heartbeat()
+  t.mock.timers.tick(30_000)
+  assert.equal(streams.length, 3)
+})
+
+test('diagnostics report an outage once and wait for a fresh snapshot to report recovery', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { streams, subscribe, warn, info } = fixture(t)
+  subscribe()
+  streams[0].send({ sessions: [{ id: 'private-id', title: 'private-title', state: 'running' }] })
+  streams[0].onerror?.()
+  t.mock.timers.tick(3000)
+  streams[1].onerror?.()
+  t.mock.timers.tick(3000)
+  streams[2].heartbeat()
+  assert.equal(warn.mock.callCount(), 1)
+  assert.match(warn.mock.calls[0].arguments[0], /connection error/)
+  assert.equal(info.mock.callCount(), 0)
+  streams[2].send({ sessions: [] })
+  streams[2].send({ sessions: [] })
+  assert.equal(info.mock.callCount(), 1)
+  for (const call of [...warn.mock.calls, ...info.mock.calls]) {
+    assert.doesNotMatch(JSON.stringify(call.arguments), /private-/)
+  }
+})
+
+test('heartbeats cannot replace the initial snapshot or revive an unsubscribed stream', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { streams, subscribe } = fixture(t)
+  const stop = subscribe()
+  t.mock.timers.tick(40_000)
+  streams[0].heartbeat()
+  streams[0].send({ sessions: null })
+  t.mock.timers.tick(20_000)
+  assert.equal(streams.length, 2)
+  stop()
+  assert.ok(streams[1].closed)
+  t.mock.timers.tick(90_000)
+  assert.equal(streams.length, 2)
+})
+
+test('errors and timeouts share one retry and the final unsubscribe cancels it', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { streams, subscribe } = fixture(t)
+  const stop = subscribe()
+  t.mock.timers.tick(59_000)
+  streams[0].onerror?.()
+  const stopOther = subscribe()
+  t.mock.timers.tick(1_000)
+  assert.equal(streams.length, 1)
+  t.mock.timers.tick(2_000)
+  assert.equal(streams.length, 2)
+  stop()
+  streams[1].onerror?.()
+  stopOther()
+  t.mock.timers.tick(90_000)
+  assert.equal(streams.length, 2)
+})
 
 for (const source of ['stream', 'local', 'refresh']) {
   test(`an older handoff refresh cannot erase a newer ${source} result`, async t => {

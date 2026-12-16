@@ -544,7 +544,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
   function agyForkUnavailable(record: Row) {
     return record.engine==='agy' && engines.get('agy')?.forkCapability==='negotiated' && !record.capabilitiesMedia?.fork
   }
-  const statusClients = new Set<ServerResponse>()
+  const statusClients = new Map<ServerResponse, ReturnType<typeof setInterval>>()
   function pendingReviewArtifactsForStatus(s: LiveSession) {
     const r = s.record
     if (r.engine !== 'agy' || r.resumable === false || isArchived(r) || s.unreadError) return []
@@ -613,7 +613,7 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
     if (!statusClients.size) return
     const payload = { ...globalStatus(), ...extra }
     const frame = 'data: ' + JSON.stringify(payload) + '\n\n'
-    for (const client of statusClients) client.write(frame)
+    for (const client of statusClients.keys()) client.write(frame)
   }
   const { readProfiles, writeProfiles, engineProfiles, rememberDshOption } = createProfileStore(store, () => {
     accountUsage = createAccountUsageCache()
@@ -2126,12 +2126,13 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       })
     }
     if (path === '/api/direct-chat/status' && req.method === 'GET') {
+      if (streamClosed(res)) return
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
       res.write(': connected\n\n')
-      statusClients.add(res)
       res.write('data: ' + JSON.stringify(globalStatus()) + '\n\n')
-      const timer = setInterval(() => res.write(': heartbeat\n\n'), 20000)
-      res.on('close', () => { clearInterval(timer); statusClients.delete(res) })
+      const timer = setInterval(() => res.write('event: heartbeat\ndata: {}\n\n'), 20_000)
+      statusClients.set(res, timer)
+      res.once('close', () => { clearInterval(timer); statusClients.delete(res) })
       return
     }
     if (path === '/api/direct-chat/status/ack' && req.method === 'POST') {
@@ -2829,6 +2830,11 @@ export function apply(ctx: PluginHost, config: PluginConfig = {}) {
       const closingLogins = disposeLogins()
       unregister()
       controller.abort()
+      for (const [res, timer] of statusClients) {
+        clearInterval(timer)
+        res.end()
+      }
+      statusClients.clear()
       sessionGroups.close()
       const closing = []
       for (const s of sessions.values()) {
