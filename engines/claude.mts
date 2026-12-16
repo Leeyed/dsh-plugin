@@ -8,7 +8,7 @@ import { claudeDirectory } from '../server/cli-directory.mjs'
 import { requestClaudeControl } from '../server/cli-control.mjs'
 import { claudeAccountUsage, claudeCachedAccountUsage } from '../server/claude-native.mjs'
 import { forgetClaudeTranscript, list } from '../server/claude-index.mjs'
-import { messages, metrics, context } from '../server/claude-transcript.mjs'
+import { messages, metrics, context, readClaudeContinuation } from '../server/claude-transcript.mjs'
 import { nativeUuid, transcriptFiles } from '../server/native-history.mjs'
 import { claudeCliAdmin, claudeExternalAuthEnvKeys } from './claude-cli-admin.mjs'
 
@@ -81,7 +81,7 @@ export const engine = {
     const adapter = await startClaude({ ...options, claudeFork: forkRecipe })
     return Object.assign(adapter, { forkRecipe })
   },
-  history: { list, messages, metrics, context, terminalMessages: (entry: Parameters<typeof messages>[0], since: number) => messages(entry, since) },
+  history: { list, messages, metrics, context, continuation: readClaudeContinuation },
 }
 
 export default engine

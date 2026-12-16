@@ -117,7 +117,7 @@ function start({env={},resumeId,emit,modelProvider,dsh:connection,historyDirecto
 type Session = ReturnType<typeof start>
 const client = builtInDshClient(name)
 const history: {
-  list():RecordEntry[]; messages(entry:RecordEntry):object[] | Promise<object[]>; terminalMessages?(entry:RecordEntry):object[]
+  list():RecordEntry[]; messages(entry:RecordEntry):object[] | Promise<object[]>
   context(entry:{file:string}):{used:number;size:number}
 } = {
   list:()=>imports, messages:entry=>entry.messages ?? [],

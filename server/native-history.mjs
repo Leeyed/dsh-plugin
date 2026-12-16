@@ -26,8 +26,9 @@ function messageClock(value) {
 function openNativeDatabase(file) {
   return existsSync(file) ? new DatabaseSync(file, { readOnly: true }) : void 0;
 }
-async function* transcriptLines(path) {
-  const source = createReadStream(path);
+async function* transcriptLines(path, start = 0, observe) {
+  const source = createReadStream(path, { start, highWaterMark: 128 * 1024 });
+  if (observe) source.on("data", (chunk) => observe(typeof chunk === "string" ? Buffer.from(chunk) : chunk));
   const input = path.endsWith(".zst") ? source.pipe(createZstdDecompress()) : source;
   if (input !== source) source.on("error", (error) => input.destroy(error));
   const reader = createInterface({ input, crlfDelay: Infinity });

@@ -144,27 +144,33 @@ function messageContent(row: TranscriptRow): unknown {
   return (row.message as { content?: unknown } | undefined)?.content
 }
 
-async function conversationMetadata(file: string, remoteId: string): Promise<ConversationMetadata | undefined> {
-  loadDiskCache()
+function fileVersion(file: string) {
   const stats = statSync(file, { throwIfNoEntry: false })
-  if (!stats) return
-  const version = [stats.size, stats.mtimeMs, stats.ctimeMs].join(':')
-  const cached = conversationCache.get(file)
-  if (cached?.version === version) return cached.metadata
+  if (stats) return { version: [stats.size, stats.mtimeMs, stats.ctimeMs].join(':'), mtime: stats.mtimeMs }
+}
+
+// Refresh an already indexed file during transcript playback. Only publish
+// metadata after reaching EOF on the same revision, never after invalidation.
+export function collectClaudeMetadata(file: string, remoteId: string, discover = false) {
+  const prior = conversationCache.get(file)
+  if (!prior && !discover) return
+  const stats = fileVersion(file)
+  if (!stats || stats.version === prior?.version) return
+  const { version, mtime } = stats
   const titles = new Map<string, string>()
   let record: UserMetadata | undefined
   let prompt: string | undefined
   let updatedAt: number | undefined
   let substantive = false
-  for await (const row of transcriptLines(file)) {
-    if (row.isSidechain || (row.sessionId && row.sessionId !== remoteId)) continue
+  function add(row: TranscriptRow) {
+    if (row.isSidechain || (row.sessionId && row.sessionId !== remoteId)) return
     const field = titleFields.get(row.type)
     if (field) {
       const value = row[field]
       if (typeof value === 'string') titles.set(field, listTitle(value))
     }
     updatedAt = asMillis(row.timestamp) ?? updatedAt
-    if (row.isMeta || row.isSynthetic) continue
+    if (row.isMeta || row.isSynthetic) return
     if (row.type === 'user') {
       if (!record && row.cwd) {
         const { cwd, timestamp, teamName, agentName } = row as TranscriptRow & UserMetadata
@@ -181,11 +187,23 @@ async function conversationMetadata(file: string, remoteId: string): Promise<Con
       substantive = Boolean(messageText(messageContent(row)).trim())
     }
   }
-  const title = titles.get('customTitle') || titles.get('aiTitle') || titles.get('summary') || prompt
-  const metadata = record && (title || substantive) ? { record, title, updatedAt: updatedAt ?? stats.mtimeMs } : undefined
-  conversationCache.set(file, { version, metadata })
-  scheduleDiskCacheSave()
-  return metadata
+  function finish() {
+    const title = titles.get('customTitle') || titles.get('aiTitle') || titles.get('summary') || prompt
+    const metadata = record && (title || substantive) ? { record, title, updatedAt: updatedAt ?? mtime } : undefined
+    if (conversationCache.get(file) === prior && fileVersion(file)?.version === version) {
+      conversationCache.set(file, { version, metadata })
+      scheduleDiskCacheSave()
+    }
+    return metadata
+  }
+  return { add, finish }
+}
+
+async function conversationMetadata(file: string, remoteId: string) {
+  const collector = collectClaudeMetadata(file, remoteId, true)
+  if (!collector) return existsSync(file) ? conversationCache.get(file)?.metadata : undefined
+  for await (const row of transcriptLines(file)) collector.add(row)
+  return collector.finish()
 }
 
 async function listAgents(parent: IndexEntry): Promise<IndexEntry[]> {
@@ -231,15 +249,17 @@ async function mapConcurrent<Item, Result>(items: Item[], limit: number, worker:
   return results
 }
 
-export async function list({ home, directory = claudeDirectory({ HOME: home }) }: {
+export async function list({ home, directory = claudeDirectory({ HOME: home }), remoteId: requested }: {
   home: string
   directory?: string
+  remoteId?: string
 }): Promise<IndexEntry[]> {
   loadDiskCache()
   const leaders = teamLeaders(directory)
+  const root = requested?.split('/')[0]
   const candidates = transcriptFiles(join(directory, 'projects'), 1)
     .map(file => ({ file, remoteId: basename(file, '.jsonl') }))
-    .filter(item => nativeUuid.test(item.remoteId))
+    .filter(item => (!requested || item.remoteId === root) && nativeUuid.test(item.remoteId))
   const groups = await mapConcurrent(candidates, 8, async ({ file, remoteId }) => {
     const metadata = await conversationMetadata(file, remoteId)
     if (!metadata) return []
@@ -253,7 +273,9 @@ export async function list({ home, directory = claudeDirectory({ HOME: home }) }
       createdAt: record.timestamp,
       updatedAt,
     }
-    return [entry, ...await listAgents(entry)]
+    if (requested === remoteId) return [entry]
+    const children = await listAgents(entry)
+    return requested ? children.filter(child => child.remoteId === requested) : [entry, ...children]
   })
   return groups.flat()
 }

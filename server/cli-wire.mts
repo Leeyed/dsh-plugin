@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline'
-import { spawnCli } from '../engines/cli-process.mjs'
+import { spawnSessionCli } from '../engines/cli-process.mjs'
 import { wireProtocol } from './cli-wire-protocol.mjs'
 
 type Engine = 'codex' | 'claude'
@@ -15,7 +15,9 @@ export function openCliWire(engine: Engine, command: string, args: string[], { c
   const { label } = protocol
   const group = process.platform !== 'win32'
   const watchAuth = engine === 'codex' && typeof onAuthWarning === 'function'
-  const child = spawnCli(command, args, { cwd, env, detached: group, stdio: ['pipe', 'pipe', watchAuth ? 'pipe' : 'ignore'] })
+  const child = spawnSessionCli(label, command, args, {
+    cwd, env, detached: group, stdio: ['pipe', 'pipe', watchAuth ? 'pipe' : 'ignore'],
+  }, stop)
   if (watchAuth) {
     let tail = '', warned = false
     child.stderr?.on('data', (chunk: Buffer) => {
@@ -91,9 +93,6 @@ export function openCliWire(engine: Engine, command: string, args: string[], { c
     }
   }
 
-  child.on('error', (error: NodeJS.ErrnoException) => {
-    stop(new Error(error.code === 'ENOENT' ? `${label} executable or workspace was not found` : `${label} process failed to start`))
-  })
   child.stdin.on('error', () => { void close(new Error(`${label} connection closed`)) })
   child.on('close', (code, signal) => {
     clearTimeout(termTimer)

@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { promisify } from 'node:util'
 import { execCliFile } from './cli-process.mjs'
 
 export type AdminOptions = { env?: NodeJS.ProcessEnv; signal?: AbortSignal }
@@ -24,9 +26,19 @@ export function compareSemver(a: unknown, b: unknown) {
   return 0
 }
 
-export function execCli(bin: string, args: readonly string[], { cwd = homedir(), timeout = 8_000, signal, env }: AdminOptions & { cwd?: string; timeout?: number } = {}) {
+function adminOptions({ cwd = homedir(), timeout = 8_000, signal, env }: AdminOptions & { cwd?: string; timeout?: number } = {}) {
   const safeCwd = typeof cwd === 'string' && existsSync(cwd) ? cwd : homedir()
-  return execCliFile(bin, args, { cwd: safeCwd, timeout, maxBuffer: 512 * 1024, signal, ...(env ? { env: { ...process.env, ...env } } : {}) })
+  return { cwd: safeCwd, timeout, maxBuffer: 512 * 1024, signal, ...(env ? { env: { ...process.env, ...env } } : {}) }
+}
+
+export function execCli(bin: string, args: readonly string[], options?: AdminOptions & { cwd?: string; timeout?: number }) {
+  return execCliFile(bin, args, adminOptions(options))
+}
+
+// System credential helpers must not inherit extra agent installation directories.
+const systemFile = promisify(execFile)
+export function execSystemTool(bin: string, args: readonly string[], options?: AdminOptions & { timeout?: number }) {
+  return systemFile(bin, args, adminOptions(options))
 }
 
 export async function fetchNpmLatest(pkg: string, signal?: AbortSignal) {

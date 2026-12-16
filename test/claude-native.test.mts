@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { writeCli } from './fixtures/node-cli.mts'
 import { engine } from '../engines/claude.mjs'
+import { planNativeMerge } from '../server/native-merge.mjs'
 import { forgetClaudeTranscript, list, localCommand } from '../server/claude-index.mjs'
 import { claudeAccountUsage, claudeCachedAccountUsage, claudeContextSummary } from '../server/claude-native.mjs'
 
@@ -123,11 +124,20 @@ test('Claude terminal continuation keeps repeated prompts and skips prior SDK tu
   const rows = turns.map(([entrypoint,type,text], i) => ({ entrypoint, type, uuid: String(i),
     parentUuid: i ? String(i - 1) : null, timestamp: new Date(1000 + i).toISOString(), message: { content: text } }))
   await writeFile(entry.file, rows.map(row => JSON.stringify(row)).join('\n'))
-  assert.deepEqual((await engine.history.terminalMessages(entry, 1002)).map(m => m.text), ['again','new answer'])
-  assert.deepEqual(await engine.history.terminalMessages(entry, 1005), [])
-  for (const row of rows.slice(3)) row.entrypoint = 'sdk-cli'
+  const first = await engine.history.continuation(entry)
+  const web = first.rows.slice(0, 3)
+  for (const source of ['cli', 'sdk-cli', 'sdk-ts', 'unknown']) {
+    for (const row of rows.slice(3)) row.entrypoint = source
+    await writeFile(entry.file, rows.map(row => JSON.stringify(row)).join('\n'))
+    const { rows: native, blockedUsers, disconnected } = await engine.history.continuation(entry)
+    assert.equal(disconnected, false)
+    const result = planNativeMerge(web, native, { blockedUsers, switched: false, verified: 0 })
+    assert.equal(result.status, ['cli', 'sdk-cli'].includes(source) ? 'synced' : 'conflict')
+    if (result.status === 'synced') assert.deepEqual(result.messages.slice(3).map(m => m.text), ['again','new answer'])
+  }
+  rows[3].parentUuid = 'missing-parent'
   await writeFile(entry.file, rows.map(row => JSON.stringify(row)).join('\n'))
-  assert.deepEqual((await engine.history.terminalMessages(entry, 1002)).map(m => m.text), ['again','new answer'])
+  assert.equal((await engine.history.continuation(entry)).disconnected, true)
 })
 
 test('Claude history marks failed file tools, preserves Read/Edit/Search payloads, and exposes plans in readableRoots', async t => {
@@ -219,10 +229,18 @@ test('Claude index lists native conversations and subagents and persists transcr
   t.mock.timers.tick(500)
   assert.deepEqual(Object.keys(JSON.parse(await readFile(cacheFile, 'utf8'))), [file])
 
+  assert.deepEqual((await list({ home, directory, remoteId })).map(row => row.remoteId), [remoteId])
+  const child = `${remoteId}/${agentId}`
+  assert.deepEqual((await list({ home, directory, remoteId: child })).map(row => row.remoteId), [child])
+  await appendFile(file, '\n' + JSON.stringify({ type: 'custom-title', customTitle: 'Updated in terminal' }))
+  await engine.history.continuation({ file, remoteId })
+  t.mock.timers.tick(500)
+  assert.equal(JSON.parse(await readFile(cacheFile, 'utf8'))[file].metadata.title, 'Updated in terminal')
+
   forgetClaudeTranscript(file)
   t.mock.timers.tick(500)
   assert.deepEqual(JSON.parse(await readFile(cacheFile, 'utf8')), {})
-  assert.equal((await list({ home, directory }))[0]?.title, 'Pinned title')
+  assert.equal((await list({ home, directory }))[0]?.title, 'Updated in terminal')
   t.mock.timers.tick(500)
   assert.deepEqual(Object.keys(JSON.parse(await readFile(cacheFile, 'utf8'))), [file])
 })

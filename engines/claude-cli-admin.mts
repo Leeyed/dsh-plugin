@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { accountEmail, execCli, fetchNpmLatest, parseSemver, type AdminOptions } from './cli-admin-common.mjs'
+import { resolveCliCommand } from './cli-process.mjs'
 import type { QuotaContext } from './registry-types.mjs'
 
 export const claudeExternalAuthEnvKeys = [
@@ -61,7 +62,8 @@ export const claudeCliAdmin = {
       const args = ['auth', 'status']
       // On Linux the CLI can exit before flushing JSON to a Node stdout socket; use a pipe.
       const { stdout } = process.platform === 'linux'
-        ? await execCli('/bin/sh', ['-c', 'output=$("$@"); status=$?; printf "%s\\n" "$output"; exit "$status"', 'sh', 'claude', ...args], { signal, env })
+        ? await execCli('/bin/sh', ['-c', 'output=$("$@"); status=$?; printf "%s\\n" "$output"; exit "$status"', 'sh',
+          resolveCliCommand('claude', { ...process.env, ...env }).command, ...args], { signal, env })
         : await execCli('claude', args, { signal, env })
       const status: AuthStatus | null = JSON.parse(stdout)
       if (!status || (status.loggedIn ?? status.authenticated) !== true) return { authenticated: false }

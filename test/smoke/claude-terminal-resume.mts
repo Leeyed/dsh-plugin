@@ -24,7 +24,6 @@ const engine = claude as unknown as {
   history: {
     list(query: { home: string }): Promise<readonly NativeRow[]>
     messages(row: NativeRow): Promise<HistoryMessages>
-    terminalMessages(row: NativeRow, since: number): Promise<HistoryMessages>
   }
 }
 
@@ -157,7 +156,10 @@ async function smoke() {
     for (const request of context) assert.deepEqual(request, continued)
     assert.ok(replied, 'PTY did not render the new assistant reply')
     assert.deepEqual(messages, [...continued, ['assistant', 'fixture-reply-pty']])
-    assert.deepEqual(pairs(await engine.history.terminalMessages(after[0], 0)), [['user', prompt], ['assistant', 'fixture-reply-pty']])
+    const window = await claude.history.continuation(after[0])
+    assert.equal(window.disconnected, false)
+    assert.equal(window.blockedUsers.has(prior.length), false)
+    assert.deepEqual(pairs(window.rows.slice(prior.length)), [['user', prompt], ['assistant', 'fixture-reply-pty']])
     console.log('Interactive continuation reached the provider with prior context and appended to the original transcript.')
   } finally {
     for (const provider of providers) { provider.closeAllConnections(); provider.close() }

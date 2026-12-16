@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { spawnCli } from "../engines/cli-process.mjs";
+import { spawnSessionCli } from "../engines/cli-process.mjs";
 import { pluginVersion } from "./plugin-version.mjs";
 import { metricCount, totalInput } from "./persisted-metrics.mjs";
 import { turnUsage } from "../engines/turn-usage.mjs";
@@ -94,11 +94,11 @@ async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, appDataDi
     [chatToolTokenKey]: chatTool.token,
     DSH_DIRECT_CHAT_MCP_URL: chatToolUrl(chatTool)
   };
-  const child = spawnCli("agy", args, {
+  const child = spawnSessionCli("Antigravity", "agy", args, {
     cwd: directory,
     ...spawnEnv ? { env: spawnEnv } : {},
     stdio: ["pipe", "pipe", "ignore"]
-  });
+  }, failTransport);
   const pending = /* @__PURE__ */ new Map();
   const permissions = /* @__PURE__ */ new Map();
   const elicitations = /* @__PURE__ */ new Map();
@@ -124,7 +124,6 @@ async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, appDataDi
     done(true);
   }));
   onSpawn?.(exited, child.pid);
-  child.on("error", failTransport);
   child.stdin.on("error", failTransport);
   lines.on("error", failTransport);
   lines.on("line", (line) => {

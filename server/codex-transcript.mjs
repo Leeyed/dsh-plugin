@@ -67,7 +67,18 @@ function nativeToolActivity(item) {
 function isNativeWebSearch(item) {
   return isOneOf(item.type, "WebSearch", "webSearch", "web_search_begin", "web_search_end") || item.type === "Extension" && item.kind === "web.search";
 }
-async function messages({ file }) {
+function isCompactionSummary(last, payload) {
+  const { message, sources } = last;
+  const summary = payload.message;
+  return message.role === "assistant" && message.phase === "final_answer" && !message.completedAt && sources.size === 1 && sources.has("response") && payload.compaction_response_id && typeof summary === "string" && summary.startsWith("Another language model started") && summary.endsWith(message.text) && isList(payload.replacement_history) && payload.replacement_history.some((value) => {
+    const row = record(value);
+    return row?.role === "user" && messageText(row.content) === summary;
+  });
+}
+function messages({ file }) {
+  return parseCodexTranscript(transcriptLines(file));
+}
+async function parseCodexTranscript(lines, usage) {
   const rows = [];
   const legacy = [];
   const toolsById = /* @__PURE__ */ new Map();
@@ -79,7 +90,7 @@ async function messages({ file }) {
   let lastThought;
   let steps = [];
   let footerTurn;
-  let footerTotals;
+  let footerTotals = usage?.totals;
   const attachActivity = (message) => {
     const thoughts = steps.filter((step) => step.kind === "thought").map((step) => step.text);
     const tools = steps.filter((step) => step.kind === "tool").map((step) => step.tool);
@@ -149,9 +160,16 @@ ${text}`;
       status: existing && (status === "in_progress" || !preferred && existing.status !== "in_progress") ? existing.status : status
     }, true);
   };
-  for await (const entry of transcriptLines(file)) {
+  for await (const entry of lines) {
     const item = record(entry.payload);
     if (entry.type === "session_meta" && !item?.forked_from_id) footerTotals = zeroCodexUsage;
+    if (entry.type === "compacted" && item && lastMessage && rows.at(-1) === lastMessage.message && isCompactionSummary(lastMessage, item)) {
+      const summary = rows.pop();
+      if (summary?.role === "assistant" && summary.steps) steps = [...summary.steps, ...steps];
+      for (const [id, row] of messagesById) if (row === lastMessage) messagesById.delete(id);
+      lastMessage = void 0;
+      continue;
+    }
     if (entry.type === "message" && isOneOf(entry.role, "user", "assistant")) {
       const text = messageText(entry.content);
       if (text.trim() && !(entry.role === "user" && isInternalCodexUser(text))) {
@@ -220,8 +238,8 @@ ${text}`;
           else {
             const completedAt = messageClock(entry.timestamp).timestamp;
             if (completedAt !== void 0) reply.completedAt = completedAt;
-            const usage = user === turnRows.findIndex((message) => message.role === "user") && !footerTurn.invalid ? turnUsage(footerTurn.counts) : void 0;
-            if (usage) reply.turnUsage = usage;
+            const usage2 = user === turnRows.findIndex((message) => message.role === "user") && !footerTurn.invalid ? turnUsage(footerTurn.counts) : void 0;
+            if (usage2) reply.turnUsage = usage2;
           }
         }
         footerTurn = void 0;
@@ -275,6 +293,7 @@ ${text}`;
     }
   }
   finishActivity();
+  if (usage) usage.totals = footerTotals;
   if (rows.every((message) => !message.text) && legacy.length) return markTurnCommentary(legacy);
   const visibleRows = rows.filter((message) => {
     if (message.role === "assistant" && message.tools?.some((tool) => wrappedCalls.has(tool.toolCallId))) {
@@ -290,5 +309,6 @@ ${text}`;
   return markTurnCommentary(visibleRows);
 }
 export {
-  messages
+  messages,
+  parseCodexTranscript
 };

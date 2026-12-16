@@ -10,6 +10,7 @@ import { createTranscriptView } from '../server/session-transcript.mjs'
 import { createSessionResidency } from '../server/session-residency.mjs'
 import { createLiveSession } from '../server/live-session.mjs'
 import type { SessionMessage } from '../server/session-storage.mjs'
+import { transcriptVersion } from '../server/transcript-activity.mjs'
 
 test('overlapping requests protect their own histories without pinning unrelated sessions', async () => {
   const records = Array.from({length:6}, (_,index) => createLiveSession({id:String(index),engine:'fourth',cwd:'/',
@@ -96,6 +97,39 @@ test('deferred activity distinguishes a question or failed step from a silent re
     {kind:'question',question:{ id:'q', status:'answered' }},
     {kind:'tool',tool:{status:'failed'}},
   ])
+})
+
+for (const name of ['codex', 'claude', 'agy']) test(`${name}: saved web history paints before native I/O but sending waits for reconciliation`, async t => {
+  const { call, dir, store, mount, engine } = await fixture(t, { [name]: {} })
+  const id = randomUUID(), remoteId = randomUUID(), path = `/sessions/${id}`
+  const messages = [{ role: 'user', text: 'saved' }, { role: 'assistant', text: 'reply' }]
+  const native = [...messages, { role: 'user', text: 'terminal' }, { role: 'assistant', text: 'new reply' }]
+  await writeFile(join(store, id + '.json'), JSON.stringify({ id, remoteId, engine: name, cwd: dir,
+    hasWebTurns: true, messages, transcriptVersion: transcriptVersion(name) }))
+  engine.imports.push({ remoteId, cwd: dir, messages: native, createdAt: 1, updatedAt: 2 })
+  const reading = Promise.withResolvers<void>(), pending = Promise.withResolvers<object[]>()
+  engine.engine.history.messages = () => { reading.resolve(); return pending.promise }
+  await mount()
+  const opening = call('GET', `${path}/events?activity=deferred`)
+  await reading.promise
+  const ready = await Promise.race([opening, setImmediate().then(() => undefined)])
+  try {
+    assert.ok(ready, 'the first snapshot cannot wait on a slow native history')
+    assert.deepEqual(ready.snapshots[0].messages, messages)
+    const sending = call('POST', path + '/prompt', { text: 'next' })
+    await setImmediate()
+    assert.equal(engine.prompts.length, 0)
+    pending.resolve(native)
+    assert.equal((await sending).status, 202)
+    assert.ok(ready.snapshots.some(view => view.messages[2]?.text === 'terminal'))
+    assert.deepEqual((await call('GET', path)).data.messages.filter(m => m.role === 'user').map(m => m.text), ['saved', 'terminal', 'next'])
+    last(engine.turns).resolve({stopReason: 'end_turn'})
+    await setImmediate()
+  } finally {
+    pending.resolve(native)
+    const viewer = await opening
+    viewer.close()
+  }
 })
 
 test('an unrelated model catalog cannot block a CLI transcript; choices refresh after arrival', async t => {

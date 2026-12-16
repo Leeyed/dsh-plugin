@@ -52,7 +52,7 @@ import { agyAccountPrecheck, isResumeAdapterIdValid, knownNativeLayout, planSess
 import { normalizeCwdKey } from "./shared/workspace-path.mjs";
 import { supportsNativeSync } from "./shared/native-sync.mjs";
 import { createSessionEvents } from "./server/session-events.mjs";
-import { compareNativeHistory, compareNativeTail } from "./server/native-merge.mjs";
+import { inspectContinuation } from "./server/native-continuation.mjs";
 import { pendingQueueItem } from "./server/turn-input.mjs";
 import { createSessionTurns } from "./server/session-turns.mjs";
 import { createModelRefresh } from "./server/session-model-refresh.mjs";
@@ -869,6 +869,7 @@ function apply(ctx, config = {}) {
     }
   }
   const deferredClients = /* @__PURE__ */ new WeakSet();
+  const streamClosed = (res) => res.destroyed || res.writableEnded || controller.signal.aborted;
   function withDeferredActivity(s, data) {
     return { ...data, messages: transcriptView.messages(s.record.messages, s.busy) };
   }
@@ -877,6 +878,7 @@ function apply(ctx, config = {}) {
     let full, deferred;
     const frame = (payload) => "data: " + JSON.stringify({ type, data: payload }) + "\n\n";
     for (const res of s.clients) {
+      if (streamClosed(res)) continue;
       if (type === "snapshot" && deferredClients.has(res) && isObject(data)) {
         res.write(deferred ??= frame(withDeferredActivity(s, data)));
       } else res.write(full ??= frame(data));
@@ -928,7 +930,7 @@ function apply(ctx, config = {}) {
   }
   async function mergeNativeContinuation(s, entry, mode, owner) {
     const r = s.record;
-    if (mode === "prompt" && r.engine === "codex" && s.nativeSync) {
+    if (mode === "prompt" && s.nativeSync) {
       const account2 = sessionProfileId(r);
       await s.nativeSync;
       requirePresent(r.id, r);
@@ -942,44 +944,60 @@ function apply(ctx, config = {}) {
     const updatedAt = r.updatedAt;
     const account = sessionProfileId(r);
     const check = s.nativeMergeCheck;
-    const reuse = mode === "poll" || mode === "prompt" && reusableForPrompt && !s.nativeConflict;
+    const read = engines.get(r.engine)?.history?.continuation;
+    const reuse = mode === "poll" || reusableForPrompt && !s.nativeConflict && (check?.fileBacked || mode === "prompt" && r.engine === "codex");
     if (reuse && !s.nativeReadUnavailable && check?.revision === revision && check.account === account && check.web === web && check.length === length && check.updatedAt === updatedAt) return false;
     s.nativeMergeCheck = void 0;
     s.nativeSync = (async () => {
-      const rows = await catalog.messages(entry).catch(() => void 0);
-      requirePresent(r.id, r);
-      if (controller.signal.aborted || sessions.get(r.id) !== s || r.remoteId !== entry.remoteId || sessionProfileId(r) !== account) return false;
-      if (!rows?.length) {
-        s.nativeReadUnavailable = true;
-        return false;
-      }
-      s.nativeReadUnavailable = false;
-      const native = compactMessages(rows);
-      if (nativeSyncBusy(s, owner) || r.messages !== web || web.length !== length || r.updatedAt !== updatedAt) return false;
-      const start = r.nativeTailStart ?? length;
-      let result = compareNativeHistory(web.slice(0, start), native, {
+      const nativeTailStart = r.nativeTailStart ?? r.claudeTerminalTail?.start;
+      const cursor = s.nativeCursor?.account === account ? s.nativeCursor?.position : void 0;
+      const prefix = nativeTailStart == null ? web : web.slice(0, nativeTailStart);
+      const inspected = await inspectContinuation(web, {
+        nativeTailStart,
+        switched: Boolean(r.hasWebTurns && previousNativeIds(r).length && !isChild(r, entry)),
         attachmentPath: (attachment) => {
           const file = attachmentFilename(attachment);
           return file && join(mediaRoot, r.id, file);
         }
-      });
-      if (r.nativeTailStart != null && result.status === "synced") {
-        result = compareNativeTail(web.slice(start), result.additions);
+      }, async (position2) => read && entry.file ? read({ file: entry.file, remoteId: entry.remoteId }, prefix, position2) : { rows: await catalog.messages(entry), start: 0 }, cursor);
+      requirePresent(r.id, r);
+      if (controller.signal.aborted || sessions.get(r.id) !== s || r.remoteId !== entry.remoteId || sessionProfileId(r) !== account) return false;
+      if (nativeSyncBusy(s, owner) || r.messages !== web || web.length !== length || r.updatedAt !== updatedAt) return false;
+      if (entry.file && nativeRevision(entry).key !== revision) {
+        s.nativeReadUnavailable = true;
+        if (mode === "prompt") throw reject(409, "CLI history changed while sending. Please retry.");
+        return false;
       }
+      if (!inspected) {
+        s.nativeReadUnavailable = true;
+        return false;
+      }
+      const { window, result } = inspected;
+      s.nativeReadUnavailable = false;
       const wasConflict = s.nativeConflict;
-      s.nativeConflict = result.status === "conflict";
       if (result.status === "synced") {
         const next = {
           ...r,
-          messages: [...web.slice(0, start), ...result.additions],
-          nativeTailStart: start,
-          updatedAt: Math.max(updatedAt || 0, entry.updatedAt || 0)
+          messages: result.messages,
+          nativeTailStart: result.nativeTailStart,
+          claudeTerminalTail: void 0,
+          updatedAt: Math.max(updatedAt || 0, entry.updatedAt || 0, result.messages.at(-1)?.timestamp ?? 0)
         };
         save(s, next, true);
         Object.assign(r, next);
         shutdown.release(s);
       }
-      s.nativeMergeCheck = { revision, account, web: r.messages, length: r.messages.length, updatedAt: r.updatedAt };
+      s.nativeConflict = result.status === "conflict";
+      const position = !s.nativeConflict && r.nativeTailStart == null ? window.checkpoint?.(r.messages) : void 0;
+      s.nativeCursor = position ? { account, position } : window.start ? s.nativeCursor : void 0;
+      s.nativeMergeCheck = {
+        revision,
+        account,
+        web: r.messages,
+        length: r.messages.length,
+        updatedAt: r.updatedAt,
+        fileBacked: Boolean(window.fileBacked)
+      };
       if (Boolean(wasConflict) !== s.nativeConflict || result.status === "synced") broadcast(s, "snapshot", snapshot(s));
       return result.status === "synced";
     })().finally(() => {
@@ -993,32 +1011,8 @@ function apply(ctx, config = {}) {
   async function syncImportedFromEntry(s, entry, mode = "poll", owner) {
     const r = s.record;
     const isolatedAgy = r.engine === "agy" && agyHistoryProfileId(r) !== "default" && !isAgyChildTranscript(r);
-    if (["codex", "agy"].includes(r.engine) && (!r.imported || r.hasWebTurns || isolatedAgy)) {
+    if (supportsNativeSync(r.engine) && (!r.imported || r.hasWebTurns || isolatedAgy)) {
       return mergeNativeContinuation(s, entry, mode, owner);
-    }
-    if (entry && r.engine === "claude" && (!r.imported || r.hasWebTurns)) {
-      const readTerminal = engines.get("claude")?.history?.terminalMessages;
-      const previous = r.claudeTerminalTail;
-      const updatedAt = r.updatedAt;
-      const since = previous?.since ?? updatedAt;
-      const unavailable = () => r.remoteId !== entry.remoteId || nativeSyncBusy(s, owner);
-      if (!readTerminal || unavailable() || entry.updatedAt <= (previous?.modified ?? updatedAt)) return false;
-      if (s.nativeSync) return s.nativeSync;
-      s.nativeSync = (async () => {
-        const messages = compactMessages(await readTerminal(entry, since));
-        requirePresent(r.id, r);
-        if (!messages.length || unavailable() || r.updatedAt !== updatedAt || r.claudeTerminalTail !== previous) return false;
-        const start = previous?.start ?? r.messages.length;
-        r.messages = [...r.messages.slice(0, start), ...messages];
-        r.claudeTerminalTail = { since, start, modified: entry.updatedAt };
-        r.updatedAt = entry.updatedAt;
-        shutdown.release(s);
-        save(s);
-        return true;
-      })().finally(() => {
-        s.nativeSync = null;
-      });
-      return s.nativeSync;
     }
     if (!entry || !r.imported || r.hasWebTurns || isolatedAgy || nativeSyncBusy(s, owner)) {
       return false;
@@ -1903,7 +1897,7 @@ function apply(ctx, config = {}) {
       }
     }
     if (existing?.bindingChange) return existing;
-    const force = Boolean((refreshBeforePrompt || fork) && existing?.record.messages.length && (["codex", "agy"].includes(existing.record.engine) || fork === "footer" && existing.record.engine === "claude") && !nativeSyncBusy(existing));
+    const force = Boolean((refreshBeforePrompt || fork) && existing?.record.messages.length && supportsNativeSync(existing.record.engine) && !nativeSyncBusy(existing));
     const check = !force ? "poll" : fork ? "force" : "prompt";
     const isolatedAgyHistory = existing?.record.engine === "agy" && agyHistoryProfileId(existing.record) !== "default";
     if (!id?.startsWith("local-") || existing?.busy || existing?.adapter || existing?.opening || isolatedAgyHistory) {
@@ -2750,7 +2744,9 @@ function apply(ctx, config = {}) {
     }
     const forking = action === "fork" && req.method === "POST";
     const { tail: forkTail } = forking ? await body(req) : {};
-    const s = await lookup(id, (action === "prompt" || action === "side-question") && req.method === "POST", forking ? forkTail === void 0 ? "session" : "footer" : void 0);
+    const savedView = deferActivity && action === "events" && req.method === "GET" && cached && cached.record.remoteId && supportsNativeSync(cached.record.engine) && !isChild(cached.record) && (!cached.record.imported || cached.record.hasWebTurns) && messageCount(cached.record) && cached.record.transcriptVersion === transcriptVersion(cached.record.engine) ? cached : void 0;
+    if (savedView) await load(savedView.record);
+    const s = savedView ?? await lookup(id, (action === "prompt" || action === "side-question") && req.method === "POST", forking ? forkTail === void 0 ? "session" : "footer" : void 0);
     if (!s) throw reject(404, "Unknown session");
     const backgroundCatalog = deferActivity && action === "events" && supportsDsh(s.record.engine) && !isDshProfile(s.record.engine, s.record.profileId);
     if (req.method === "GET" && (!action && !s.adapter && isDshProfile(s.record.engine, s.record.profileId) || action === "events" && !backgroundCatalog && supportsDsh(s.record.engine))) {
@@ -2802,9 +2798,9 @@ function apply(ctx, config = {}) {
       return json(res, 200, responseSnapshot(s));
     }
     if (action === "events" && req.method === "GET") {
-      if (res.destroyed || res.writableEnded || controller.signal.aborted) return;
-      await refreshForView(s);
-      if (res.destroyed || res.writableEnded || controller.signal.aborted) return;
+      if (streamClosed(res)) return;
+      if (!savedView) await refreshForView(s);
+      if (streamClosed(res)) return;
       requirePresent(id, s.record);
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
       res.write(": connected\n\n");
@@ -2821,7 +2817,7 @@ function apply(ctx, config = {}) {
       if (backgroundCatalog) {
         const { account } = initial;
         void dshGateway.refresh().then(() => {
-          if (controller.signal.aborted || !s.clients.has(res) || sessions.get(s.record.id) !== s) return;
+          if (streamClosed(res) || !s.clients.has(res) || sessions.get(s.record.id) !== s) return;
           if (!isDeepStrictEqual(account, sessionBindings(s, false).account)) {
             res.write("data: " + JSON.stringify({ type: "snapshot", data: responseSnapshot(s) }) + "\n\n");
           }
@@ -2840,7 +2836,9 @@ function apply(ctx, config = {}) {
           broadcast(s, "error", { message: s.openError, ...s.openErrorCode ? { code: s.openErrorCode } : {} });
         });
       }
-      const timer = setInterval(() => res.write(": heartbeat\n\n"), 2e4);
+      const timer = setInterval(() => {
+        if (!streamClosed(res)) res.write(": heartbeat\n\n");
+      }, 2e4);
       if (!s.indexTimer) s.indexTimer = setInterval(() => {
         void refreshForView(s).catch(() => {
         });
@@ -2864,6 +2862,24 @@ function apply(ctx, config = {}) {
         scheduleRelease(s);
         residency.trim();
       });
+      if (savedView) {
+        void refreshForView(s).catch(() => {
+        });
+        void residency.reading(async (read) => {
+          const { record } = s;
+          const before = {
+            metrics: { ...record.metrics },
+            archived: isArchived(record),
+            parentId: record.parentId,
+            resumable: record.resumable,
+            unavailable: s.nativeReadUnavailable
+          };
+          const current = await lookupSession(read, record.id);
+          if (controller.signal.aborted || current !== s || sessions.get(record.id) !== s || !s.clients.size) return;
+          if (before.archived !== isArchived(record) || before.parentId !== record.parentId || before.resumable !== record.resumable || Boolean(before.unavailable) !== Boolean(s.nativeReadUnavailable) || !isDeepStrictEqual(before.metrics, record.metrics ?? {})) broadcast(s, "snapshot", snapshot(s));
+        }).catch(() => {
+        });
+      }
       return;
     }
     if (req.method !== "POST") throw reject(405, "Use POST");

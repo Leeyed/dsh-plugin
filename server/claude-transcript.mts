@@ -1,8 +1,8 @@
 import type { EngineEvents, EngineUsage } from '../engines/types.mjs'
 import { combinedTurnUsage, turnUsage } from '../engines/turn-usage.mjs'
-import { localCommand } from './claude-index.mjs'
+import { collectClaudeMetadata, localCommand } from './claude-index.mjs'
 import { claudeContextUsed, claudeInput, claudeRequestContext } from './claude-usage.mjs'
-import { asMillis, messageClock, messageText, transcriptLines } from './native-history.mjs'
+import { messageClock, messageText, transcriptLines } from './native-history.mjs'
 import { recentTranscript, summedUsage, turnMetrics } from './persisted-metrics.mjs'
 import { claudeCommandResult, claudeToolActivity, claudeToolResult, claudeToolTitle, type ClaudeToolDetails, type ClaudeToolMetadata } from './claude-tool-activity.mjs'
 import { completeExecution } from './command-execution.mjs'
@@ -67,19 +67,35 @@ function formatClaudeUserText(raw: string) {
   return raw
 }
 
-export async function messages({ file, agentId }: TranscriptEntry, terminalSince?: number): Promise<Message[]> {
+export async function messages(entry: TranscriptEntry): Promise<Message[]> {
+  return (await readClaudeContinuation(entry)).rows
+}
+
+export async function readClaudeContinuation({ file, agentId, remoteId }: TranscriptEntry) {
   const chain = new Map<unknown, Row>()
-  const durations = new Map<unknown, Row>()
+  const durations = new Map<unknown, unknown>()
+  const sessionId = agentId ? remoteId?.split('/')[0] : remoteId
+  const metadata = remoteId && !agentId ? collectClaudeMetadata(file, remoteId) : undefined
   let tail: Row | undefined
-  for await (const row of transcriptLines(file)) {
-    if (!row.uuid || !('parentUuid' in row)) continue
-    if (agentId ? !row.isSidechain || row.agentId !== agentId : row.isSidechain) continue
+  for await (const source of transcriptLines(file)) {
+    metadata?.add(source)
+    if (!source.uuid || !('parentUuid' in source) || (sessionId && source.sessionId && source.sessionId !== sessionId)) continue
+    if (agentId ? !source.isSidechain || source.agentId !== agentId : source.isSidechain) continue
+    // Keep links for branch selection, not the CLI's unrelated diagnostic payloads.
+    const { uuid, parentUuid, type, subtype, timestamp, entrypoint, isMeta, isSynthetic, isCompactSummary,
+      isApiErrorMessage, sourceToolAssistantUUID, toolUseResult, tool_use_result } = source
+    const message = record(source.message)
+    const row: Row = { uuid, parentUuid, type, subtype, timestamp, entrypoint, isMeta, isSynthetic, isCompactSummary,
+      isApiErrorMessage, sourceToolAssistantUUID, toolUseResult, tool_use_result,
+      message: message && { content: message.content, model: message.model, id: message.id, usage: message.usage, stop_reason: message.stop_reason } }
     chain.set(row.uuid, row)
-    if (row.subtype === 'turn_duration') durations.set(row.parentUuid, row)
+    if (row.subtype === 'turn_duration') durations.set(row.parentUuid, row.timestamp)
     if (row.type === 'user' || row.type === 'assistant') tail = row
   }
+  metadata?.finish()
   const rawRows: Row[] = []
   const visited = new Set<unknown>()
+  let disconnected = false
   while (tail && !visited.has(tail.uuid)) {
     visited.add(tail.uuid)
     if (!tail.isMeta && !tail.isSynthetic && !tail.isCompactSummary && (tail.type === 'user' || tail.type === 'assistant')) {
@@ -87,16 +103,13 @@ export async function messages({ file, agentId }: TranscriptEntry, terminalSince
     } else if (tail.subtype === 'compact_boundary' || tail.isCompactSummary) {
       rawRows.push(tail)
     }
-    tail = chain.get(tail.parentUuid)
+    const parent = tail.parentUuid
+    tail = chain.get(parent)
+    if (parent != null && !tail) disconnected = true
   }
+  if (tail) disconnected = true
   rawRows.reverse()
-  if (terminalSince !== undefined) {
-    const lastWeb = rawRows.findLastIndex(row => row.entrypoint === 'sdk-ts')
-    const first = rawRows.findIndex((row, index) => index > lastWeb && (row.entrypoint === 'cli' || row.entrypoint === 'sdk-cli') &&
-      row.type === 'user' && (asMillis(row.timestamp) ?? NaN) > terminalSince)
-    if (first < 0) return []
-    rawRows.splice(0, first)
-  }
+  const blockedUsers = new Set<number>()
   const ordered: Message[] = []
   const toolsById = new Map<unknown, { name: unknown; input: unknown; tool: Tool }>()
   let pendingThought = ''
@@ -106,7 +119,7 @@ export async function messages({ file, agentId }: TranscriptEntry, terminalSince
   let footer: Footer | undefined
   const finishFooter = () => {
     if (!footer?.reply || !footer.completed) return
-    const completedAt = messageClock(durations.get(footer.closing)?.timestamp).timestamp
+    const completedAt = messageClock(durations.get(footer.closing)).timestamp
     if (completedAt !== undefined) footer.reply.completedAt = completedAt
     const usage = !footer.invalid && combinedTurnUsage([...footer.requests.values()].map(request => {
       const counts = record(request)
@@ -162,6 +175,7 @@ export async function messages({ file, agentId }: TranscriptEntry, terminalSince
       }
       if (text.trim()) {
         flushTo()
+        if (row.entrypoint !== 'cli' && row.entrypoint !== 'sdk-cli') blockedUsers.add(ordered.length)
         ordered.push({ role: 'user', text, ...messageClock(row.timestamp) })
       }
     } else if (row.type === 'assistant') {
@@ -216,11 +230,12 @@ export async function messages({ file, agentId }: TranscriptEntry, terminalSince
   }
   finishFooter()
   flushTo()
-  return ordered.map((msg, i) =>
+  const rows = ordered.map<Message>((msg, i) =>
     msg.role === 'assistant' && ordered[i + 1]?.role === 'assistant'
       ? { ...msg, phase: 'commentary' }
       : msg
   )
+  return { rows, start: 0, blockedUsers, disconnected, fileBacked: true }
 }
 
 function promptRow(row: Row) {

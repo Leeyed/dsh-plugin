@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { test, type TestContext } from 'node:test'
-import { execCliFile, hasCliSearchOverride, prepareCliFile, spawnCli } from '../engines/cli-process.mjs'
+import { execCliFile, hasCliSearchOverride, prepareCliFile, resolveCliCommand, spawnCli } from '../engines/cli-process.mjs'
+import { claudeCliAdmin } from '../engines/claude-cli-admin.mjs'
+import { execSystemTool } from '../engines/cli-admin-common.mjs'
 import { prepareClaudeLaunch, prepareCodexLaunch } from '../server/cli-launch.mjs'
 import { profileLoginCommand } from '../server/engine-login.mjs'
 
@@ -84,6 +86,61 @@ test('CLI search overrides follow the execution platform', () => {
   assert.equal(hasCliSearchOverride({ PathExt: '.CMD' }, 'win32'), true)
   assert.equal(hasCliSearchOverride({ Path: 'tools', PATHEXT: '.CMD' }, 'linux'), false)
   assert.equal(hasCliSearchOverride({ PATH: 'tools' }, 'darwin'), true)
+})
+
+const posix = { skip: !['linux', 'darwin'].includes(process.platform) }
+function serviceFixture(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), 'dc service '))
+  const local = join(home, '.local', 'bin'), system = join(home, 'system')
+  const previous = { HOME: process.env.HOME, PATH: process.env.PATH }
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    rmSync(home, { recursive: true, force: true })
+  })
+  mkdirSync(local, { recursive: true })
+  mkdirSync(system)
+  process.env.HOME = home
+  process.env.PATH = system
+  return { home, local, system }
+}
+
+test('service CLI discovery uses the host installation for isolated homes without changing PATH', posix, async t => {
+  const { home, local, system } = serviceFixture(t)
+  const bin = 'fixture-agent'
+  const file = join(local, bin)
+  writeFileSync(file, '#!/bin/sh\nprintf "%s" "$PATH"\n', { mode: 0o700 })
+  const env = { HOME: join(home, 'private'), PATH: system }
+  for (const platform of ['linux', 'darwin'] as const) {
+    assert.equal(resolveCliCommand(bin, env, platform).command, file)
+  }
+  assert.equal((await execCliFile(bin, [], { env })).stdout, system)
+  await assert.rejects(execSystemTool(bin, []), { code: 'ENOENT' })
+  assert.equal((await prepareCliFile(bin, { env })([], 2000)).stdout, system)
+  const child = spawnCli(bin, [], { env })
+  assert.deepEqual(await Promise.all([once(child, 'close'), text(child.stdout)]), [[0, null], system])
+  assert.equal(process.env.PATH, system)
+  assert.equal(resolveCliCommand(join(home, bin), env).command, join(home, bin))
+  for (const PATH of [home, '', undefined]) {
+    await assert.rejects(execCliFile(bin, [], { env: { PATH }, cwd: home }), { code: 'ENOENT' })
+  }
+  writeFileSync(join(system, bin), '#!/bin/sh\nprintf system\n', { mode: 0o700 })
+  assert.equal((await execCliFile(bin)).stdout, 'system')
+})
+
+test('a non-executable-format placeholder does not hide an installed CLI from launch or auth', posix, async t => {
+  const { local, system } = serviceFixture(t)
+  writeFileSync(join(system, 'claude'), 'echo "native binary not installed"\nexit 1\n', { mode: 0o755 })
+  writeFileSync(join(local, 'claude'), `#!/bin/sh
+if [ "$1" = auth ]; then echo '{"loggedIn":true,"authMethod":"fixture"}'; else echo ready; fi
+`, { mode: 0o700 })
+  assert.equal((await execCliFile('claude')).stdout.trim(), 'ready')
+  assert.equal((await claudeCliAdmin.authStatus()).authenticated, true)
+  process.env.PATH = `${system}:${local}`
+  assert.equal((await execCliFile('claude')).stdout.trim(), 'ready')
+  assert.equal(resolveCliCommand('claude', { PATH: system }).command, 'claude')
 })
 
 test('spawnCli pipes stdin, stdout, and stderr when requested', async () => {

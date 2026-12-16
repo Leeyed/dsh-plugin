@@ -104,7 +104,24 @@ function isNativeWebSearch(item: Row) {
     (item.type === 'Extension' && item.kind === 'web.search')
 }
 
-export async function messages({ file }: { file: string }): Promise<Message[]> {
+function isCompactionSummary(last: SourcedMessage, payload: Row) {
+  const { message, sources } = last
+  const summary = payload.message
+  return message.role === 'assistant' && message.phase === 'final_answer' && !message.completedAt &&
+    sources.size === 1 && sources.has('response') && payload.compaction_response_id &&
+    typeof summary === 'string' && summary.startsWith('Another language model started') && summary.endsWith(message.text) &&
+    isList(payload.replacement_history) && payload.replacement_history.some(value => {
+      const row = record(value)
+      return row?.role === 'user' && messageText(row.content) === summary
+    })
+}
+
+export function messages({ file }: { file: string }): Promise<Message[]> {
+  return parseCodexTranscript(transcriptLines(file))
+}
+
+export type CodexTotals = ReturnType<typeof codexUsageSnapshot>
+export async function parseCodexTranscript(lines: AsyncIterable<Row>, usage?: { totals: CodexTotals }): Promise<Message[]> {
   const rows: Message[] = []
   const legacy: Message[] = []
   const toolsById = new Map<unknown, Tool>()
@@ -116,7 +133,7 @@ export async function messages({ file }: { file: string }): Promise<Message[]> {
   let lastThought: { text: string; source: Source } | undefined
   let steps: Step[] = []
   let footerTurn: FooterTurn | undefined
-  let footerTotals: ReturnType<typeof codexUsageSnapshot>
+  let footerTotals = usage?.totals
 
   const attachActivity = (message: AssistantMessage) => {
     const thoughts = steps.filter(step => step.kind === 'thought').map(step => step.text)
@@ -191,9 +208,19 @@ export async function messages({ file }: { file: string }): Promise<Message[]> {
     }, true)
   }
 
-  for await (const entry of transcriptLines(file)) {
+  for await (const entry of lines) {
     const item = record(entry.payload)
     if (entry.type === 'session_meta' && !item?.forked_from_id) footerTotals = zeroCodexUsage
+    // Codex can emit its internal summary as a final answer immediately before
+    // compacted. Keep the preceding activity for the real answer in this turn.
+    if (entry.type === 'compacted' && item && lastMessage && rows.at(-1) === lastMessage.message &&
+        isCompactionSummary(lastMessage, item)) {
+      const summary = rows.pop()
+      if (summary?.role === 'assistant' && summary.steps) steps = [...summary.steps, ...steps]
+      for (const [id, row] of messagesById) if (row === lastMessage) messagesById.delete(id)
+      lastMessage = undefined
+      continue
+    }
     if (entry.type === 'message' && isOneOf(entry.role, 'user', 'assistant')) {
       const text = messageText(entry.content)
       if (text.trim() && !(entry.role === 'user' && isInternalCodexUser(text))) {
@@ -327,6 +354,7 @@ export async function messages({ file }: { file: string }): Promise<Message[]> {
     }
   }
   finishActivity()
+  if (usage) usage.totals = footerTotals
   if (rows.every(message => !message.text) && legacy.length) return markTurnCommentary(legacy)
   const visibleRows = rows.filter(message => {
     if (message.role === 'assistant' && message.tools?.some(tool => wrappedCalls.has(tool.toolCallId))) {

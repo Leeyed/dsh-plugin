@@ -69,7 +69,7 @@ function transcriptStatus(rows) {
 function hasAgyConversationData(directory, remoteId) {
   return existsSync(join(directory, "conversations", remoteId + ".db")) || existsSync(join(directory, "brain", remoteId, ".system_generated", "logs", "transcript.jsonl"));
 }
-function listDirectory(directory) {
+function listDirectory(directory, requested) {
   const file = join(directory, "conversation_summaries.db");
   const db = openNativeDatabase(file);
   if (!db) return [];
@@ -94,7 +94,7 @@ function listDirectory(directory) {
     const byId = new Map(summaries.map((row) => [row.conversation_id, row]));
     const parents = /* @__PURE__ */ new Map();
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='conversation_parents'").get()) {
-      const links = db.prepare("SELECT conversation_id, parent_id FROM conversation_parents").all();
+      const links = requested ? db.prepare("SELECT conversation_id, parent_id FROM conversation_parents WHERE conversation_id = ?").all(requested) : db.prepare("SELECT conversation_id, parent_id FROM conversation_parents").all();
       for (const row of links) {
         if (!isNativeId(row.parent_id)) continue;
         let ids = parents.get(row.conversation_id);
@@ -102,18 +102,19 @@ function listDirectory(directory) {
         ids.add(row.parent_id);
       }
     }
-    const workspaces = new Map(summaries.map((row) => [row.conversation_id, workspace(row)]));
-    return summaries.flatMap((row) => {
+    const selected = requested ? summaries.filter((row) => row.conversation_id === requested) : summaries;
+    return selected.flatMap((row) => {
       const remoteId = row.conversation_id;
       const nativeParents = [...parents.get(remoteId) ?? []];
       const linked = nativeParents.length === 1 ? nativeParents[0] : nativeParents.find((parentId) => (byId.get(parentId)?.nesting_depth ?? NaN) === row.nesting_depth - 1);
       const nativeParent = isNativeId(row.parent_conversation_id) ? row.parent_conversation_id : linked;
       if (!isNativeId(remoteId) || row.step_count <= 0 && !nativeParent) return [];
       const { archived, title } = agyAnnotations(directory, remoteId);
+      const parent = nativeParent && byId.get(nativeParent);
       return [{
         remoteId,
         nativeParent,
-        ...workspaces.get(remoteId) ?? workspaces.get(nativeParent),
+        ...workspace(row) ?? (parent && workspace(parent)),
         title: title || row.title || row.agent_name,
         createdAt: row.created_at,
         updatedAt: row.last_modified_time,
@@ -126,12 +127,12 @@ function listDirectory(directory) {
     db.close();
   }
 }
-function list({ home = homedir(), directory }) {
-  if (directory) return listDirectory(directory);
+function list({ home = homedir(), directory, remoteId }) {
+  if (directory) return listDirectory(directory, remoteId);
   const directories = [.../* @__PURE__ */ new Set([dataDirectory(home), agyIdeDataDirectory(home)])];
   const byId = /* @__PURE__ */ new Map();
   for (const dir of directories) {
-    for (const entry of listDirectory(dir)) {
+    for (const entry of listDirectory(dir, remoteId)) {
       const prev = byId.get(entry.remoteId);
       if (!prev) {
         byId.set(entry.remoteId, entry);
@@ -298,17 +299,23 @@ ${thinking}`;
     await handle.close();
   }
 }
-async function messages({ file, remoteId }) {
+async function messages(entry) {
+  return (await continuation(entry)).rows;
+}
+async function continuation({ file, remoteId }) {
   if (file) {
     const logs = join(dirname(file), "brain", remoteId, ".system_generated", "logs");
     for (const name of ["transcript_full.jsonl", "transcript.jsonl"]) {
       const log = join(logs, name);
       const first = await transcriptFileMessages(log);
       const result = first === changedLog ? await transcriptFileMessages(log) : first;
-      if (result === changedLog || first === changedLog && !result) return [];
-      if (result) return result;
+      if (result === changedLog || first === changedLog && !result) return { rows: [], start: 0 };
+      if (result) return { rows: result, start: 0, fileBacked: name === "transcript_full.jsonl" };
     }
   }
+  return { rows: ftsMessages(file, remoteId), start: 0 };
+}
+function ftsMessages(file, remoteId) {
   const db = file ? openNativeDatabase(file) : void 0;
   if (!db) return [];
   try {
@@ -552,7 +559,7 @@ function conversationDirectory(remoteId, home = homedir()) {
   if (!foundIndex) throw Object.assign(new Error("AGY conversation index was not found"), { status: 409 });
   throw Object.assign(new Error("AGY conversation was not found"), { status: 404 });
 }
-const history = { list, messages, metrics, context: sessionContext, childActivity };
+const history = { list, messages, metrics, context: sessionContext, childActivity, continuation };
 export {
   conversationDirectory,
   hasAgyConversationData,

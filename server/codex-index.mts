@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, statSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { codexPaths } from '../engines/codex-environment.mjs'
 import { codexDirectory } from './cli-directory.mjs'
@@ -144,6 +145,27 @@ async function readMetadata(file: string): Promise<MetadataRow | undefined> {
   }
 }
 
+// Paginated rollouts can have real response items even with has_user_event=0.
+// Only hide a positively identified initialization log; never scan large histories here.
+async function initializationOnly(file: string, remoteId: string) {
+  if (!file.endsWith('.jsonl')) return false
+  try {
+    const handle = await open(file, 'r')
+    try {
+      const { size } = await handle.stat()
+      if (!size || size > 128 * 1024) return false
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(size + 1))
+      if (bytesRead !== size || buffer[size - 1] !== 10) return false
+      const lines = buffer.toString('utf8', 0, size).trimEnd().split('\n')
+      return lines.every((line, index) => {
+        const row = JSON.parse(line) as { type?: string; payload?: { type?: string; id?: string } }
+        return index === 0 ? row.type === 'session_meta' && row.payload?.id === remoteId
+          : row.type === 'event_msg' && row.payload?.type === 'thread_settings_applied'
+      })
+    } finally { await handle.close() }
+  } catch { return false }
+}
+
 export async function list({ home, directory = codexDirectory(home === undefined ? undefined : { HOME: home }),
   metadataDirectory = codexPaths(undefined, directory).metadataDirectory, remoteId: onlyId }: {
   home?: string
@@ -188,6 +210,7 @@ export async function list({ home, directory = codexDirectory(home === undefined
       const indexTitle = titles.get(remoteId)
       const fallbackTitle: IndexEntry['title'] = cleanHandoffTitle(row.title) || cleanHandoffTitle(row.preview)
       const rootTitle = (row.history_mode === 'paginated' && row.name) || indexTitle || row.name || fallbackTitle
+      if (!onlyId && !nativeParent && !rootTitle && await initializationOnly(file, remoteId)) continue
       results[idx] = {
         remoteId, cwd: row.cwd, file, nativeParent, model: row.model, modelProvider: row.model_provider,
         title: nativeParent ? indexTitle || row.name || row.agent_nickname || spawn?.agent_nickname || cleanHandoffTitle(row.title) : rootTitle,

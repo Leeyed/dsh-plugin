@@ -1,10 +1,57 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { compareNativeHistory, compareNativeTail, formatFilePrompt } from '../server/native-merge.mjs'
+import { compareNativeHistory, compareNativeTail, formatFilePrompt, planNativeMerge, recoverSwitchedHistory } from '../server/native-merge.mjs'
 
 const user = <T extends object>(text: string, fields?: T) => ({ role: 'user', text, ...fields })
 const assistant = <T extends object>(text: string, fields?: T) => ({ role: 'assistant', text, ...fields })
+
+test('second-resolution CLI times do not make a distinct rapid follow-up ambiguous', () => {
+  const base = 1800000000000
+  const web = [user('web', { timestamp: base + 770 }), assistant('ok')]
+  const native = [user('web', { timestamp: base }), assistant('ok')]
+  for (const next of [[user('cli', {timestamp: base + 1000}), assistant('ok')],
+    [user('web', {timestamp: base + 1000}), assistant('different')]]) {
+    assert.deepEqual(compareNativeHistory(web, [...native, ...next]), {status: 'synced', additions: next})
+  }
+})
+
+test('ordinary histories repair only a proven insertion, even with identical repeated turns', () => {
+  const turn = (n: number) => [user('continue', { timestamp: 1800000000000 + n * 10000 }), assistant('ok')]
+  const web = [user('start'), assistant('first'), ...turn(1), ...turn(2), ...turn(4)]
+  const gap = turn(3), native = [...web.slice(0, -2), ...gap, ...turn(4), ...turn(5)]
+  const options = { verified: 0, switched: false }
+  const merged = planNativeMerge(web, native, options)
+  assert.ok(merged.status === 'synced')
+  assert.deepEqual(merged.messages, native)
+  assert.equal(merged.messages.at(-4), web.at(-2))
+  assert.equal(merged.nativeTailStart, web.length + 2)
+  for (const other of [[user('edited'), ...native.slice(1)], [web[0], assistant('edited'), ...native.slice(2)],
+    [...native.slice(0, 6), ...turn(3.9), ...native.slice(8)]]) {
+    assert.equal(planNativeMerge(web, other, options).status, 'conflict')
+  }
+  assert.equal(compareNativeTail(turn(1), turn(2)).status, 'conflict')
+})
+
+test('provider fork recovery needs unique clocks and contiguous matching replies on both sides of a gap', () => {
+  const turn = (n: number) => [user('continue', { timestamp: 1800000000000 + n * 10000 }), assistant('same answer')]
+  const web = [user('original'), ...turn(1), ...turn(2), ...turn(4)]
+  const native = [user('fork'), ...turn(1), ...turn(2), ...turn(3), ...turn(4)]
+  const result = recoverSwitchedHistory(web, native)
+  assert.ok(result)
+  assert.deepEqual(result.prefix, [web[0], ...native.slice(1)])
+  assert.equal(result.prefix.at(-1), web.at(-1))
+  assert.equal(recoverSwitchedHistory(web, [...native, ...turn(5)])?.tail.length, 2)
+  for (const other of [
+    native.slice(3), [...native.slice(0, 3), ...turn(2.1), ...native.slice(3)],
+    [...native.slice(0, 4), assistant('different'), ...native.slice(5)],
+    [...native.slice(0, -1), assistant('different')], [...native, ...turn(2)],
+    [...native.slice(0, 5), ...turn(0), ...native.slice(7)],
+    [...native.slice(0, 5), user('no clock'), ...native.slice(6)],
+  ]) assert.equal(recoverSwitchedHistory(web, other), undefined)
+  assert.equal(recoverSwitchedHistory([web[0], ...turn(1), ...turn(2), ...turn(4), ...turn(6)],
+    [...native, ...turn(5), ...turn(6)]), undefined)
+})
 
 test('adds only the native user turn after matching history and preserves the original web rows', () => {
   const web = [

@@ -122,7 +122,7 @@ export function hasAgyConversationData(directory: string, remoteId: string) {
     existsSync(join(directory, 'brain', remoteId, '.system_generated', 'logs', 'transcript.jsonl'))
 }
 
-function listDirectory(directory: string) {
+function listDirectory(directory: string, requested?: string) {
   const file = join(directory, 'conversation_summaries.db')
   const db = openNativeDatabase(file)
   if (!db) return []
@@ -137,7 +137,8 @@ function listDirectory(directory: string) {
     const byId = new Map(summaries.map(row => [row.conversation_id, row]))
     const parents = new Map<SQLOutputValue | undefined, Set<string>>()
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='conversation_parents'").get()) {
-      const links = db.prepare('SELECT conversation_id, parent_id FROM conversation_parents').all()
+      const links = requested ? db.prepare('SELECT conversation_id, parent_id FROM conversation_parents WHERE conversation_id = ?').all(requested)
+        : db.prepare('SELECT conversation_id, parent_id FROM conversation_parents').all()
       for (const row of links) {
         if (!isNativeId(row.parent_id)) continue
         let ids = parents.get(row.conversation_id)
@@ -145,8 +146,8 @@ function listDirectory(directory: string) {
         ids.add(row.parent_id)
       }
     }
-    const workspaces = new Map(summaries.map(row => [row.conversation_id, workspace(row)]))
-    return summaries.flatMap(row => {
+    const selected = requested ? summaries.filter(row => row.conversation_id === requested) : summaries
+    return selected.flatMap(row => {
       const remoteId = row.conversation_id
       const nativeParents = [...(parents.get(remoteId) ?? [])]
       const linked = nativeParents.length === 1 ? nativeParents[0]
@@ -154,8 +155,9 @@ function listDirectory(directory: string) {
       const nativeParent = isNativeId(row.parent_conversation_id) ? row.parent_conversation_id : linked
       if (!isNativeId(remoteId) || ((row.step_count as number) <= 0 && !nativeParent)) return []
       const { archived, title } = agyAnnotations(directory, remoteId)
+      const parent = nativeParent && byId.get(nativeParent)
       return [{
-        remoteId, nativeParent, ...(workspaces.get(remoteId) ?? workspaces.get(nativeParent)),
+        remoteId, nativeParent, ...(workspace(row) ?? (parent && workspace(parent))),
         title: title || row.title || row.agent_name, createdAt: row.created_at, updatedAt: row.last_modified_time,
         status: status(row), archived, file,
       }]
@@ -163,12 +165,12 @@ function listDirectory(directory: string) {
   } finally { db.close() }
 }
 
-function list({ home = homedir(), directory }: { home?: string; directory?: string; remoteId?: string }) {
-  if (directory) return listDirectory(directory)
+function list({ home = homedir(), directory, remoteId }: { home?: string; directory?: string; remoteId?: string }) {
+  if (directory) return listDirectory(directory, remoteId)
   const directories = [...new Set([dataDirectory(home), agyIdeDataDirectory(home)])]
   const byId = new Map<string, ReturnType<typeof listDirectory>[number]>()
   for (const dir of directories) {
-    for (const entry of listDirectory(dir)) {
+    for (const entry of listDirectory(dir, remoteId)) {
       const prev = byId.get(entry.remoteId)
       if (!prev) {
         byId.set(entry.remoteId, entry)
@@ -325,7 +327,11 @@ async function transcriptFileMessages(logFile: string) {
   } finally { await handle.close() }
 }
 
-async function messages({ file, remoteId }: HistoryLocation) {
+async function messages(entry: HistoryLocation) {
+  return (await continuation(entry)).rows
+}
+
+async function continuation({ file, remoteId }: HistoryLocation) {
   if (file) {
     const logs = join(dirname(file), 'brain', remoteId, '.system_generated', 'logs')
     for (const name of ['transcript_full.jsonl','transcript.jsonl']) {
@@ -333,10 +339,14 @@ async function messages({ file, remoteId }: HistoryLocation) {
       const first = await transcriptFileMessages(log)
       const result = first === changedLog ? await transcriptFileMessages(log) : first
       // An unstable full log is not evidence that the shorter fallback is authoritative.
-      if (result === changedLog || (first === changedLog && !result)) return []
-      if (result) return result
+      if (result === changedLog || (first === changedLog && !result)) return { rows: [], start: 0 }
+      if (result) return { rows: result, start: 0, fileBacked: name === 'transcript_full.jsonl' }
     }
   }
+  return { rows: ftsMessages(file, remoteId), start: 0 }
+}
+
+function ftsMessages(file: string | undefined, remoteId: string) {
   const db = file ? openNativeDatabase(file) : undefined
   if (!db) return []
   try {
@@ -560,4 +570,4 @@ export function conversationDirectory(remoteId: string, home = homedir()) {
   throw Object.assign(new Error('AGY conversation was not found'), { status: 404 })
 }
 
-export const history = { list, messages, metrics, context: sessionContext, childActivity }
+export const history = { list, messages, metrics, context: sessionContext, childActivity, continuation }

@@ -5,9 +5,9 @@ import {
   type ExecFileOptionsWithBufferEncoding, type ExecFileOptionsWithStringEncoding, type PromiseWithChild,
   type SpawnOptions, type SpawnOptionsWithoutStdio, type SpawnOptionsWithStdioTuple,
 } from 'node:child_process'
-import { readdirSync, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { promisify } from 'node:util'
 
@@ -88,11 +88,68 @@ function windowsPathExts(env?: NodeJS.ProcessEnv) {
 }
 
 function isRegularFile(filePath: string) {
-  try { return statSync(filePath).isFile() } catch { return false }
+  try { return statSync(filePath, { throwIfNoEntry: false })?.isFile() ?? false } catch { return false }
+}
+
+function executable(file: string) {
+  if (!isRegularFile(file)) return false
+  try { accessSync(file, constants.X_OK); return true } catch { return false }
+}
+
+// Some npm installers leave an executable text placeholder without a shebang.
+// Never run it through a shell. Keep opaque/execute-only binaries in PATH order.
+function isTextStub(file: string) {
+  try {
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK)
+    try {
+      const head = Buffer.alloc(16)
+      const size = readSync(fd, head, 0, head.length, 0)
+      const prefix = head.toString('latin1', 0, size)
+      return !prefix.startsWith('#!') && /^[\t\r\n -~]*$/.test(prefix)
+    } finally { closeSync(fd) }
+  } catch { return false }
+}
+
+function posixFallback(bin: string, env: NodeJS.ProcessEnv | undefined, platform: NodeJS.Platform) {
+  // A profile's own PATH (including an unset) is authoritative. Relative entries
+  // depend on the child's cwd, so leave those searches entirely to the OS.
+  if (bin.includes('/') || bin === '.' || bin === '..' || (env && env.PATH !== process.env.PATH)) return
+  const dirs = (process.env.PATH ?? '/usr/bin:/bin').split(':')
+  if (!dirs.every(isAbsolute)) return
+  const extra = [join(homedir(), '.local', 'bin'), ...(platform === 'darwin' ? ['/opt/homebrew/bin'] : []), '/usr/local/bin']
+  let skippedStub = false
+  for (const dir of new Set([...dirs, ...extra])) {
+    if (!isAbsolute(dir)) continue
+    const file = join(dir, bin)
+    if (!executable(file)) continue
+    if (isTextStub(file)) { skippedStub = true; continue }
+    // Keep normal PATH resolution (and argv[0]) unless the OS would miss it.
+    return skippedStub || !dirs.includes(dir) ? file : undefined
+  }
 }
 
 export function resolveCliCommand(bin: string, env?: NodeJS.ProcessEnv, platform = process.platform) {
   return resolveCommand(bin, platform === 'win32' ? windowsSearchEnv(env) : env, platform)
+}
+
+// spawn can throw synchronously or emit an error later. Do not forward its
+// raw message, executable path or arguments to a remote client.
+function cliStartFailure(label: string, cwd: string, error: unknown) {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+  if (code === 'ENOENT' || code === 'ENOTDIR') {
+    try {
+      if (!statSync(cwd).isDirectory()) return new Error(`${label} workspace is not a directory.`)
+    } catch (cause) {
+      if (cause && typeof cause === 'object' && 'code' in cause && (cause.code === 'ENOENT' || cause.code === 'ENOTDIR')) {
+        return new Error(`${label} workspace was not found. Check the workspace directory.`)
+      }
+      return new Error(`${label} workspace is inaccessible. Check directory permissions.`)
+    }
+    return Object.assign(new Error(`${label} CLI or its interpreter was not found. Check the installation and DSH's PATH.`), { code: 'ENOENT' })
+  }
+  if (code === 'ENOEXEC') return new Error(`${label} CLI has an invalid executable format (ENOEXEC). Check the installation and CPU architecture.`)
+  if (code === 'EACCES' || code === 'EPERM') return new Error(`${label} could not start. Check CLI and workspace permissions.`)
+  return new Error(`${label} process failed to start`)
 }
 
 function resolveCommand(bin: string, env: NodeJS.ProcessEnv | undefined, platform: NodeJS.Platform): {
@@ -102,7 +159,9 @@ function resolveCommand(bin: string, env: NodeJS.ProcessEnv | undefined, platfor
   isBatch: boolean
 } {
   if (platform !== 'win32' || typeof bin !== 'string' || !bin) {
-    return { command: bin, argsPrefix: [], resolvedPath: undefined, isBatch: false }
+    const resolvedPath = typeof bin === 'string' && bin && (platform === 'linux' || platform === 'darwin')
+      ? posixFallback(bin, env, platform) : undefined
+    return { command: resolvedPath ?? bin, argsPrefix: [], resolvedPath, isBatch: false }
   }
   const exts = windowsPathExts(env)
   const hasSep = /[\\/]/.test(bin)
@@ -180,6 +239,15 @@ export function spawnCli(bin: string, args: readonly string[] = [], options: Spa
   const child = spawn(command, argv(args), launch)
   if (isBatch) manageBatchTree(child)
   return child
+}
+
+export function spawnSessionCli<Stderr extends 'pipe' | 'ignore'>(label: string, bin: string, args: readonly string[],
+  options: SpawnOptionsWithStdioTuple<'pipe', 'pipe', Stderr> & { cwd: string }, onError: (error: Error) => void) {
+  try {
+    const child = spawnCli(bin, args, options)
+    child.on('error', error => onError(cliStartFailure(label, options.cwd, error)))
+    return child
+  } catch (error) { throw cliStartFailure(label, options.cwd, error) }
 }
 
 function managedResult<T extends { child: ChildProcess }>(result: T, isBatch: boolean) {

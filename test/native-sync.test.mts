@@ -88,7 +88,7 @@ test('web and imported sessions synchronize terminal history and resume the same
       }
     }
     const agy = { id: 'agy', label: 'Antigravity', start }
-    const claude = { id: 'claude', history: { terminalMessages: entry => entry.messages } }
+    const claude = { id: 'claude', start, history: { messages: entry => entry.messages } }
     const engines = new Map([[agy.id, agy], [claude.id, claude], ['codex', { id: 'codex', start }]])
     export const createEngineRegistry = () => ({
       ready: Promise.resolve(),
@@ -109,8 +109,9 @@ test('web and imported sessions synchronize terminal history and resume the same
   const webRecord = { id: webId, engine: 'claude', remoteId: claudeRemote, cwd: temp, title: 'Web',
     updatedAt: 1000, messages: [webMessage], options: [], capabilities: [], queue: [] }
   await writeFile(join(store, webId + '.json'), JSON.stringify(webRecord))
-  const terminalEntry = { ...entry, engine: 'claude', remoteId: claudeRemote,
-    messages: [{ role: 'user', text: 'terminal follow-up' }] }
+  const terminalEntry = { ...entry, engine: 'claude', remoteId: claudeRemote, file: join(temp, 'claude.jsonl'), updatedAt: 1000,
+    messages: [webMessage, { role: 'user', text: 'terminal follow-up' }] }
+  await writeFile(terminalEntry.file, 'first append')
   historyMod.entries.set(nativeId('claude', claudeRemote), terminalEntry)
   const originalCodexThread = randomUUID()
   const switchedCodexId = nativeId('codex', originalCodexThread)
@@ -126,6 +127,21 @@ test('web and imported sessions synchronize terminal history and resume the same
     messages: [{ role: 'user', text: 'unrelated continuation in original CLI thread' }] })
   historyMod.entries.set(currentCodexId, { ...entry, engine: 'codex', id: currentCodexId, remoteId: currentCodexThread,
     nativeParent: originalCodexThread, parentId: switchedCodexId, nativeTitle: 'Current Codex title', messages: currentCodexMessages })
+  const repairedId = randomUUID(), repairedRemote = randomUUID()
+  const turn = (n: number, skew = 0) => [
+    { role: 'user', text: 'continue', timestamp: 1800000000000 + n * 60000 + skew },
+    { role: 'assistant', text: `answer ${n}`, timestamp: 1800000010000 + n * 60000, completedAt: 1800000010000 + n * 60000 },
+  ]
+  const before = [...initialMessages, ...turn(1), ...turn(2)]
+  const after = [{ ...turn(6)[0], queueItemId: 'saved' }, ...turn(6).slice(1)]
+  const inserted = [...turn(3), turn(4)[0], { ...turn(4)[1], interrupted: true }, ...turn(5)]
+  const repairedEntry = { ...entry, engine: 'codex', id: nativeId('codex', repairedRemote), remoteId: repairedRemote,
+    messages: [...turn(0), ...turn(1, 90), ...turn(2, 90), ...inserted, ...turn(6, 90)] }
+  historyMod.entries.set(repairedEntry.id, repairedEntry)
+  await writeFile(join(store, repairedId + '.json'), JSON.stringify({
+    ...webRecord, id: repairedId, remoteId: repairedRemote, engine: 'codex', previousRemoteIds: [randomUUID()],
+    hasWebTurns: true, messages: [...before, ...after],
+  }))
   const saved: Record<string, string> = {}
   const isolated = 'isolated-fixture'
   const remoteByEngine: Record<string, Pick<typeof entry,'remoteId'|'updatedAt'|'messages'>> = {}
@@ -146,8 +162,29 @@ test('web and imported sessions synchronize terminal history and resume the same
       messages: initialMessages, ...(key === 'isolated' ? { profileId: 'default', agyHistoryProfileId: isolated } : {}) }))
   }
   await writeFile(join(store, 'profiles.json'), JSON.stringify({ agy: { list: [{ id: isolated, kind: 'isolated', name: 'Work' }] } }))
+  const firstMount = mount(apply)
+  try {
+    const view = await firstMount.call('GET', '/' + repairedId)
+    assert.equal(view.data.nativeConflict, false)
+    assert.deepEqual(view.data.messages, [...before, ...inserted, ...after])
+  } finally { await firstMount.dispose() }
+  historyMod.entries.delete(repairedEntry.id)
   const { call, openEvents, dispose } = mount(apply)
   defer(dispose)
+
+  await t.test('a switched Codex thread recovers missing terminal turns between web turns and follows the next append', async () => {
+    const path = '/' + repairedId
+    const view = await call('GET', path)
+    assert.equal(view.data.nativeConflict, false)
+    assert.deepEqual(view.data.messages, [...before, ...inserted, ...after])
+    historyMod.entries.set(repairedEntry.id, repairedEntry)
+    assert.equal((await call('POST', `${path}/sync-native`)).data.status, 'current')
+    repairedEntry.messages.push(...turn(7))
+    repairedEntry.updatedAt++
+    assert.equal((await call('POST', `${path}/sync-native`)).data.status, 'synced')
+    assert.equal((await call('POST', `${path}/sync-native`)).data.status, 'current')
+    assert.deepEqual((await call('GET', path)).data.messages, [...before, ...inserted, ...after, ...turn(7)])
+  })
 
   await t.test('a switched Codex import merges the current native thread without becoming its own child', async () => {
     const view = await call('GET', '/' + switchedCodexId)
@@ -163,12 +200,32 @@ test('web and imported sessions synchronize terminal history and resume the same
     assert.deepEqual((await call('POST', `/${switchedCodexId}/native-preview`)).data.messages, currentCodexMessages)
   })
 
-  assert.deepEqual((await call('GET', '/' + webId)).data.messages, [webMessage, ...terminalEntry.messages])
-  terminalEntry.messages.push({ role: 'assistant', text: 'terminal reply' })
-  terminalEntry.updatedAt++
-  for (let i = 0; i < 2; i++) {
-    assert.deepEqual((await call('GET', '/' + webId)).data.messages, [webMessage, ...terminalEntry.messages])
-  }
+  await t.test('Claude sees changes before the catalog clock advances and never replaces a divergent CLI branch', async () => {
+    const path = '/' + webId
+    assert.deepEqual((await call('GET', path)).data.messages, terminalEntry.messages)
+    const live: Snapshot[] = [], ended: Snapshot[] = []
+    for (const snapshots of [live, ended]) {
+      const first = Promise.withResolvers<void>()
+      const viewer = openEvents(webId, event => {
+        if (event.type !== 'snapshot') return
+        snapshots.push(event.data)
+        first.resolve()
+      })
+      defer(viewer.close)
+      await first.promise
+      if (snapshots === ended) viewer.end()
+    }
+    terminalEntry.messages.push({ role: 'assistant', text: 'terminal reply' })
+    await writeFile(terminalEntry.file, 'second append')
+    const saved = terminalEntry.messages
+    for (let i = 0; i < 2; i++) assert.deepEqual((await call('GET', path)).data.messages, saved)
+    assert.deepEqual(live.at(-1)?.messages, saved)
+    assert.equal(ended.length, 1, 'an ended response may still be waiting for the close event')
+    terminalEntry.messages = [webMessage, { role: 'user', text: 'different branch' }]
+    await writeFile(terminalEntry.file, 'branch')
+    assert.equal((await call('POST', `${path}/sync-native`)).data.status, 'conflict')
+    assert.deepEqual((await call('GET', path)).data.messages, saved)
+  })
 
   for (const key of ['codex', 'agy', 'isolated']) {
     const path = '/' + saved[key]
@@ -380,10 +437,11 @@ function mount(apply:Apply) {
       const res = Object.assign(new EventEmitter(), {
         writeHead() {},
         write(chunk:string) { if (chunk.startsWith('data: ')) onEvent?.(JSON.parse(chunk.slice(6))) },
-        end() {},
+        writableEnded: false,
+        end() { this.writableEnded = true },
       })
       void dispatch(req, res)
-      return { close() { res.emit('close') } }
+      return { end() { res.end() }, close() { res.emit('close') } }
     },
   }
 }

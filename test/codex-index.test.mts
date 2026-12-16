@@ -15,6 +15,33 @@ const started = '2026-10-04T08:01:02.345Z'
 const ended = '2026-10-04T08:04:02.345Z'
 const jsonl = (rows: unknown[]) => rows.map(row => JSON.stringify(row)).join('\n') + '\n'
 
+test('discovery skips only confirmed untitled initialization logs, never direct lookups or the first prompt', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'codex-empty-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  await mkdir(join(directory, 'sessions'))
+  const file = join(directory, 'sessions', `rollout-${rootId}.jsonl`)
+  const settings = jsonl([
+    { type: 'session_meta', payload: { id: rootId, cwd: directory, source: 'vscode' } },
+    { type: 'event_msg', payload: { type: 'thread_settings_applied' } },
+  ])
+  await writeFile(file, settings)
+  const db = new DatabaseSync(join(directory, 'state_5.sqlite'))
+  try {
+    db.exec('CREATE TABLE threads(id TEXT, cwd TEXT, source TEXT, history_mode TEXT, has_user_event INTEGER)')
+    db.prepare('INSERT INTO threads VALUES(?,?,?,?,?)').run(rootId, directory, 'vscode', 'paginated', 0)
+  } finally { db.close() }
+  assert.deepEqual(await list({ directory }), [])
+  assert.equal((await list({ directory, remoteId: rootId }))[0].file, file)
+  for (const suffix of ['{', jsonl([{ type: 'event_msg', payload: { type: 'unknown' } }]),
+    jsonl([{ type: 'response_item', payload: { type: 'message', role: 'user', content: 'first prompt' } }])]) {
+    await writeFile(file, settings + suffix)
+    assert.equal((await list({ directory }))[0].remoteId, rootId)
+  }
+  await writeFile(file, settings)
+  await writeFile(join(directory, 'session_index.jsonl'), jsonl([{ id: rootId, thread_name: 'Named' }]))
+  assert.equal((await list({ directory }))[0].title, 'Named')
+})
+
 test('reads Codex directories and persisted options synchronously', async t => {
   const home = await mkdtemp(join(tmpdir(), 'codex-options-'))
   t.after(() => rm(home, { recursive: true, force: true }))

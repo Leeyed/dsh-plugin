@@ -3,9 +3,9 @@ import {
   execFile,
   spawn
 } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 const execute = promisify(execFile);
 const winExtensions = [".exe", ".com", ".cmd", ".bat"];
@@ -73,17 +73,76 @@ function windowsPathExts(env) {
 }
 function isRegularFile(filePath) {
   try {
-    return statSync(filePath).isFile();
+    return statSync(filePath, { throwIfNoEntry: false })?.isFile() ?? false;
   } catch {
     return false;
+  }
+}
+function executable(file) {
+  if (!isRegularFile(file)) return false;
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isTextStub(file) {
+  try {
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const head = Buffer.alloc(16);
+      const size = readSync(fd, head, 0, head.length, 0);
+      const prefix = head.toString("latin1", 0, size);
+      return !prefix.startsWith("#!") && /^[\t\r\n -~]*$/.test(prefix);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+function posixFallback(bin, env, platform) {
+  if (bin.includes("/") || bin === "." || bin === ".." || env && env.PATH !== process.env.PATH) return;
+  const dirs = (process.env.PATH ?? "/usr/bin:/bin").split(":");
+  if (!dirs.every(isAbsolute)) return;
+  const extra = [join(homedir(), ".local", "bin"), ...platform === "darwin" ? ["/opt/homebrew/bin"] : [], "/usr/local/bin"];
+  let skippedStub = false;
+  for (const dir of /* @__PURE__ */ new Set([...dirs, ...extra])) {
+    if (!isAbsolute(dir)) continue;
+    const file = join(dir, bin);
+    if (!executable(file)) continue;
+    if (isTextStub(file)) {
+      skippedStub = true;
+      continue;
+    }
+    return skippedStub || !dirs.includes(dir) ? file : void 0;
   }
 }
 function resolveCliCommand(bin, env, platform = process.platform) {
   return resolveCommand(bin, platform === "win32" ? windowsSearchEnv(env) : env, platform);
 }
+function cliStartFailure(label, cwd, error) {
+  const code = error && typeof error === "object" && "code" in error ? error.code : void 0;
+  if (code === "ENOENT" || code === "ENOTDIR") {
+    try {
+      if (!statSync(cwd).isDirectory()) return new Error(`${label} workspace is not a directory.`);
+    } catch (cause) {
+      if (cause && typeof cause === "object" && "code" in cause && (cause.code === "ENOENT" || cause.code === "ENOTDIR")) {
+        return new Error(`${label} workspace was not found. Check the workspace directory.`);
+      }
+      return new Error(`${label} workspace is inaccessible. Check directory permissions.`);
+    }
+    return Object.assign(new Error(`${label} CLI or its interpreter was not found. Check the installation and DSH's PATH.`), { code: "ENOENT" });
+  }
+  if (code === "ENOEXEC") return new Error(`${label} CLI has an invalid executable format (ENOEXEC). Check the installation and CPU architecture.`);
+  if (code === "EACCES" || code === "EPERM") return new Error(`${label} could not start. Check CLI and workspace permissions.`);
+  return new Error(`${label} process failed to start`);
+}
 function resolveCommand(bin, env, platform) {
   if (platform !== "win32" || typeof bin !== "string" || !bin) {
-    return { command: bin, argsPrefix: [], resolvedPath: void 0, isBatch: false };
+    const resolvedPath2 = typeof bin === "string" && bin && (platform === "linux" || platform === "darwin") ? posixFallback(bin, env, platform) : void 0;
+    return { command: resolvedPath2 ?? bin, argsPrefix: [], resolvedPath: resolvedPath2, isBatch: false };
   }
   const exts = windowsPathExts(env);
   const hasSep = /[\\/]/.test(bin);
@@ -150,6 +209,15 @@ function spawnCli(bin, args = [], options = {}) {
   if (isBatch) manageBatchTree(child);
   return child;
 }
+function spawnSessionCli(label, bin, args, options, onError) {
+  try {
+    const child = spawnCli(bin, args, options);
+    child.on("error", (error) => onError(cliStartFailure(label, options.cwd, error)));
+    return child;
+  } catch (error) {
+    throw cliStartFailure(label, options.cwd, error);
+  }
+}
 function managedResult(result, isBatch) {
   if (isBatch) manageBatchTree(result.child);
   return result;
@@ -168,5 +236,6 @@ export {
   prepareCliFile,
   resolveCliCommand,
   spawnCli,
+  spawnSessionCli,
   windowsBatchArgs
 };

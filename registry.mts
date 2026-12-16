@@ -11,7 +11,7 @@ import type { PromptInput } from './server/session-turns.mjs'
 import type { SessionView } from './server/live-session.mjs'
 import type { AccountLaunch } from './server/session-profiles.mjs'
 import type { SessionRecord } from './server/session-storage.mjs'
-import type { NativeSessionEntry } from './server/session-identity.mjs'
+import type { ContinuationReader } from './server/native-continuation.mjs'
 import type { listAgyReviewArtifacts, lastAgyUserInputAt } from './server/agy-artifacts.mjs'
 import type { EngineDefinition, EngineEmit, EngineOption } from './engines/types.mjs'
 import { builtInDshClient, protocolWire, type DshClient } from './server/dsh-native-protocols.mjs'
@@ -41,7 +41,9 @@ export type RuntimeEngine = RegisteredEngine & RuntimeOperations & ProfileStatus
   inspectModels?(options: AccountLaunch & { cwd: string; signal: AbortSignal; remoteId: string }): Promise<EngineOption['options']>
   reviewArtifacts?: typeof listAgyReviewArtifacts
   lastUserInputAt?: typeof lastAgyUserInputAt
-  history?: { terminalMessages?(entry: NativeSessionEntry, since: number): Promise<SessionRecord['messages']> }
+  history?: {
+    continuation?: ContinuationReader
+  }
 }
 type RuntimeRegistry = Omit<EngineRegistry, 'get' | 'list'> & {
   dshClient(id: string): DshClient | undefined

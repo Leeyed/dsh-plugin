@@ -2,7 +2,7 @@
 import { lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { accountEmail, execCli, parseSemver } from "./cli-admin-common.mjs";
+import { accountEmail, execCli, execSystemTool, parseSemver } from "./cli-admin-common.mjs";
 function field(value, key) {
   if (value !== null && typeof value === "object") return Reflect.get(value, key);
 }
@@ -99,7 +99,7 @@ function isAgyKeyringPathList(value) {
   return Array.isArray(value) && value.every((path) => typeof path === "string" && agyKeyringPath.test(path));
 }
 async function searchAgyKeyring({ signal, env }) {
-  const { stdout } = await execCli("busctl", [
+  const { stdout } = await execSystemTool("busctl", [
     ...agyKeyringOptions,
     "call",
     agyKeyringDestination,
@@ -128,7 +128,7 @@ async function agyKeyringItem({ signal, env }) {
   if (unlocked.length !== 1 || locked.length) return { unique: false };
   const [item] = unlocked;
   try {
-    const times = await Promise.all(["Created", "Modified"].map((field2) => execCli("busctl", [
+    const times = await Promise.all(["Created", "Modified"].map((field2) => execSystemTool("busctl", [
       ...agyKeyringOptions,
       "get-property",
       agyKeyringDestination,
@@ -147,7 +147,7 @@ async function agyKeyringItem({ signal, env }) {
 async function readAgyKeyringAuth(item, signal) {
   if (!item?.unique) return;
   try {
-    const { stdout } = await execCli("secret-tool", ["search", ...agyKeyringAttributes], { signal, timeout: 1500 });
+    const { stdout } = await execSystemTool("secret-tool", ["search", ...agyKeyringAttributes], { signal, timeout: 1500 });
     const [header, ...lines] = stdout.split(/\r?\n/);
     const suffix = item.path.slice(item.path.lastIndexOf("/"));
     if (header !== `[${suffix}]` && header !== `[${item.path}]`) return;
@@ -178,7 +178,7 @@ async function clearAgyNativeKeyring(signal) {
   if (locked.length || unlocked.length > 1) throw agyNativeLogoutError();
   if (!unlocked.length) return;
   try {
-    const { stdout } = await execCli("busctl", [
+    const { stdout } = await execSystemTool("busctl", [
       ...agyKeyringOptions,
       "call",
       agyKeyringDestination,

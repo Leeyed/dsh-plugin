@@ -1,10 +1,37 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { appendFile, rename, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { appendFile, mkdir, rename, utimes, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { transcriptVersion } from '../server/transcript-activity.mjs'
 import { fixture } from './session-account-fixture.mts'
+
+for (const name of ['codex', 'claude', 'agy']) {
+  test(`${name}: the native file changes during the send check, so no web input is committed`, async t => {
+    const { store, dir, engine, call, mount, unload } = await fixture(t, { [name]: {} })
+    await unload()
+    const id = randomUUID(), remoteId = randomUUID(), path = `/sessions/${id}`
+    const messages = [{ role: 'user', text: 'first' }, { role: 'assistant', text: 'reply' }]
+    const file = join(dir, 'native.jsonl')
+    const log = name === 'agy' ? join(dir, 'brain', remoteId, '.system_generated', 'logs', 'transcript_full.jsonl') : file
+    await mkdir(dirname(log), { recursive: true })
+    await writeFile(log, 'prior')
+    await writeFile(join(store, `${id}.json`), JSON.stringify({ id, remoteId, cwd: dir, engine: name,
+      messages, hasWebTurns: true, updatedAt: 1000, transcriptVersion: transcriptVersion(name) }))
+    const row = { remoteId, cwd: dir, createdAt: 1000, updatedAt: 2000, file, messages }
+    engine.imports.push(row)
+    let writes = 0
+    engine.engine.history.messages = async () => {
+      if (writes++ === 0) await appendFile(log, ' changed during read')
+      return messages
+    }
+    await mount()
+    assert.equal((await call('POST', `${path}/prompt`, { text: 'next' })).status, 409)
+    assert.equal(engine.prompts.length, 0)
+    messages.push({role: 'user', text: 'terminal'})
+    assert.deepEqual((await call('GET', path)).data.messages, messages)
+  })
+}
 
 for (const append of [false, true]) {
   test(`Codex checks settled turns before the next send and rechecks concurrent writes: append=${append}`, async t => {

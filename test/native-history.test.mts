@@ -141,6 +141,26 @@ test('imports Codex tool locations from completed items and older patch events',
   assert.deepEqual(messages[1].tools[1].execution, { command: 'echo fake/path.md' })
 })
 
+test('Codex compaction summaries are not chat replies and do not swallow tool activity or ordinary final answers', async t => {
+  const file = join(await testHome(t), 'rollout.jsonl')
+  const answer = (content: string) => response({ type: 'message', role: 'assistant', phase: 'final_answer', content })
+  const compacted = (text: string) => {
+    const message = 'Another language model started working.\n' + text
+    return { type: 'compacted', payload: { compaction_response_id: 'summary', message,
+      replacement_history: [{ type: 'message', role: 'user', content: message }] } }
+  }
+  await writeFile(file, jsonl([
+    event({ type: 'task_started', turn_id: 'turn' }), event({ type: 'user_message', message: 'question' }),
+    response({ type: 'function_call', name: 'test', call_id: 'keep' }), answer('internal summary'),
+    { type: 'token_usage_record' }, event({ type: 'token_count' }), compacted('internal summary'),
+    answer('actual answer'), compacted('unrelated summary'), event({ type: 'task_complete', turn_id: 'turn' }),
+    answer('also real'), event({ type: 'agent_message', message: 'also real' }), compacted('also real'),
+  ]))
+  const rows = await codex.history.messages({ file })
+  assert.deepEqual(rows.map(row => row.text), ['question', 'actual answer', 'also real'])
+  assert.ok(rows[1].role === 'assistant' && rows[1].tools?.[0]?.toolCallId === 'keep')
+})
+
 test('imports prior Codex shell result envelopes and skips wrapper process results', async t => {
   const home = await testHome(t)
   const file = join(home, 'rollout.jsonl')
@@ -253,6 +273,7 @@ test('finds AGY direct and indexed children and interprets nanosecond timestamps
   assert.equal(entries.get(nativeId('agy', multi))?.cwd, cwd)
   assert.equal(entries.get(nativeId('agy', multi))?.workspaceDiscovery, false)
   assert.equal(entries.has(nativeId('agy', empty)), false)
+  assert.deepEqual(await catalog.findInDirectory('agy', linked, agy), entries.get(nativeId('agy', linked)))
   const workers = await catalog.children('agy', parent)
   assert.deepEqual(workers.map(worker => [worker.remoteId, worker.status]), [[child, undefined], [linked, 'running']])
   for (const worker of workers) {

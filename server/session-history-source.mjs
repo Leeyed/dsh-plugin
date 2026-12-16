@@ -66,11 +66,12 @@ function nativeRevision(entry) {
   });
   const [stat] = stats;
   const hasFile = stat !== void 0 && stat.isFile();
-  const reusableForPrompt = entry.engine === "codex" && hasFile && stat.ino !== 0n;
+  const fileOnly = entry.engine === "codex" || entry.engine === "claude";
+  const reusableForPrompt = stats.some((info) => info?.isFile() && info.ino !== 0n);
   const key = JSON.stringify([
     entry.engine,
     entry.remoteId,
-    reusableForPrompt ? null : entry.updatedAt,
+    fileOnly && reusableForPrompt ? null : entry.updatedAt,
     sources,
     stats.map((stat2) => stat2 && [stat2.dev, stat2.ino, stat2.size, stat2.mtimeNs, stat2.ctimeNs].map(String))
   ]);

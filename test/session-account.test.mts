@@ -390,7 +390,6 @@ test('footer fork refreshes native history and never forks a stale or diverged p
   const claudeId=randomUUID(),claudePath='/sessions/'+claudeId
   const claudeEntry={remoteId:claudeId,cwd:dir,messages,createdAt:1,updatedAt:2}
   engines.claude.imports.push(claudeEntry)
-  engines.claude.engine.history.terminalMessages=item=>item.messages.slice(messages.length)
   await writeFile(join(store,claudeId+'.json'),JSON.stringify({id:claudeId,remoteId:claudeId,engine:'claude',cwd:dir,messages,createdAt:1,updatedAt:2}))
   await mount()
   assert.equal((await call('GET',claudePath)).data.forkTailIndex,1)

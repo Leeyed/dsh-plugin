@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { spawnCli } from '../engines/cli-process.mjs';
+import { spawnSessionCli } from '../engines/cli-process.mjs';
 import { pluginVersion } from './plugin-version.mjs';
 import { metricCount, totalInput } from './persisted-metrics.mjs';
 import { turnUsage } from '../engines/turn-usage.mjs';
@@ -118,11 +118,11 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
   // Keep the endpoint and capability in the launch environment only.
   if (useTool) spawnEnv = { ...(spawnEnv ?? process.env), [chatToolTokenKey]:chatTool.token,
     DSH_DIRECT_CHAT_MCP_URL:chatToolUrl(chatTool) };
-  const child = spawnCli('agy', args, {
+  const child = spawnSessionCli('Antigravity', 'agy', args, {
     cwd: directory,
     ...(spawnEnv ? { env: spawnEnv } : {}),
     stdio: ['pipe', 'pipe', 'ignore'],
-  });
+  }, failTransport);
   const pending = new Map<RequestId, {resolve(reply: unknown): void; reject(cause: unknown): void; timer: NodeJS.Timeout | 0}>();
   const permissions = new Map<string, { id: RequestId; options: Permission['options'] }>();
   const elicitations = new Map<string, { id: RequestId }>();
@@ -148,7 +148,6 @@ export async function startAgy({ cwd, env, resumeId, forkFrom, replayHistory, ap
     done(true);
   }));
   onSpawn?.(exited, child.pid);
-  child.on('error', failTransport);
   child.stdin.on('error', failTransport);
   lines.on('error', failTransport);
   lines.on('line', line => {

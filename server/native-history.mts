@@ -52,8 +52,9 @@ export function openNativeDatabase(file: string) {
   return existsSync(file) ? new DatabaseSync(file, { readOnly: true }) : undefined
 }
 
-export async function* transcriptLines(path: string): AsyncGenerator<Row> {
-  const source = createReadStream(path)
+export async function* transcriptLines(path: string, start = 0, observe?: (chunk: Buffer) => void): AsyncGenerator<Row> {
+  const source = createReadStream(path, { start, highWaterMark: 128 * 1024 })
+  if (observe) source.on('data', chunk => observe(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
   const input = path.endsWith('.zst') ? source.pipe(createZstdDecompress()) : source
   if (input !== source) source.on('error', error => input.destroy(error))
   const reader = createInterface({ input, crlfDelay: Infinity })

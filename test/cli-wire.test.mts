@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -17,6 +17,26 @@ async function fixture(t: TestContext, script: string, onWarning?: () => void) {
 
 const lines = `const lines = require('node:readline').createInterface({input: process.stdin});
 const send = msg => console.log(JSON.stringify(msg));`
+
+test('startup failures distinguish missing CLI, missing workspace and invalid format without leaking paths or argv', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'private-marker-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  async function start(command: string, cwd: string) {
+    const wire = openCliWire('codex', command, ['private-argument'], { cwd, env: { PATH: root } }, () => {}, () => {})
+    try { await wire.request('initialize') } finally { await wire.close() }
+  }
+  await assert.rejects(start(join(root, 'missing'), root), /Codex CLI.*PATH/)
+  await assert.rejects(start(process.execPath, join(root, 'missing')), /Codex workspace.*not found/)
+  if (process.platform === 'linux' || process.platform === 'darwin') {
+    const file = join(root, 'invalid')
+    await writeFile(file, 'echo not-installed\n', { mode: 0o700 })
+    await assert.rejects(start(file, root), (error: Error) => {
+      assert.match(error.message, /Codex CLI.*ENOEXEC/)
+      assert.doesNotMatch(error.message, /private-|not-installed/)
+      return true
+    })
+  }
+})
 
 test('a timed-out probe and late response do not consume notifications or close the next turn', async t => {
   const {wire,messages,failures} = await fixture(t, `${lines}

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { accountEmail, execCli, fetchNpmLatest, parseSemver } from "./cli-admin-common.mjs";
+import { resolveCliCommand } from "./cli-process.mjs";
 const claudeExternalAuthEnvKeys = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_API_KEY_FILE_DESCRIPTOR",
@@ -64,7 +65,13 @@ const claudeCliAdmin = {
     }
     try {
       const args = ["auth", "status"];
-      const { stdout } = process.platform === "linux" ? await execCli("/bin/sh", ["-c", 'output=$("$@"); status=$?; printf "%s\\n" "$output"; exit "$status"', "sh", "claude", ...args], { signal, env }) : await execCli("claude", args, { signal, env });
+      const { stdout } = process.platform === "linux" ? await execCli("/bin/sh", [
+        "-c",
+        'output=$("$@"); status=$?; printf "%s\\n" "$output"; exit "$status"',
+        "sh",
+        resolveCliCommand("claude", { ...process.env, ...env }).command,
+        ...args
+      ], { signal, env }) : await execCli("claude", args, { signal, env });
       const status = JSON.parse(stdout);
       if (!status || (status.loggedIn ?? status.authenticated) !== true) return { authenticated: false };
       const fallback = status.authMethod === "claude.ai" ? readClaudeAccount(env) : void 0;

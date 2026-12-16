@@ -88,10 +88,10 @@ export function nativeRevision(entry: RevisionSource) {
   // and ctime for in-place rewrites that preserve both size and mtime.
   const [stat] = stats
   const hasFile = stat !== undefined && stat.isFile()
-  const reusableForPrompt = entry.engine === 'codex' && hasFile && stat.ino !== 0n
-  // Codex messages come exclusively from the rollout. A later SQLite update
-  // (including a rename) does not invalidate an already checked file.
-  const key = JSON.stringify([entry.engine, entry.remoteId, reusableForPrompt ? null : entry.updatedAt, sources,
+  const fileOnly = entry.engine === 'codex' || entry.engine === 'claude'
+  const reusableForPrompt = stats.some(info => info?.isFile() && info.ino !== 0n)
+  // AGY may read SQLite instead of either file. Keep the index clock in its key.
+  const key = JSON.stringify([entry.engine, entry.remoteId, fileOnly && reusableForPrompt ? null : entry.updatedAt, sources,
     stats.map(stat => stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String))])
   return { key, hasFile, reusableForPrompt }
 }

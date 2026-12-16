@@ -6,6 +6,7 @@ import { nativeUuid } from '../server/native-history.mjs'
 import { codexPaths } from './codex-environment.mjs'
 import { list, persistedOptions, workspaceExists } from '../server/codex-index.mjs'
 import { messages } from '../server/codex-transcript.mjs'
+import { readCodexContinuation } from '../server/codex-continuation.mjs'
 import { context, metrics } from '../server/codex-history-usage.mjs'
 import { deleteCodexSession, supportsCodexDelete } from './codex-delete.mjs'
 import { codexCliAdmin } from './codex-cli-admin.mjs'
@@ -84,7 +85,7 @@ export const engine = {
       if (!current.length || current.some(thread => thread.archived !== archived)) throw error
     }
   },
-  history: { list, messages, metrics, context },
+  history: { list, messages, metrics, context, continuation: readCodexContinuation },
 }
 
 export default engine

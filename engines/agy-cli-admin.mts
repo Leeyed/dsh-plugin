@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { accountEmail, execCli, parseSemver, type AdminOptions } from './cli-admin-common.mjs'
+import { accountEmail, execCli, execSystemTool, parseSemver, type AdminOptions } from './cli-admin-common.mjs'
 
 type AgyStoredAuth = { authenticated: true; account: string }
 type AgyAuthStatus = AgyStoredAuth | { authenticated: false; account?: never }
@@ -118,7 +118,7 @@ function isAgyKeyringPathList(value: unknown): value is string[] {
 }
 
 async function searchAgyKeyring({ signal, env }: AdminOptions) {
-  const { stdout } = await execCli('busctl', [...agyKeyringOptions, 'call', agyKeyringDestination, '/org/freedesktop/secrets',
+  const { stdout } = await execSystemTool('busctl', [...agyKeyringOptions, 'call', agyKeyringDestination, '/org/freedesktop/secrets',
     'org.freedesktop.Secret.Service', 'SearchItems', 'a{ss}', '2', ...agyKeyringAttributes], { signal, env, timeout: 1_500 })
   const data = field(parseJson(stdout), 'data')
   if (!Array.isArray(data)) throw new Error('Invalid AGY keyring search')
@@ -140,7 +140,7 @@ async function agyKeyringItem({ signal, env }: AdminOptions): Promise<AgyKeyring
   if (unlocked.length !== 1 || locked.length) return { unique: false }
   const [item] = unlocked
   try {
-    const times = await Promise.all(['Created', 'Modified'].map(field => execCli('busctl', [...agyKeyringOptions, 'get-property',
+    const times = await Promise.all(['Created', 'Modified'].map(field => execSystemTool('busctl', [...agyKeyringOptions, 'get-property',
       agyKeyringDestination, item, 'org.freedesktop.Secret.Item', field], { signal, env, timeout: 1_500 })))
     const [created, modified] = times.map(({ stdout }) => agyKeyringValue(stdout))
     if (Number.isSafeInteger(created) && Number.isSafeInteger(modified)) {
@@ -153,7 +153,7 @@ async function agyKeyringItem({ signal, env }: AdminOptions): Promise<AgyKeyring
 async function readAgyKeyringAuth(item: AgyKeyringItem | undefined, signal?: AbortSignal) {
   if (!item?.unique) return
   try {
-    const { stdout } = await execCli('secret-tool', ['search', ...agyKeyringAttributes], { signal, timeout: 1_500 })
+    const { stdout } = await execSystemTool('secret-tool', ['search', ...agyKeyringAttributes], { signal, timeout: 1_500 })
     const [header, ...lines] = stdout.split(/\r?\n/)
     const suffix = item.path.slice(item.path.lastIndexOf('/'))
     if (header !== `[${suffix}]` && header !== `[${item.path}]`) return
@@ -184,7 +184,7 @@ async function clearAgyNativeKeyring(signal?: AbortSignal) {
   if (locked.length || unlocked.length > 1) throw agyNativeLogoutError()
   if (!unlocked.length) return
   try {
-    const { stdout } = await execCli('busctl', [...agyKeyringOptions, 'call', agyKeyringDestination, unlocked[0],
+    const { stdout } = await execSystemTool('busctl', [...agyKeyringOptions, 'call', agyKeyringDestination, unlocked[0],
       'org.freedesktop.Secret.Item', 'Delete'], { signal, timeout: 1_500 })
     if (agyKeyringValue(stdout) !== '/') throw agyNativeLogoutError()
   } catch {
