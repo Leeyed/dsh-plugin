@@ -30,15 +30,28 @@ const windows = { skip: process.platform !== 'win32', timeout: 10_000 }
 test('PowerShell profile login isolates overrides and keeps credential values out of the copied command', windows, () => {
   const env = { HOME: "D:\\中文 (A&B)\\O'Brien $test", SSH_CONNECTION: 'fixture', AGY_ACCOUNT: undefined,
     GEMINI_API_KEY: 'private-fixture-value' }
-  const loginCommand = 'if ($env:HOME -ne $env:EXPECTED -or $env:SSH_CONNECTION -ne \'fixture\' -or $env:AGY_ACCOUNT) { exit 21 }'
+  const loginCommand = 'if ($env:HOME -ne $env:EXPECTED -or $env:SSH_CONNECTION -ne \'fixture\' -or $env:AGY_ACCOUNT) { exit 21 }; exit 23'
   const command = profileLoginCommand({ id: 'agy', loginCommand }, env)
   assert.ok(!command.includes('private-fixture-value'))
-  const script = command + '; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if ($env:HOME -ne \'parent\') { exit 22 }'
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    env: { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, HOME: 'parent', EXPECTED: env.HOME, AGY_ACCOUNT: 'default' },
-    windowsHide: true, timeout: 8000,
+  assert.match(command, /^powershell\.exe /)
+  // Let PowerShell parse the copied command, but launch both shells from Node.
+  // A hidden outer shell can still open Windows Terminal for a nested executable.
+  const run = (args: string[]) => spawnSync('powershell.exe', args, {
+    env: { SystemRoot: process.env.SystemRoot, SystemDrive: process.env.SystemDrive, PATH: process.env.PATH,
+      HOME: 'parent', EXPECTED: env.HOME, AGY_ACCOUNT: 'default' },
+    windowsHide: true, timeout: 8000, encoding: 'utf8',
   })
-  assert.equal(result.status, 0)
+  const parsed = run(['-NoProfile', '-NonInteractive', '-Command', `
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    function Get-LoginArguments { ConvertTo-Json -Compress -InputObject $args }
+    ${command.replace(/^powershell\.exe /, 'Get-LoginArguments ')}
+    if ($env:HOME -ne 'parent') { exit 22 }
+  `])
+  assert.equal(parsed.status, 0)
+  const args: unknown = JSON.parse(parsed.stdout)
+  assert.ok(Array.isArray(args) && args.length === 3 && typeof args[2] === 'string')
+  assert.deepEqual(args.slice(0, 2), ['-NoProfile', '-Command'])
+  assert.equal(run(args).status, 23)
 })
 
 test('Windows batch shims forward CLI configuration and literal arguments through every launch path', windows, async t => {
