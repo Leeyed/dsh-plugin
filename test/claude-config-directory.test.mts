@@ -28,6 +28,18 @@ test('missing native settings block named launch without initializing the native
   assert.deepEqual(await readdir(layout.parent), [])
 })
 
+test('zero-byte Claude MCP file also permits named launch without project overrides', async t => {
+  const layout = await fixture(t), cwd = layout.nativeRoot, nativeMcpFile = join(cwd, '.claude.json')
+  await mkdir(cwd)
+  await writeFile(join(cwd, 'settings.json'), '{}')
+  await writeFile(nativeMcpFile, '')
+  const lease = await prepareClaudeConfigDirectory({ ...layout, cwd, nativeMcpFile })
+  try {
+    assert.deepEqual(JSON.parse(await readFile(join(lease.directory, '.claude.json'), 'utf8')), { mcpServers: {} })
+    assert.equal((await stat(nativeMcpFile)).size, 0)
+  } finally { await lease.dispose() }
+})
+
 test('invalid local project configuration blocks startup and disposes the temporary directory', async t => {
   const layout=await fixture(t), cwd=layout.nativeRoot, nativeMcpFile=join(cwd,'.claude.json')
   await mkdir(cwd);await writeFile(join(cwd,'settings.json'),'{}')

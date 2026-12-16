@@ -8,7 +8,8 @@ export type ConfigChange = ({ action: 'save' } & Draft) | { action: 'delete'; id
 export type ConfigSnapshot = {
   skills: string[]; mcpServers: string[]; mcpOrigins?: Record<string, McpEngine[]>; configs: Config[]
 }
-const knownErrors = new Set(['config_inventory_unavailable', 'config_resources_unavailable', 'config_in_use',
+const knownErrors = new Set(['config_claude_mcp_unavailable', 'config_agy_mcp_unavailable', 'config_saved_unavailable',
+  'config_resources_unavailable', 'config_in_use',
   'config_active', 'config_duplicate_name'])
 
 function record(value: unknown): value is Record<string, unknown> {

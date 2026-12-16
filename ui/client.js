@@ -3331,7 +3331,9 @@ var import_dsh_client_ui_primitives8 = require("@deepseek-ai/dsh-client-ui-primi
 
 // session-config-settings.mts
 var knownErrors = /* @__PURE__ */ new Set([
-  "config_inventory_unavailable",
+  "config_claude_mcp_unavailable",
+  "config_agy_mcp_unavailable",
+  "config_saved_unavailable",
   "config_resources_unavailable",
   "config_in_use",
   "config_active",
@@ -5115,7 +5117,9 @@ var directChatSettingsCopy = {
     "sessionConfigs.config_in_use": "A session still uses this configuration. It cannot be deleted.",
     "sessionConfigs.config_active": "Close sessions running with this configuration before editing it.",
     "sessionConfigs.config_duplicate_name": "A configuration with this name already exists. Choose another name.",
-    "sessionConfigs.config_inventory_unavailable": "Cannot read Claude\u2019s user MCP settings.",
+    "sessionConfigs.config_claude_mcp_unavailable": "Cannot read Claude MCP settings. Check .claude.json.",
+    "sessionConfigs.config_agy_mcp_unavailable": "Cannot read AGY MCP settings. Check mcp_config.json.",
+    "sessionConfigs.config_saved_unavailable": "Cannot read saved Direct Chat session configurations. Check session-configs.json.",
     "sessionConfigs.config_resources_unavailable": "A selected skill or MCP server is no longer available. Refresh the list and select again.",
     "sessionConfigs.refreshFailed": "The change was saved, but the engine catalog did not refresh.",
     "sessionConfigs.saved": "Configuration saved.",
@@ -5154,7 +5158,9 @@ var directChatSettingsCopy = {
     "sessionConfigs.config_in_use": "\u4ECD\u6709\u4F1A\u8BDD\u5F15\u7528\u8FD9\u4EFD\u914D\u7F6E\uFF0C\u4E0D\u80FD\u5220\u9664\u3002",
     "sessionConfigs.config_active": "\u8BF7\u5148\u5173\u95ED\u6B63\u5728\u4F7F\u7528\u8FD9\u4EFD\u914D\u7F6E\u7684\u4F1A\u8BDD\uFF0C\u518D\u7F16\u8F91\u3002",
     "sessionConfigs.config_duplicate_name": "\u5DF2\u6709\u540C\u540D\u914D\u7F6E\uFF0C\u8BF7\u6362\u4E00\u4E2A\u540D\u79F0\u3002",
-    "sessionConfigs.config_inventory_unavailable": "\u65E0\u6CD5\u8BFB\u53D6 Claude \u7684\u7528\u6237\u7EA7 MCP \u8BBE\u7F6E\u3002",
+    "sessionConfigs.config_claude_mcp_unavailable": "\u65E0\u6CD5\u8BFB\u53D6 Claude \u7684 MCP \u8BBE\u7F6E\uFF0C\u8BF7\u68C0\u67E5 .claude.json\u3002",
+    "sessionConfigs.config_agy_mcp_unavailable": "\u65E0\u6CD5\u8BFB\u53D6 AGY \u7684 MCP \u8BBE\u7F6E\uFF0C\u8BF7\u68C0\u67E5 mcp_config.json\u3002",
+    "sessionConfigs.config_saved_unavailable": "\u65E0\u6CD5\u8BFB\u53D6 Direct Chat \u4FDD\u5B58\u7684\u4F1A\u8BDD\u914D\u7F6E\uFF0C\u8BF7\u68C0\u67E5 session-configs.json\u3002",
     "sessionConfigs.config_resources_unavailable": "\u6240\u9009\u6280\u80FD\u6216 MCP \u670D\u52A1\u5668\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u65B0\u9009\u62E9\u3002",
     "sessionConfigs.refreshFailed": "\u66F4\u6539\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u672A\u80FD\u5237\u65B0\u5F15\u64CE\u5217\u8868\u3002",
     "sessionConfigs.saved": "\u914D\u7F6E\u5DF2\u4FDD\u5B58\u3002",

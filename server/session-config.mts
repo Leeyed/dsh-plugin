@@ -56,7 +56,9 @@ function readMcpInventory(engine: Engine, path: string, account = false) {
   try {
     const entry = lstatSync(path, {throwIfNoEntry:false})
     if (entry && !(account ? entry : statSync(path)).isFile()) throw new Error()
-    const data: unknown = entry ? JSON.parse(readFileSync(path,'utf8')) : {}
+    // Some CLIs create a zero-byte placeholder before the first server is added.
+    const raw = entry ? readFileSync(path,'utf8') : ''
+    const data: unknown = raw === '' ? {} : JSON.parse(raw)
     if (!plainObject(data)) throw new Error()
     const servers = Object.hasOwn(data,'mcpServers') ? data.mcpServers : {}
     if (!plainObject(servers)) throw new Error()
@@ -74,7 +76,7 @@ function readMcpInventory(engine: Engine, path: string, account = false) {
     // Disabled and malformed entries still reserve their name in the account.
     return { definitions, declared: new Set(Object.keys(servers)) }
   } catch {
-    throw invalid(409,`Cannot read the native ${engine === 'claude' ? 'Claude' : 'AGY'} MCP inventory`,'config_inventory_unavailable')
+    throw invalid(409,`Cannot read the native ${engine === 'claude' ? 'Claude' : 'AGY'} MCP inventory`,`config_${engine}_mcp_unavailable`)
   }
 }
 
@@ -91,7 +93,7 @@ export function sessionConfigCatalog({presets=[],file,home,nativeRoot,nativeMcpF
         entries.set(row[0],row[1])
       }
       return entries
-    } catch { throw invalid(409,'Cannot read saved session configurations','config_inventory_unavailable') }
+    } catch { throw invalid(409,'Cannot read saved session configurations','config_saved_unavailable') }
   }
   const predefined=new Map<string,Preset>()
   let saved: Map<string,unknown>

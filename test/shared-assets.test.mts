@@ -305,10 +305,8 @@ test('per-skill scope CRUD prevents duplicates across 1, 2-3, and 4 engines and 
 test('Windows shared-only instructions stay synchronized without symlink permission', { skip: process.platform !== 'win32' }, t => {
   const { root, home, dshHome, store } = makeEnv()
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const original = join(home, 'old.md')
   const target = join(dshHome, 'AGENTS.md')
-  writeFileSync(original, 'old')
-  symlinkSync(original, target, 'file')
+  writeFileSync(target, 'old')
   mkdirSync(join(home, '.agents'))
   writeFileSync(join(home, '.agents', 'AGENTS.md'), 'shared')
   t.after(() => {
@@ -324,7 +322,8 @@ test('Windows shared-only instructions stay synchronized without symlink permiss
   assert.equal(result.status, 'composed')
   assert.equal(lstatSync(target).isSymbolicLink(), false)
   assert.equal(parseComposedInstruction(readFileSync(target, 'utf8')).sharedPart, 'shared')
-  assert.equal(readFileSync(original, 'utf8'), 'old')
+  assert.ok(result.backupDir)
+  assert.equal(readFileSync(join(result.backupDir, 'AGENTS.md'), 'utf8'), 'old')
   assert.equal(linkGlobalInstructions({ ...options, engines: ['agy'] }).results.agy, 'composed')
   for (const content of ['updated', '', 'latest']) {
     const updated = saveSharedInstruction({ ...options, content })

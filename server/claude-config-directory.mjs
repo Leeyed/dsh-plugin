@@ -38,7 +38,9 @@ async function scopedMcpConfig(file, cwd, mcpServers) {
   const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   const unreadable = () => Object.assign(new Error("Cannot read native Claude project MCP settings"), { status: 409 });
   try {
-    native = JSON.parse(await readFile(file, "utf8"));
+    const raw = await readFile(file, "utf8");
+    if (raw === "") return scoped;
+    native = JSON.parse(raw);
   } catch (error) {
     if (error.code === "ENOENT") return scoped;
     throw unreadable();

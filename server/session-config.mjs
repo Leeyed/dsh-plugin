@@ -50,7 +50,8 @@ function readMcpInventory(engine, path, account = false) {
   try {
     const entry = lstatSync(path, { throwIfNoEntry: false });
     if (entry && !(account ? entry : statSync(path)).isFile()) throw new Error();
-    const data = entry ? JSON.parse(readFileSync(path, "utf8")) : {};
+    const raw = entry ? readFileSync(path, "utf8") : "";
+    const data = raw === "" ? {} : JSON.parse(raw);
     if (!plainObject(data)) throw new Error();
     const servers = Object.hasOwn(data, "mcpServers") ? data.mcpServers : {};
     if (!plainObject(servers)) throw new Error();
@@ -67,7 +68,7 @@ function readMcpInventory(engine, path, account = false) {
     }));
     return { definitions, declared: new Set(Object.keys(servers)) };
   } catch {
-    throw invalid(409, `Cannot read the native ${engine === "claude" ? "Claude" : "AGY"} MCP inventory`, "config_inventory_unavailable");
+    throw invalid(409, `Cannot read the native ${engine === "claude" ? "Claude" : "AGY"} MCP inventory`, `config_${engine}_mcp_unavailable`);
   }
 }
 function sessionConfigCatalog({ presets = [], file, home, nativeRoot, nativeMcpFile }) {
@@ -82,7 +83,7 @@ function sessionConfigCatalog({ presets = [], file, home, nativeRoot, nativeMcpF
       }
       return entries;
     } catch {
-      throw invalid(409, "Cannot read saved session configurations", "config_inventory_unavailable");
+      throw invalid(409, "Cannot read saved session configurations", "config_saved_unavailable");
     }
   }
   const predefined = /* @__PURE__ */ new Map();

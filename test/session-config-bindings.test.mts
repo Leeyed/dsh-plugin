@@ -9,7 +9,7 @@ const inactive = () => false
 const stdio = (command: string, extra: Record<string, unknown> = {}) => ({ command, ...extra })
 const form = (name: string, mcpServers: string[], extra: Record<string, unknown> = {}) => ({ action: 'save', name, skills: [], mcpServers, ...extra })
 const unavailable = { status: 409, code: 'config_resources_unavailable' }
-const inventoryError = { status: 409, code: 'config_inventory_unavailable' }
+const inventoryError = { status: 409, code: 'config_agy_mcp_unavailable' }
 const unsupported = { status: 409, code: 'session_config_unsupported' }
 const conflict = (mcpName: string, origin: 'claude' | 'agy') => ({ status: 409, code: 'config_mcp_binding_conflict', mcpName, origin })
 
@@ -36,6 +36,34 @@ function fixture(t: TestContext, presets: Parameters<typeof sessionConfigCatalog
     save(input: ReturnType<typeof form>) { return catalog.change(input, inactive).configs.find(c => c.name === input.name)! },
   }
 }
+
+test('zero-byte MCP files contribute no servers and are never rewritten', t => {
+  const f = fixture(t)
+  for (const [empty, other] of [['agy', 'claude'], ['claude', 'agy']] as const) {
+    f.write(f.paths[empty], '')
+    f.native(other, { working: stdio('fixture') })
+    assert.deepEqual(f.catalog.snapshot().mcpOrigins, { working: [other] })
+    assert.equal(readFileSync(f.paths[empty]).length, 0)
+  }
+  f.write(f.paths.agy, '')
+  assert.deepEqual(f.catalog.snapshot().mcpServers, [])
+})
+
+test('nonempty invalid MCP files and damaged saved configurations identify the failing source', t => {
+  const f = fixture(t)
+  for (const engine of ['claude', 'agy'] as const) {
+    for (const content of [' ', '{', 'null', '{"mcpServers":[]}']) {
+      f.write(f.paths[engine], content)
+      assert.throws(() => f.catalog.snapshot(), { status: 409, code: `config_${engine}_mcp_unavailable` })
+    }
+    f.native(engine, {})
+  }
+  for (const content of ['', '{', '{}']) {
+    f.write(f.file, content)
+    assert.throws(() => f.open().snapshot(), { status: 409, code: 'config_saved_unavailable' })
+    assert.equal(readFileSync(f.file, 'utf8'), content)
+  }
+})
 
 test('catalog lists valid global origins and redacts native and saved definitions', t => {
   const f = fixture(t)
